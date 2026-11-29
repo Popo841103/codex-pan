@@ -157,3 +157,78 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 #staff-context{position:fixed;top:var(--header);left:var(--rail);right:0;z-index:29;margin:0;padding:3px 24px;min-height:22px;background:var(--brand-soft);color:var(--brand-ink);font-size:11px;line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 body[data-view=home] #staff-context{left:0}body.navigation-collapsed #staff-context{left:66px}
 @media(max-width:760px){#staff-context,body.navigation-collapsed #staff-context{left:0;padding:3px 12px;font-size:10px}}
+
+/* ------------------------------------------------------------------
+   Front-desk density aligned with the reference PMS (2026-11-29).
+   Same information, smaller type and tighter rows so a 1440px screen
+   shows a week of rooms and a booking drawer without scrolling.
+   Brand colours stay JOVIAN's own.
+   ------------------------------------------------------------------ */
+#workspace-sidebar #nav .side-group{padding:14px 20px 6px;font-size:13px;color:var(--brand-muted);letter-spacing:.02em;border-top:1px solid var(--brand-tint)}
+#workspace-sidebar #nav .side-group:first-child{border-top:0}
+#workspace-sidebar #nav .side-group~button{min-height:44px;font-size:15px;padding:10px 20px 10px 28px}
+/* Calendar grid */
+.calendar thead th{height:56px;font-size:14px}
+.calendar thead tr.availability th{top:56px;height:32px;font-size:14px}
+.calendar thead tr.availability th.availability-count{text-align:center;color:#303133;font-weight:500}
+.availability button{font-size:14px}
+.date-heading .unassigned-count{width:26px;height:20px;font-size:12px;margin-bottom:4px}
+.calendar-date-cell input{font-size:15px;width:140px}
+.calendar-date-navigation{font-size:13px}
+.calendar th.type-cell{font-size:14px;padding:8px 6px}
+.calendar th.unit-cell{font-size:15px;padding:6px}
+.calendar th.unit-cell small{font-size:13px}
+.calendar td{height:52px;padding:2px}
+.calendar-booking{min-height:46px;font-size:13px;line-height:1.35;padding:4px 8px;border-left-width:5px}
+.calendar-booking strong{font-family:inherit;font-weight:600}
+.calendar-booking small{font-size:12px}
+.calendar-booking.checked_in,.calendar-booking.provisional{border-left-width:5px}
+.booking-balance{font-size:14px;top:4px}
+.calendar-empty{min-height:46px}
+/* Floating calendar toolbox (bottom right), replacing the long text-link row */
+.calendar-toolbox{position:fixed;right:28px;bottom:118px;z-index:30}
+.calendar-toolbox-toggle{display:flex;flex-direction:column;align-items:center;gap:2px;width:64px;height:64px;border-radius:50%;border:1px solid var(--brand-border);background:#fff;box-shadow:0 4px 14px var(--brand-shadow);font-size:12px;color:var(--brand-link)}
+.calendar-toolbox-toggle .ui-icon{width:20px;height:20px}
+.calendar-toolbox .calendar-actions{position:absolute;right:0;bottom:76px;display:grid;grid-template-columns:repeat(3,96px);gap:6px;padding:12px;background:#fff;border:1px solid var(--brand-border);border-radius:6px;box-shadow:0 6px 24px var(--brand-shadow)}
+.calendar-toolbox .calendar-actions[hidden]{display:none}
+.calendar-toolbox .calendar-actions>button{min-height:56px;padding:6px 4px;font-size:13px;line-height:1.3;white-space:normal;border:1px solid transparent;background:var(--brand-soft)}
+.calendar-toolbox .calendar-actions>button:hover{border-color:var(--brand-primary)}
+.calendar-toolbox .calendar-guide{grid-column:1/-1;font-size:12px}
+/* Booking drawer: narrower, reference-sized type */
+#reservation-dialog,#detail-dialog{width:min(800px,96vw)}
+.detail-head{padding:12px 24px;min-height:54px}
+.detail-head [role=tablist]{gap:22px}
+.detail-head [role=tab]{font-size:15px;padding:0 0 8px}
+.detail-head>button{font-size:22px}
+.detail-scroll{padding:16px 24px 24px;font-size:14px}
+.detail-scroll>section>.panel-head h2,.detail-scroll .panel-head h2{font-size:17px}
+.guest-info{margin:12px 0;gap:10px}
+.guest-info dt{font-size:12px}
+.guest-info dd{font-size:14px}
+.folio-grid{gap:12px;margin:14px 0}
+.folio-grid>div{min-height:72px;padding:12px 14px}
+.folio-grid>div:last-child{min-height:40px;padding:8px 14px}
+.folio-grid span{font-size:13px}
+.folio-grid strong{font-size:18px}
+.stay-card{padding:12px 16px;margin-top:14px}
+.stay-card h3{margin:-12px -16px 12px;padding:10px 16px;font-size:15px}
+.stay-card strong{font-size:15px}
+.stay-card p{font-size:13px;margin:4px 0}
+.detail-scroll h3{font-size:15px}
+.detail-footer{justify-content:space-between;align-items:center;padding:10px 20px;gap:10px;min-height:56px}
+.detail-footer button{font-size:14px;min-height:34px;padding:6px 14px}
+.detail-footer-secondary,.detail-footer-primary{display:flex;gap:8px;align-items:center}
+.detail-more{position:relative}
+.detail-more>summary{list-style:none;cursor:pointer;border:1px solid var(--brand-border);border-radius:4px;padding:6px 14px;font-size:14px;background:#fff}
+.detail-more>summary::-webkit-details-marker{display:none}
+.detail-more-menu{position:absolute;left:0;bottom:calc(100% + 6px);display:flex;flex-direction:column;min-width:220px;background:#fff;border:1px solid var(--brand-border);border-radius:6px;box-shadow:0 6px 24px var(--brand-shadow);padding:6px;z-index:5}
+.detail-more-menu button{border:0;background:transparent;text-align:left;justify-content:flex-start}
+.detail-more-menu button:hover{background:var(--brand-soft)}
+/* Room settings table */
+.room-type-table td.room-numbers{max-width:260px;overflow-wrap:anywhere;color:#606266}
+.detail-scroll label{font-size:13px;gap:6px}
+.detail-scroll input,.detail-scroll select,.detail-scroll textarea{font-size:14px;min-height:34px;height:auto;padding:6px 10px}
+.detail-scroll button{font-size:14px;min-height:34px;padding:6px 14px}
+.detail-scroll .calendar-allocation{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.detail-scroll .calendar-allocation h3{flex-basis:100%;margin:12px 0 0}
+.calendar-toolbox-toggle .toolbox-glyph{font-size:20px;line-height:1}
