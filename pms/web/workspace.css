@@ -232,3 +232,34 @@ body[data-view=home] #staff-context{left:0}body.navigation-collapsed #staff-cont
 .detail-scroll .calendar-allocation{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
 .detail-scroll .calendar-allocation h3{flex-basis:100%;margin:12px 0 0}
 .calendar-toolbox-toggle .toolbox-glyph{font-size:20px;line-height:1}
+/* Booking bars: fill shows status, left edge shows the channel (reference colour scheme "status primary").
+   Channel colours avoid the retired blue family (see test/brand.test.js). */
+.calendar-booking.src-airbnb{border-left-color:#ff5a5f}
+.calendar-booking.src-booking{border-left-color:#2f4f4f}
+.calendar-booking.src-agoda{border-left-color:#c2185b}
+.calendar-booking.src-tripcom{border-left-color:#0f9d8a}
+.calendar-booking.src-expedia{border-left-color:#f5b400}
+.calendar-booking.src-traveloka{border-left-color:#00a88f}
+.calendar-booking.src-hostelworld{border-left-color:#f47521}
+.calendar-booking.src-walkin,.calendar-booking.src-direct{border-left-color:var(--brand-primary)}
+.calendar thead .date-heading.past-day{color:#909399}
+/* New-booking drawer: same density as the booking detail drawer. */
+.composer-head{padding:12px 24px;min-height:54px}
+.composer-head h2{font-size:17px}
+.composer-head button{font-size:22px}
+.composer-scroll{padding:16px 24px 24px;font-size:14px}
+.composer-scroll>h3{font-size:16px;margin:0 0 12px}
+.composer-grid{gap:0 16px}
+.composer-grid label{font-size:13px;margin:8px 0;gap:6px}
+.composer-grid input,.composer-grid select{font-size:14px;height:34px;padding:6px 10px}
+.composer-scroll>section{margin:14px 0}
+.composer-scroll>section>.panel-head{padding:8px 16px}
+.composer-scroll>section>.panel-head h3{font-size:15px}
+.composer-scroll>section>.panel-head button{font-size:13px}
+.composer-stay{margin:12px 16px}
+.composer-scroll label{font-size:13px}
+.composer-scroll input,.composer-scroll select,.composer-scroll textarea{font-size:14px;min-height:34px}
+.composer-scroll button{font-size:14px;min-height:34px}
+.composer-footer{padding:10px 20px;min-height:56px;gap:10px}
+.composer-footer strong,.composer-footer button{font-size:14px}
+.composer-footer button{min-height:34px;padding:6px 16px}
