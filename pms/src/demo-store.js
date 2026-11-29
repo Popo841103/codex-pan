@@ -987,6 +987,9 @@ function guestFields(command,prior={}){
   for(const [name,max] of Object.entries({email:254,phone:40,country:80,guestLanguage:40,channelOrderId:100,channelNotes:2000}))fields[name]=text(command[name]??prior[name]??'',max);
   fields.color=command.color??prior.color??'';
   if(!['','peach','blue','green','violet'].includes(fields.color))reject('input');
+  // Who collects the guest's money: the hotel itself or the channel (OTA prepaid / virtual card).
+  fields.collection=command.collection??prior.collection??'hotel';
+  if(!['hotel','channel'].includes(fields.collection))reject('input');
   return fields;
 }
 
