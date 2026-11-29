@@ -284,3 +284,27 @@ body[data-view=home] #staff-context{left:0}body.navigation-collapsed #staff-cont
 #utility-dialog h2{font-size:17px}
 #utility-dialog h3{font-size:15px}
 .rate-plan-settings td,.rate-plan-settings th{padding:10px 12px}
+/* Empty-cell menu next to the selection (预订 / 关房 / 取消). */
+.cell-popover{position:fixed;z-index:60;min-width:116px;background:#2f3a34;color:#fff;border-radius:6px;box-shadow:0 6px 20px rgba(0,0,0,.25);padding:6px}
+.cell-popover form{display:flex;flex-direction:column;gap:2px;margin:0}
+.cell-popover .cell-popover-title{margin:2px 6px 6px;font-size:12px;color:#cfd8d2;white-space:nowrap}
+.cell-popover button{background:transparent;border:0;color:#fff;font-size:14px;text-align:left;padding:7px 10px;min-height:0;border-radius:4px}
+.cell-popover button:hover,.cell-popover button:focus{background:rgba(255,255,255,.14)}
+.cell-popover button[disabled]{opacity:.45}
+.cell-popover #cell-popover-error{margin:4px 6px 0;font-size:12px;color:#ffb4a8}
+.cell-popover #cell-popover-error:empty{display:none}
+.calendar .range-selected .calendar-empty,.calendar td.range-selected{background:#dbe9df}
+/* Booking form room line: two compact rows like the reference (dates/times, then room/plan/guests/price). */
+.composer-stay{padding:10px 12px;background:var(--brand-soft)}
+.composer-stay>.panel-head{margin:0 0 6px;padding:0;background:transparent}
+.composer-stay>.panel-head strong{font-size:14px}
+.composer-stay>.composer-grid{grid-template-columns:repeat(6,minmax(0,1fr));gap:4px 8px}
+.composer-stay>.composer-grid label{margin:2px 0;font-size:12px;gap:2px;color:var(--brand-muted)}
+.composer-stay>.composer-grid input,.composer-stay>.composer-grid select{height:32px;min-height:32px;font-size:13px;padding:4px 8px}
+.composer-stay>.composer-grid>label:nth-child(1),.composer-stay>.composer-grid>label:nth-child(2){grid-column:span 3}
+.composer-stay h4{font-size:13px;margin:8px 0 4px}
+.composer-stay details{margin:6px 0;font-size:13px}
+.composer-stay .muted{font-size:12px;margin:2px 0}
+.composer-stay .occupant-input{display:flex;gap:8px}
+.composer-stay .composer-extra{display:flex;gap:6px;align-items:center;margin:4px 0}
+@media(max-width:760px){.composer-stay>.composer-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.composer-stay>.composer-grid>label:nth-child(1),.composer-stay>.composer-grid>label:nth-child(2){grid-column:span 2}}
