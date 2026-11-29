@@ -263,3 +263,24 @@ body[data-view=home] #staff-context{left:0}body.navigation-collapsed #staff-cont
 .composer-footer{padding:10px 20px;min-height:56px;gap:10px}
 .composer-footer strong,.composer-footer button{font-size:14px}
 .composer-footer button{min-height:34px;padding:6px 16px}
+/* Colour schemes from 显示设置 (per browser). */
+.calendar.scheme-statusOnly .calendar-booking{border-left-color:#6b7b72}
+.calendar.scheme-channel .calendar-booking,.calendar.scheme-channelOnly .calendar-booking{background:#e3efe7}
+.calendar.scheme-channel .calendar-booking.src-airbnb,.calendar.scheme-channelOnly .calendar-booking.src-airbnb{background:#ffe1e2}
+.calendar.scheme-channel .calendar-booking.src-booking,.calendar.scheme-channelOnly .calendar-booking.src-booking{background:#dfe8e8}
+.calendar.scheme-channel .calendar-booking.src-agoda,.calendar.scheme-channelOnly .calendar-booking.src-agoda{background:#f8d7e5}
+.calendar.scheme-channel .calendar-booking.src-tripcom,.calendar.scheme-channelOnly .calendar-booking.src-tripcom{background:#d4f0ec}
+.calendar.scheme-channel .calendar-booking.src-expedia,.calendar.scheme-channelOnly .calendar-booking.src-expedia{background:#fdf0c4}
+.calendar.scheme-channel .calendar-booking.src-traveloka,.calendar.scheme-channelOnly .calendar-booking.src-traveloka{background:#d0f2ec}
+.calendar.scheme-channel .calendar-booking.src-hostelworld,.calendar.scheme-channelOnly .calendar-booking.src-hostelworld{background:#fde3d0}
+.calendar.scheme-channel .calendar-booking{border-left-color:#c98a3e}
+.calendar.scheme-channel .calendar-booking.checked_in{border-left-color:var(--brand-primary)}
+.calendar.scheme-channelOnly .calendar-booking{border-left-color:transparent}
+/* Utility dialogs (批量选房、关房、显示设置 …) at the same density as the drawers. */
+#utility-dialog{font-size:14px}
+#utility-dialog label{font-size:13px}
+#utility-dialog input,#utility-dialog select,#utility-dialog textarea{font-size:14px;min-height:34px;padding:6px 10px}
+#utility-dialog button{font-size:14px;min-height:34px;padding:6px 14px}
+#utility-dialog h2{font-size:17px}
+#utility-dialog h3{font-size:15px}
+.rate-plan-settings td,.rate-plan-settings th{padding:10px 12px}
