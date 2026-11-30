@@ -1437,7 +1437,7 @@ export function reminderForAccount(state,notice,username,at=new Date().toISOStri
 
 // Append-only internal directories. These definitions never price an existing
 // stay or create meal entitlements, hourly bookings, charges or AR postings.
-export const directoryKinds=['tagGroup','tag','corporate','meal','item','hourly','holiday','inspectionItem','mealCategory','customer','quickCategory','invoiceTemplate','noteItem','promoCode','cashierCurrency'];
+export const directoryKinds=['tagGroup','tag','corporate','meal','item','hourly','holiday','inspectionItem','mealCategory','customer','quickCategory','invoiceTemplate','noteItem','promoCode','cashierCurrency','consumable'];
 export function directoryEntries(state,propertyId,kind){
  const latest=new Map();for(const row of state.directoryHistory||[])if(row.propertyId===propertyId&&(!kind||row.kind===kind))latest.set(row.entryId,row);return [...latest.values()];
 }
@@ -1479,6 +1479,7 @@ function changeDirectory(state,c){
   if(before){const keep=['name','discountType','value','bookFrom','bookTo','stayFrom','stayTo','maxUses'];const next={name:c.name.trim().toUpperCase(),discountType:c.discountType,value:c.value,bookFrom:c.bookFrom||'',bookTo:c.bookTo||'',stayFrom:c.stayFrom||'',stayTo:c.stayTo||'',maxUses:c.maxUses??null};if(keep.some(k=>next[k]!==before[k])||before.roomTypeIds.length&&(!roomTypeIds.length||before.roomTypeIds.some(id=>!roomTypeIds.includes(id))))reject('promo_locked');}
   Object.assign(row,{name:c.name.trim().toUpperCase(),campaign:String(c.campaign||'').trim(),discountType:c.discountType,value:c.value,bookFrom:c.bookFrom||'',bookTo:c.bookTo||'',stayFrom:c.stayFrom||'',stayTo:c.stayTo||'',maxUses:c.maxUses??null,roomTypeIds,active:c.active});
  }
+ if(c.kind==='consumable'){if(c.active!==undefined&&typeof c.active!=='boolean')reject('input');row.active=c.active??true;}
  if(c.kind==='noteItem'){if(!['income','expense'].includes(c.direction)||typeof c.active!=='boolean')reject('input');Object.assign(row,{direction:c.direction,active:c.active});}
  if(c.kind==='invoiceTemplate'){for(const key of ['heading','footer']){if(typeof c[key]!=='string'||c[key].length>500||/[<>]/.test(c[key]))reject('input');row[key]=c[key];}if(typeof c.active!=='boolean')reject('input');row.active=c.active;}
  if(c.kind==='tag'){
@@ -1592,7 +1593,11 @@ function changeOperations(state,c){
  const before=c.taskId?housekeepingTasks(state,c.propertyId).find(t=>t.taskId===c.taskId):null;
  if(c.taskId&&!before)reject('scope');
  if(before&&['done','cancelled'].includes(before.status)||!before&&c.status!=='open')reject('state');
- Object.assign(row,{taskId:before?.taskId||c.id,resourceId:c.resourceId,date:c.date,status:c.status,note:c.note,assignee:c.assignee});
+ // 保洁任务类型 (退房清洁 / 续住清洁 / 其他) and 易耗品 used, recorded when the task is done.
+ const taskType=c.taskType??before?.taskType??'other';if(!['checkout','stayover','other'].includes(taskType))reject('input');
+ let consumables=before?.consumables||[];
+ if(c.consumables!==undefined){if(!Array.isArray(c.consumables)||c.consumables.length>50)reject('input');const items=directoryEntries(state,c.propertyId,'consumable');consumables=c.consumables.map(x=>{if(!items.some(i=>i.entryId===x.itemId)||!Number.isSafeInteger(x.quantity)||x.quantity<1||x.quantity>1000)reject('input');return {itemId:x.itemId,name:items.find(i=>i.entryId===x.itemId).name,quantity:x.quantity};});}
+ Object.assign(row,{taskId:before?.taskId||c.id,resourceId:c.resourceId,date:c.date,status:c.status,note:c.note,assignee:c.assignee,taskType,consumables});
  }else{
  if(!state.resources.some(r=>r.propertyId===c.propertyId&&r.id===c.resourceId&&!r.archived))reject('scope');
  const resource=state.resources.find(r=>r.propertyId===c.propertyId&&r.id===c.resourceId);
