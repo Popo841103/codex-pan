@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {seed,apply,cashNotes,directoryEntries,folio} from '../src/demo-store.js';
+const propertyId='TEST-KL',at='2027-04-02T03:00:00Z';let seq=0;
+const send=(s,type,extra={})=>apply(s,{propertyId,id:'note-'+(++seq),at,date:'2027-04-02',type,...extra});
+test('记一笔: items by direction, entries stay off guest bills, void keeps the record',()=>{
+ let s=send(seed(),'business_date_init',{date:'2027-04-02'});
+ s=send(s,'directory_entry_save',{kind:'noteItem',name:'停车费',direction:'income',active:true});
+ s=send(s,'directory_entry_save',{kind:'noteItem',name:'水电费',direction:'expense',active:true});
+ const [income,expense]=['income','expense'].map(d=>directoryEntries(s,propertyId,'noteItem').find(r=>r.direction===d));
+ assert.throws(()=>send(s,'cash_note',{direction:'expense',itemId:income.entryId,date:'2027-04-02',amount:1000,method:'cash'}),/scope/);
+ assert.throws(()=>send(s,'cash_note',{direction:'income',itemId:income.entryId,date:'2027-04-02',amount:0,method:'cash'}),/input/);
+ const orders=JSON.stringify(s.orders);
+ s=send(s,'cash_note',{direction:'income',itemId:income.entryId,date:'2027-04-02',amount:1500,method:'cash',resourceId:'TEST-KL-R1',note:'B2 车位'});
+ s=send(s,'cash_note',{direction:'expense',itemId:expense.entryId,date:'2027-04-02',amount:30000,method:'bank',voucher:'TNB-04'});
+ assert.equal(JSON.stringify(s.orders),orders);
+ let notes=cashNotes(s,propertyId);assert.equal(notes.length,2);assert.equal(notes[0].itemName,'停车费');
+ s=send(s,'cash_note_void',{noteId:notes[1].id,reason:'重复录入'});
+ notes=cashNotes(s,propertyId);assert.equal(notes.length,2);assert.equal(notes[1].voided,true);
+ assert.throws(()=>send(s,'cash_note_void',{noteId:notes[1].id,reason:'again'}),/state/);
+});

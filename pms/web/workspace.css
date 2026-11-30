@@ -330,3 +330,23 @@ body[data-view=home] #staff-context{left:0}body.navigation-collapsed #staff-cont
 .cancel-room.picked b,.cancel-room.picked em{text-decoration:line-through;opacity:.6}
 .cancel-total{margin:4px 0 0;font-size:13px}
 .audit-rules{margin:6px 0 10px;font-size:13px}.audit-rules summary{cursor:pointer;color:var(--accent,#2f4f4f)}.audit-rules .danger{color:#c0392b}.audit-rules ol{margin:4px 0 0 18px;padding:0}
+
+/* 改价记录 */
+.rate-history .filter-bar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end;margin:6px 0 12px;font-size:13px}
+.rate-history .filter-bar label{display:grid;gap:4px}
+.rate-history .filter-bar .range{display:flex;gap:6px;align-items:center}
+
+/* 记一笔 */
+.note-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.note-items{list-style:none;margin:0 0 8px;padding:0;display:grid;gap:4px}
+.note-items li{display:flex;justify-content:space-between;align-items:center;padding:6px 10px;border-radius:8px;background:var(--soft,#f6f5f2);font-size:13px}
+.note-add{display:flex;gap:6px}.note-add input{flex:1}
+.cash-notes .range{display:flex;gap:6px;align-items:center;font-size:13px}
+.note-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:8px 0 12px}
+.note-kpis div{border:1px solid var(--line,#ddd);border-radius:10px;padding:10px 12px;display:grid;gap:2px}.note-kpis b{font-size:18px}
+.note-new{margin:0 0 12px}.note-new summary{cursor:pointer;font-weight:600}
+.cash-notes .form-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;align-items:end;margin-top:8px}
+.cash-notes .form-grid .wide{grid-column:span 2}
+.cash-notes .segmented{display:inline-flex;border:1px solid var(--line,#ddd);border-radius:8px;overflow:hidden;margin:4px 0 8px}
+.cash-notes .segmented button{border:0;background:transparent;padding:5px 12px;cursor:pointer}.cash-notes .segmented .active{background:var(--accent,#2f4f4f);color:#fff}
+.cash-notes tr.voided td{opacity:.5;text-decoration:line-through}.cash-notes tr.voided td:nth-child(8){text-decoration:none}
