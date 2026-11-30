@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {seed,apply,directoryEntries} from '../src/demo-store.js';
+import {parityReport} from '../src/financial-reports.js';
+const propertyId='TEST-KL';let seq=0;
+const send=(s,type,extra={})=>apply(s,{propertyId,id:'rp-'+(++seq),at:'2027-04-02T03:00:'+String(seq).padStart(2,'0')+'Z',date:'2027-04-02',type,...extra});
+test('报表：企业充值 / 抵扣明细、记一笔明细、财务异动记录',()=>{
+ let s=send(seed(),'business_date_init',{date:'2027-04-02'});
+ s=send(s,'directory_entry_save',{kind:'corporate',name:'K 旅行社'});const corp=directoryEntries(s,propertyId,'corporate')[0];
+ s=send(s,'directory_entry_save',{kind:'noteItem',name:'停车费',direction:'income',active:true});const item=directoryEntries(s,propertyId,'noteItem')[0];
+ s=send(s,'create',{id:'stay',guest:'Synthetic R',productId:'room',gender:'any',resourceId:'TEST-KL-R1',start:'2027-04-02',end:'2027-04-03',nightly:10000});
+ s=send(s,'corporate_topup',{corporateId:corp.entryId,amount:20000,method:'bank'});
+ s=send(s,'payment',{orderId:'stay',kind:'payment',amount:10000,method:'corporate',corporateId:corp.entryId});
+ s=send(s,'payment',{orderId:'stay',kind:'refund',amount:3000,method:'corporate',corporateId:corp.entryId});
+ s=send(s,'cash_note',{direction:'income',itemId:item.entryId,date:'2027-04-02',amount:1500,method:'cash'});
+ const note=s.operationsHistory.find(r=>r.type==='cash_note');s=send(s,'cash_note_void',{noteId:note.id,reason:'重复'});
+ const q=kind=>parityReport(s,{propertyId,kind,from:'2027-04-01',to:'2027-04-03',source:'all'});
+ assert.deepEqual(q('corporateTopups').rows.map(r=>[r.kind,r.amount]),[['topup',20000]]);
+ assert.deepEqual(q('corporateDeductions').rows.map(r=>[r.kind,r.amount]),[['deduct',10000],['deduct_refund',-3000]]);
+ assert.deepEqual(q('cashNoteDetail').rows.map(r=>[r.name,r.amount,r.status]),[['停车费',1500,'voided']]);
+ const changes=q('financeChanges').rows.map(r=>r.kind);assert.ok(changes.includes('refund')&&changes.includes('cash_note_void'));
+});

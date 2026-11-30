@@ -368,6 +368,17 @@ function openBundleBooking(){
   openUtility('bundleSettings',`<form id="bundle-book" class="form-grid"><label>${rateLabel('入住','Check-in','Masuk')}<input type="date" name="start" value="${day}" required></label><label>${rateLabel('离店','Check-out','Keluar')}<input type="date" name="end" value="${nextDay(day)}" required></label><fieldset class="wide"><legend>${rateLabel('选择包栋','Choose bundle','Pilih pakej')}</legend>${rows.map((r,i)=>`<label class="bundle-pick"><input type="radio" name="resourceId" value="${escape(r.unit.id)}" ${i?'':'checked'}> <b>${escape(typeName(r.type,lang,''))}</b> <small>${escape(r.rooms.join('、'))}</small></label>`).join('')}</fieldset><button class="primary">${rateLabel('确定','Continue','Teruskan')}</button></form>`);
   $('#bundle-book').onsubmit=e=>{e.preventDefault();const v=Object.fromEntries(new FormData(e.target));if(v.end<=v.start){$('#utility-error').textContent=rateLabel('离店日期须晚于入住日期','Check-out must be after check-in','Tarikh keluar mesti selepas masuk');return;}$('#utility-dialog').close();composer.open({day:v.start,end:v.end,resourceId:v.resourceId,mode:'reserve'});};
 }
+// 报表中心 · 我的收藏: star the reports you use; they are listed first. Kept per browser.
+function reportFavorites(){try{return JSON.parse(localStorage.getItem('jovian.reportFavorites')||'[]');}catch{return [];}}
+function decorateReportFavorites(){
+  const sel=$('[data-parity-query] select[name=kind]');if(!sel)return;
+  const favs=reportFavorites().filter(k=>sel.querySelector(`option[value="${k}"]`));
+  if(favs.length){const g=document.createElement('optgroup');g.label=rateLabel('★ 我的收藏','★ Favourites','★ Kegemaran');for(const k of favs){const o=sel.querySelector(`option[value="${k}"]`).cloneNode(true);o.selected=false;g.append(o);}sel.prepend(g);}
+  const star=document.createElement('button');star.type='button';star.className='fav-star';
+  const sync=()=>{const on=reportFavorites().includes(sel.value);star.textContent=on?'★':'☆';star.title=on?rateLabel('取消收藏','Remove from favourites','Buang'):rateLabel('收藏此报表','Add to favourites','Tambah');star.setAttribute('aria-pressed',String(on));};
+  star.onclick=()=>{const list=reportFavorites(),k=sel.value,next=list.includes(k)?list.filter(x=>x!==k):[...list,k];try{localStorage.setItem('jovian.reportFavorites',JSON.stringify(next));}catch{}const v=sel.value;render();const s2=$('[data-parity-query] select[name=kind]');if(s2)s2.value=v;};
+  sel.after(star);sel.addEventListener('change',sync);sync();
+}
 function cancelRoomPicker(o){
   const siblings=o.reservationId?state.orders.filter(x=>x.propertyId===propertyId&&x.reservationId===o.reservationId&&x.status==='confirmed'&&!x.folioClosed):[];
   if(siblings.length<2)return '';
@@ -435,7 +446,7 @@ function render() {
   if(view==='home') { const scoped=nightAuditState();$('#content').innerHTML=(!scoped.businessDate&&can('business_date_init')?`<section class=panel data-business-date-prompt><p>开始营业前，请确认本店首个营业日（Asia/Kuala_Lumpur）；不会自动夜审。</p><input id=business-date-init type=date value="${localDay(new Date().toISOString())}"><button id=business-date-save>启用今日营业日</button></section>`:'')+dashboardPage(state,propertyId,date,lang,t,currency,can,{items:homeShortcuts(),memoText:memoDrafts.get(propertyId),businessDate:scoped.businessDate,lastAudit:(scoped.nightAudits||[]).slice().sort((a,b)=>b.at.localeCompare(a.at))[0]||null}); }
   else if(['business','cashflow','comparison','managerDaily','guestLedger','roomCharge','roomBusiness','roomMovement','extraCharge','cancellation','occupants','registration','commission','arLedger','arReports'].includes(view)) { $('#content').innerHTML=financialSummary(view); }
   else if(['nightAudit','nightAuditSettings'].includes(view)) { $('#content').innerHTML=nightAuditPage(nightAuditState(),propertyId,{t,escape,currency,can,lang,settings:view==='nightAuditSettings'}); }
-  else if(view==='parityWorkspace') { $('#content').innerHTML=parityWorkspacePage({state,propertyId,lang,date,escape}); }
+  else if(view==='parityWorkspace') { $('#content').innerHTML=parityWorkspacePage({state,propertyId,lang,date,escape}); decorateReportFavorites(); }
   else if(view==='customers') { $('#content').innerHTML=customersPage(state,propertyId,t,escape,customerQuery); }
   else if(view==='channels') { $('#content').innerHTML=channelsPage(t,escape,channelProperty===propertyId?channelProvider:null,can)+`<p data-configured-channels>${channelChoices().map(id=>escape(t(id))).join(' · ')||escape(t('empty'))}</p><button data-rates-open>${rateLabel('房价管理','Rate management','Pengurusan kadar')}</button>`; }
   else if(view==='integration') { $('#content').innerHTML=integrationPage();bindIntegration(); }
