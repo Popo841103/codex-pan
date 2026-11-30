@@ -4,6 +4,7 @@ import {GuestMessages,guestPermissions} from './guest-messages.js';
 import {SupportDesk,supportPermissions} from './support.js';
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
+import { promoQuote } from '../src/demo-store.js';
 import { seed, apply, preview, folio, nightAuditExceptions, severityOf, severityRank, cleanNoticeLevels, cleanNoticeRules, escalateSeverity, reminderForAccount } from '../src/demo-store.js';
 export { severityOf } from '../src/demo-store.js';
 import { InventoryConflict } from '../src/inventory.js';
@@ -1003,13 +1004,27 @@ export class Store {
   // What a published site collects instead of a booking. It answers without a session,
   // stores the request as undecided, and quotes without charging, holding or
   // confirming anything: only the front desk can turn it into a stay.
-  submitBookingRequest({slug,roomTypeId,from,to,guests,rooms=1,name,contact,note,language,selections}={}){
+  // 促销码: uses are counted from requests that carried the code and were not rejected or withdrawn.
+  promoUses(propertyId,code){
+    return this.db.prepare(`SELECT COUNT(*) n FROM booking_request_events e JOIN booking_requests r ON r.id=e.request_id
+      WHERE r.property_id=? AND e.action='promo' AND json_extract(e.summary,'$.code')=? AND r.status NOT IN ('rejected','declined','withdrawn')`).get(propertyId,code).n;
+  }
+  applyPromo(propertyId,{promoCode,roomTypeId,from,to,nightly}){
+    const property=this.db.prepare('SELECT * FROM properties WHERE id=?').get(propertyId);
+    const body=JSON.parse(property.body),code=String(promoCode).trim().toUpperCase();
+    const result=promoQuote(body,propertyId,{code,roomTypeId,from,to,today:body.businessDate||localDay(new Date()),nightly,used:this.promoUses(propertyId,code)});
+    if(!result)error(400,'promo_code');
+    return result;
+  }
+  submitBookingRequest({slug,roomTypeId,from,to,guests,rooms=1,name,contact,note,language,selections,promoCode}={}){
     if(selections!==undefined){
       if(!Array.isArray(selections)||!selections.length||selections.length>8||new Set(selections.map(r=>r.roomTypeId)).size!==selections.length)error(400,'room_count');
       const site=this.publicAvailability({slug,from,to,guests});
       const lines=selections.map(r=>{
         const quote=site.roomTypes.find(t=>t.id===r.roomTypeId),n=Number(r.rooms);
         if(!quote||!Number.isSafeInteger(n)||n<1||n>8||!quote.fitsGuests||quote.productId==='bed'&&Number(guests)!==1||Number.isSafeInteger(quote.available)&&n>quote.available)error(400,'room_count');
+        if(promoCode&&quote.nightly){const p=this.applyPromo(site.propertyId,{promoCode,roomTypeId:r.roomTypeId,from,to,nightly:quote.nightly});return {roomTypeId:r.roomTypeId,rooms:n,nightly:p.nightly,total:p.nightly.reduce((a,b)=>a+b,0)*n,promo:{code:p.code,discount:p.discount*n}};}
+        if(promoCode)error(400,'promo_code');
         return {roomTypeId:r.roomTypeId,rooms:n,nightly:quote.nightly,total:quote.total==null?null:quote.total*n};
       });
       if(lines.reduce((sum,r)=>sum+r.rooms,0)>8)error(400,'room_count');
@@ -1018,6 +1033,7 @@ export class Store {
         const total=lines.some(r=>r.total===null)?null:lines.reduce((sum,r)=>sum+r.total,0);
         this.db.prepare('UPDATE booking_requests SET selections=?,quoted_total=? WHERE id=?').run(JSON.stringify(lines),total,result.id);
         this.db.prepare('INSERT INTO booking_request_events VALUES(?,?,?,?,?,?)').run(randomUUID(),result.id,'public','selection',new Date().toISOString(),JSON.stringify({selections:lines}));
+        if(promoCode)this.db.prepare('INSERT INTO booking_request_events VALUES(?,?,?,?,?,?)').run(randomUUID(),result.id,'public','promo',new Date().toISOString(),JSON.stringify({code:lines[0].promo.code,discount:lines.reduce((n,l)=>n+(l.promo?.discount||0),0)}));
         return {...result,rooms:lines.reduce((sum,r)=>sum+r.rooms,0),quotedTotal:total,selections:lines};
       });
     }
@@ -1048,6 +1064,8 @@ export class Store {
     // the desk's acceptance that runs out of inventory. An unknown availability is
     // left alone because the desk still has to decide it.
     if(roomCount>1&&quote&&Number.isSafeInteger(quote.available)&&roomCount>quote.available)error(400,'room_count');
+    let promo=null;
+    if(promoCode&&selections===undefined){if(!quote?.nightly)error(400,'promo_code');promo=this.applyPromo(site.propertyId,{promoCode,roomTypeId,from,to,nightly:quote.nightly});quote.nightly=promo.nightly;quote.total=promo.nightly.reduce((a,b)=>a+b,0);}
     const quotedTotal=quote?.total==null?null:quote.total*roomCount;
     const nights=Math.round((Date.parse(to)-Date.parse(from))/86400000);
     const id=randomUUID(),at=new Date().toISOString();
@@ -1059,6 +1077,7 @@ export class Store {
         quotedTotal,quote?.nightly?JSON.stringify(quote.nightly):null,at,null,null,null,null,null,null);
     this.db.prepare('INSERT INTO booking_request_events VALUES(?,?,?,?,?,?)').run(randomUUID(),id,'public','submit',at,
       JSON.stringify({slug,roomTypeId,from,to,guests:count,rooms:roomCount,nights,quotedTotal,language:lang}));
+    if(promo)this.db.prepare('INSERT INTO booking_request_events VALUES(?,?,?,?,?,?)').run(randomUUID(),id,'public','promo',at,JSON.stringify({code:promo.code,discount:promo.discount*roomCount}));
     // The desk has no other way to learn a request arrived, so the people who can decide
     // on one are told here. Without this the request simply waits, unseen.
     this.notifyProperty(site.propertyId,'booking_request',{requestId:id,slug,guest:guestName,from,to,nights,guests:count,
@@ -1160,6 +1179,10 @@ export class Store {
     result.siteAudit=this.visibleSiteAudit(fresh);
     result.bookingRequests=this.visibleBookingRequests(fresh);
     result.bookingRequestEvents=this.visibleBookingRequestEvents(fresh);
+    // 促销码 use counts, per property and code, so the settings page can show 已用次数.
+    {const scope=this.db.prepare('SELECT property_id FROM user_properties WHERE user_id=?').all(fresh.id).map(p=>p.property_id);
+     result.promoUses=this.db.prepare(`SELECT r.property_id propertyId,json_extract(e.summary,'$.code') code,COUNT(*) used FROM booking_request_events e JOIN booking_requests r ON r.id=e.request_id
+       WHERE e.action='promo' AND r.status NOT IN ('rejected','declined','withdrawn') GROUP BY r.property_id,code`).all().filter(r=>scope.includes(r.propertyId)).map(r=>({...r}));}
     result.notifications=this.visibleNotifications(fresh);
     result.noticeSettings=this.visibleNoticeSettings(fresh);
     result.noticeSettingsAudit=this.visibleNoticeSettingsAudit(fresh);

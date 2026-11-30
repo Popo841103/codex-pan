@@ -29,7 +29,7 @@ const siteCopy = {
     disclaimer:'\u672c\u9875\u9762\u4ec5\u5c55\u793a\u623f\u578b\u4e0e\u53ef\u8ba2\u60c5\u51b5\uff0c\u4e0d\u63d0\u4f9b\u5728\u7ebf\u652f\u4ed8\u6216\u5373\u65f6\u786e\u8ba4\uff1b\u9884\u8ba2\u9700\u8054\u7cfb\u95e8\u5e97\u786e\u8ba4\u540e\u751f\u6548\u3002',
     updated:'\u6700\u8fd1\u66f4\u65b0',
     requestForm:'\u9884\u8ba2\u8bf7\u6c42',requestFormNote:'\u6bcf\u4efd\u8bf7\u6c42\u53ef\u8ba2 1 \u81f3 8 \u95f4\u540c\u578b\u623f\uff1b\u4eba\u6570\u6309\u6bcf\u95f4\u8ba1\u3002\u63d0\u4ea4\u540e\u7531\u95e8\u5e97\u4eba\u5de5\u786e\u8ba4\uff0c\u4e0d\u4f1a\u5373\u65f6\u786e\u8ba4\u6216\u6263\u6b3e\u3002',
-    yourName:'\u60a8\u7684\u59d3\u540d',yourContact:'\u8054\u7cfb\u65b9\u5f0f\uff08\u90ae\u7bb1\u6216\u7535\u8bdd\uff09',requestNotes:'\u5907\u6ce8\uff08\u9009\u586b\uff09',
+    yourName:'\u60a8\u7684\u59d3\u540d',promoLabel:'\u4fc3\u9500\u7801\uff08\u9009\u586b\uff09',badPromo:'\u4fc3\u9500\u7801\u65e0\u6548\u3001\u5df2\u8fc7\u671f\u6216\u4e0d\u9002\u7528\u4e8e\u6240\u9009\u65e5\u671f / \u623f\u578b\u3002',yourContact:'\u8054\u7cfb\u65b9\u5f0f\uff08\u90ae\u7bb1\u6216\u7535\u8bdd\uff09',requestNotes:'\u5907\u6ce8\uff08\u9009\u586b\uff09',
     requestButton:'\u63d0\u4ea4\u9884\u8ba2\u8bf7\u6c42',requestReceived:'\u5df2\u6536\u5230\u60a8\u7684\u8bf7\u6c42',
     requestReference:'\u8bf7\u6c42\u7f16\u53f7',requestReceivedNote:'\u8fd9\u4e0d\u662f\u786e\u8ba4\uff0c\u4e5f\u672a\u6263\u6b3e\uff1b\u95e8\u5e97\u786e\u8ba4\u540e\u4f1a\u901a\u8fc7\u60a8\u7559\u4e0b\u7684\u65b9\u5f0f\u8054\u7cfb\u60a8\u3002',
     requestFailed:'\u8bf7\u6c42\u672a\u80fd\u63d0\u4ea4',requestMissing:'\u8bf7\u586b\u5199\u59d3\u540d\u4e0e\u8054\u7cfb\u65b9\u5f0f\u3002',
@@ -43,7 +43,7 @@ const siteCopy = {
     disclaimer:'This page only shows room types and availability. It takes no online payment and gives no instant confirmation; a booking takes effect once the property confirms it.',
     updated:'Last updated',
     requestForm:'Booking request',requestFormNote:'One request can cover up to eight rooms of the same type; the guest count is per room. The property confirms it by hand, so nothing is confirmed or charged straight away.',
-    yourName:'Your name',yourContact:'How to reach you (email or phone)',requestNotes:'Notes (optional)',
+    yourName:'Your name',promoLabel:'Promo code (optional)',badPromo:'That promo code is not valid, has expired or does not apply to these dates or this room type.',yourContact:'How to reach you (email or phone)',requestNotes:'Notes (optional)',
     requestButton:'Send booking request',requestReceived:'Your request has been received',
     requestReference:'Reference',requestReceivedNote:'This is not a confirmation and nothing has been charged. The property will reach you on the details you left once it confirms the request.',
     requestFailed:'The request could not be sent',requestMissing:'Please give your name and a way to contact you.',
@@ -57,7 +57,7 @@ const siteCopy = {
     disclaimer:'Halaman ini hanya memaparkan jenis bilik dan ketersediaan. Tiada pembayaran dalam talian dan tiada pengesahan segera; tempahan berkuat kuasa selepas hartanah mengesahkannya.',
     updated:'Dikemas kini',
     requestForm:'Permintaan tempahan',requestFormNote:'Satu permintaan boleh meliputi sehingga lapan bilik jenis sama; bilangan tetamu adalah bagi setiap bilik. Hartanah mengesahkannya secara manual, jadi tiada apa disahkan atau dikenakan bayaran serta-merta.',
-    yourName:'Nama anda',yourContact:'Cara hubungi anda (e-mel atau telefon)',requestNotes:'Nota (pilihan)',
+    yourName:'Nama anda',promoLabel:'Kod promosi (pilihan)',badPromo:'Kod promosi tidak sah, tamat tempoh atau tidak sesuai untuk tarikh / jenis bilik ini.',yourContact:'Cara hubungi anda (e-mel atau telefon)',requestNotes:'Nota (pilihan)',
     requestButton:'Hantar permintaan tempahan',requestReceived:'Permintaan anda telah diterima',
     requestReference:'Rujukan',requestReceivedNote:'Ini bukan pengesahan dan tiada bayaran dikenakan. Hartanah akan menghubungi anda melalui butiran yang anda tinggalkan setelah permintaan disahkan.',
     requestFailed:'Permintaan tidak dapat dihantar',requestMissing:'Sila berikan nama anda dan cara untuk menghubungi anda.',
@@ -108,6 +108,7 @@ export function renderPropertySite({ site, availability, language, requested, er
      <label>${escapeHtml(c.yourName)} <input name="name" maxlength="100" required></label>
      <label>${escapeHtml(c.yourContact)} <input name="contact" maxlength="254" required></label>
      <label>${escapeHtml(c.requestNotes)} <textarea name="note" maxlength="2000" rows="2"></textarea></label>
+     <label>${escapeHtml(c.promoLabel)} <input name="promo" maxlength="12" pattern="[A-Za-z0-9]{6,12}" autocomplete="off"></label>
      ${honey}
      <button type="submit">${escapeHtml(c.requestButton)}</button>
     </form>`;
@@ -117,7 +118,7 @@ export function renderPropertySite({ site, availability, language, requested, er
   const reference=/^[0-9A-F]{8}$/.test(String(sent||''))?String(sent):null;
   const failed=requestError==='date_range'?c.badDates:requestError==='guest_count'?c.badGuests:
     ['guest_name','contact'].includes(requestError)?c.requestMissing:requestError==='site_input'?c.requestUnknown:
-    requestError==='room_count'?c.badRooms:requestError==='rate_limited'?c.requestBusy:null;
+    requestError==='room_count'?c.badRooms:requestError==='rate_limited'?c.requestBusy:requestError==='promo_code'?c.badPromo:null;
   const notice=reference?`<p class="notice ok">${escapeHtml(c.requestReceived)} · ${escapeHtml(c.requestReference)} <strong>${escapeHtml(reference)}</strong><br>${escapeHtml(c.requestReceivedNote)}</p>`
     :requestError?`<p class="notice bad">${escapeHtml(c.requestFailed)}${failed?' · '+escapeHtml(failed):''}</p>`:'';
   const statusWord=m=>m.withdrawn?c.manageWithdrawn:m.status==='pending'?c.managePending:
@@ -408,10 +409,10 @@ export function makeServer(store, { publicOrigin, recovery = null, listingReader
             reference=store.submitBookingRequest({slug,roomTypeId:String(data.roomType||''),from:String(data.from||''),
               to:String(data.to||''),guests:String(data.guests||'1'),rooms:String(data.rooms||'1'),
               name:String(data.name||''),contact:String(data.contact||''),
-              note:String(data.note||''),language:data.lang,...(data.multi==='1'?{selections:Object.entries(data).filter(([k,v])=>k.startsWith('select_')&&Number(v)>0).map(([k,v])=>({roomTypeId:k.slice(7),rooms:Number(v)}))}:{})}).reference;
+              note:String(data.note||''),language:data.lang,promoCode:String(data.promo||'').trim().slice(0,30),...(data.multi==='1'?{selections:Object.entries(data).filter(([k,v])=>k.startsWith('select_')&&Number(v)>0).map(([k,v])=>({roomTypeId:k.slice(7),rooms:Number(v)}))}:{})}).reference;
           }catch(e){
             if(!(e instanceof ServiceError))throw e;
-            code=['date_range','guest_count','room_count','guest_name','contact','site_input'].includes(e.message)?e.message:'request_failed';
+            code=['date_range','guest_count','room_count','guest_name','contact','site_input','promo_code'].includes(e.message)?e.message:'request_failed';
           }
           // Post/redirect/get: reloading the result never sends the request twice.
           res.writeHead(303,{'Location':back(reference?`&sent=${encodeURIComponent(reference)}`:`&requestError=${encodeURIComponent(code)}`),

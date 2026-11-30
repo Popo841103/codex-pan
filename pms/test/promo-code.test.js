@@ -1,0 +1,43 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { Store } from '../server/store.js';
+const open=()=>{const store=new Store(':memory:');store.seedTestProperties();return store;};
+const user=(store,role='admin')=>store.createUser({username:role+'-'+randomUUID().slice(0,6),password:'x'.repeat(14),role,propertyIds:['TEST-KL']});
+const revision=store=>store.db.prepare('SELECT revision FROM properties WHERE id=?').get('TEST-KL').revision;
+const send=(store,u,command)=>store.command({id:u.id},{key:randomUUID(),expectedRevision:revision(store),command:{propertyId:'TEST-KL',...command}});
+const body=store=>JSON.parse(store.db.prepare('SELECT body FROM properties WHERE id=?').get('TEST-KL').body);
+test('促销码: discount applied to the quote, carried into the booking, limited by uses and dates',()=>{
+  const store=open(),boss=user(store),type=body(store).roomTypes[0];
+  const value=body(store);value.ratePlans=[{code:'BAR',name:'BAR',roomTypeIds:[type.id]}];value.rateCells=['2027-09-01','2027-09-02'].map(date=>({propertyId:'TEST-KL',planCode:'BAR',roomTypeId:type.id,date,amount:20000}));
+  store.db.prepare('UPDATE properties SET body=? WHERE id=?').run(JSON.stringify(value),'TEST-KL');
+  send(store,boss,{type:'site_save',slug:'kl-site',enabled:true,title:{en:'KL'},roomTypeIds:[],planCodes:['BAR']});
+  send(store,boss,{type:'directory_entry_save',kind:'promoCode',name:'early10',campaign:'Early bird',discountType:'percent',value:10,maxUses:1,stayFrom:'2027-09-01',stayTo:'2027-09-30',roomTypeIds:[],active:true});
+  const ask=over=>store.submitBookingRequest({slug:'kl-site',roomTypeId:type.id,from:'2027-09-01',to:'2027-09-03',guests:1,name:'Synthetic Guest',contact:'synthetic@example.com',note:'',language:'en',...over});
+  assert.throws(()=>ask({promoCode:'NOPE'}),/promo_code/);
+  const sent=ask({promoCode:'Early10'});
+  assert.equal(sent.quotedTotal,36000);
+  assert.throws(()=>ask({promoCode:'EARLY10'}),/promo_code/,'max uses reached');
+  send(store,boss,{type:'booking_request_decision',requestId:sent.id,decision:'accept'});
+  const order=store.read({id:boss.id}).orders.find(o=>o.propertyId==='TEST-KL'&&o.source==='bookingengine');
+  assert.deepEqual(order.nightlyRates.map(r=>r.amount),[18000,18000]);
+  send(store,boss,{type:'directory_entry_save',kind:'promoCode',name:'FLAT50',discountType:'amount',value:25000,stayFrom:'2027-10-01',roomTypeIds:[],active:true});
+  assert.throws(()=>ask({promoCode:'FLAT50'}),/promo_code/,'stay before the valid window');
+  assert.throws(()=>send(store,boss,{type:'directory_entry_save',kind:'promoCode',name:'X',discountType:'percent',value:10,roomTypeIds:[],active:true}),/input/);
+});
+import { promoQuote } from '../src/demo-store.js';
+test('促销码 amount discount comes off the stay total, first night first, never below zero',()=>{
+  const state={directoryHistory:[{propertyId:'P',entryId:'e',kind:'promoCode',name:'FLAT',discountType:'amount',value:25000,bookFrom:'',bookTo:'',stayFrom:'',stayTo:'',maxUses:null,roomTypeIds:[],active:true}]};
+  assert.deepEqual(promoQuote(state,'P',{code:'flat',roomTypeId:'t',from:'2027-01-01',to:'2027-01-03',today:'2026-12-01',nightly:[20000,20000]}).nightly,[0,15000]);
+  assert.equal(promoQuote(state,'P',{code:'flat',roomTypeId:'t',from:'2027-01-01',to:'2027-01-03',today:'2026-12-01',nightly:[10000,10000]}).discount,20000);
+});
+import { seed, apply, directoryEntries } from '../src/demo-store.js';
+test('促销码 code is 6–12 letters or digits and is locked after saving except name, added room types and on/off',()=>{
+  let s=apply(seed(),{propertyId:'TEST-KL',id:'p1',at:'2027-01-01T00:00:00Z',type:'directory_entry_save',kind:'promoCode',name:'SUMMER26',discountType:'percent',value:15,roomTypeIds:[],active:true});
+  assert.throws(()=>apply(s,{propertyId:'TEST-KL',id:'p0',at:'2027-01-01T00:00:00Z',type:'directory_entry_save',kind:'promoCode',name:'AB-12',discountType:'percent',value:15,roomTypeIds:[],active:true}),/input/);
+  const e=directoryEntries(s,'TEST-KL','promoCode')[0];
+  const edit=over=>apply(s,{propertyId:'TEST-KL',id:'p2',at:'2027-01-02T00:00:00Z',type:'directory_entry_save',kind:'promoCode',entryId:e.entryId,name:'SUMMER26',discountType:'percent',value:15,roomTypeIds:[],active:true,...over});
+  assert.throws(()=>edit({value:20}),/promo_locked/);
+  s=edit({campaign:'Summer sale',active:false});
+  assert.equal(directoryEntries(s,'TEST-KL','promoCode')[0].campaign,'Summer sale');
+});

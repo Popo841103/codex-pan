@@ -275,6 +275,46 @@ function openEnterpriseDetail(id){
 }
 function corporateOptionsFor(){return directoryEntries(state,propertyId,'corporate').length?`<option value="corporate">${escape(t('corporate'))}</option>`:'';}
 function corporateSelectFor(){const list=directoryEntries(state,propertyId,'corporate');return list.length?`<label class="corp-pick" hidden>${escape(t('enterpriseCustomers'))}<select name="corporateId">${list.map(c=>`<option value="${escape(c.entryId)}">${escape(c.name)} · ${escape(currency(corporateBalance(state,propertyId,c.entryId)))}</option>`).join('')}</select></label>`:'';}
+// 促销码 (reference: 设置 → 促销码). Codes apply to the public booking site; once saved only
+// the campaign name, added room types and on/off can change.
+let promoOpen=null,promoQuery='';
+function renderPromoCodes(){
+  const types=(state.roomTypes||[]).filter(r=>r.propertyId===propertyId&&!r.archived);
+  const typeLabel=id=>{const r=types.find(x=>x.id===id);return r?typeName(r,lang,t(r.productId)):id;};
+  const uses=code=>(state.promoUses||[]).find(u=>u.propertyId===propertyId&&u.code===code)?.used||0;
+  const all=directoryEntries(state,propertyId,'promoCode').filter(r=>!promoQuery||[r.name,r.campaign].some(v=>String(v||'').toLowerCase().includes(promoQuery.toLowerCase())));
+  const admin=can('directory_entry_save')||can('room_type_save');
+  const editing=promoOpen&&promoOpen!=='new'?all.find(r=>r.entryId===promoOpen):null;
+  const lock=editing?'disabled':'';
+  const range=(a,b,none)=>a||b?`${a||'…'} → ${b||'…'}`:none;
+  const off=r=>r.discountType==='percent'?`${r.value}%`:currency(r.value);
+  const form=promoOpen?`<form id="promo-form" class="panel enterprise-form"><h3 class="wide">${editing?rateLabel('编辑促销码','Edit promo code','Ubah kod'):rateLabel('新增促销码','New promo code','Kod baharu')}</h3><p class="muted wide">${rateLabel('保存后仅可修改促销名称、追加房型和启用 / 停用。','After saving, only the campaign name, added room types and on/off can change.','Selepas disimpan, hanya nama, jenis bilik tambahan dan aktif boleh diubah.')}</p>
+   <label>${rateLabel('促销名称（仅员工可见）','Campaign (staff only)','Kempen')}<input name="campaign" maxlength="60" value="${escape(editing?.campaign||'')}"></label>
+   <label>${rateLabel('促销码（6–12 位字母或数字）','Code (6–12 letters or digits)','Kod (6–12)')}<input name="name" required pattern="[A-Za-z0-9]{6,12}" ${lock} value="${escape(editing?.name||'')}"></label>
+   <label>${rateLabel('优惠类型','Discount type','Jenis diskaun')}<select name="discountType" ${lock}><option value="percent">${rateLabel('百分比','Percent','Peratus')}</option><option value="amount" ${editing?.discountType==='amount'?'selected':''}>${rateLabel('固定金额','Fixed amount','Amaun tetap')}</option></select></label>
+   <label>${rateLabel('优惠（% 或 金额）','Discount (% or amount)','Diskaun')}<input name="value" type="number" min="0.01" step="0.01" required ${lock} value="${editing?(editing.discountType==='percent'?editing.value:editing.value/100):''}"></label>
+   <label>${rateLabel('预订有效期 开始（空 = 永久）','Book from (blank = always)','Tempah dari')}<input type="date" name="bookFrom" ${lock} value="${escape(editing?.bookFrom||'')}"></label><label>${rateLabel('预订有效期 结束','Book to','Tempah hingga')}<input type="date" name="bookTo" ${lock} value="${escape(editing?.bookTo||'')}"></label>
+   <label>${rateLabel('适用入住日期 开始（空 = 不限）','Stay from (blank = any)','Inap dari')}<input type="date" name="stayFrom" ${lock} value="${escape(editing?.stayFrom||'')}"></label><label>${rateLabel('适用入住日期 结束','Stay to','Inap hingga')}<input type="date" name="stayTo" ${lock} value="${escape(editing?.stayTo||'')}"></label>
+   <label>${rateLabel('使用次数限制（空 = 不限）','Max uses (blank = unlimited)','Had guna')}<input name="maxUses" type="number" min="1" step="1" ${lock} value="${editing?.maxUses??''}"></label>
+   <label>${rateLabel('状态','Status','Status')}<select name="active"><option value="true">${rateLabel('启用','On','Aktif')}</option><option value="false" ${editing&&!editing.active?'selected':''}>${rateLabel('停用','Off','Tidak aktif')}</option></select></label>
+   <fieldset class="wide promo-types"><legend>${rateLabel('适用房型（都不勾 = 全部房型）','Room types (none ticked = all)','Jenis bilik')}</legend>${types.map(r=>{const had=editing?.roomTypeIds?.includes(r.id);return `<label><input type="checkbox" name="roomTypeIds" value="${escape(r.id)}" ${had?'checked disabled':''}${editing&&!editing.roomTypeIds?.length?' checked disabled':''}> ${escape(typeLabel(r.id))}</label>`;}).join('')}</fieldset>
+   <div class="wide actions"><button type="button" data-promo-close>${rateLabel('取消','Cancel','Batal')}</button><button class="primary">${rateLabel('保存','Save','Simpan')}</button></div><p id="promo-error" class="error wide"></p></form>`:'';
+  $('#content').innerHTML=`<section class="panel promo-codes"><div class="panel-head"><h2>${t('promoCodes')}</h2><button class="primary" data-promo-new ${admin?'':'disabled'}>${rateLabel('新增促销码','New promo code','Kod baharu')}</button></div>
+  <p class="muted">${rateLabel('促销码用于对外预订网站：客人填写后按规则打折，前台接受预订时沿用打折后的报价。','Promo codes apply on the public booking site; the discounted quote carries into the booking when the desk accepts it.','Kod promosi untuk laman tempahan awam.')}</p>
+  <input id="promo-search" placeholder="${escape(rateLabel('搜索促销码 / 名称','Search code / campaign','Cari'))}" value="${escape(promoQuery)}">${form}
+  <div class="table-wrap"><table><thead><tr>${[rateLabel('促销活动','Campaign','Kempen'),rateLabel('促销码','Code','Kod'),rateLabel('优惠','Discount','Diskaun'),rateLabel('预订有效期','Booking window','Tempoh tempah'),rateLabel('入住日期','Stay dates','Tarikh inap'),rateLabel('已用次数','Used','Diguna'),rateLabel('房型','Room types','Jenis bilik'),rateLabel('状态','Status','Status'),''].map(h=>`<th>${escape(h)}</th>`).join('')}</tr></thead><tbody>${all.map(r=>`<tr class="${r.active?'':'muted'}"><td>${escape(r.campaign||'—')}</td><td><b>${escape(r.name)}</b></td><td>${escape(off(r))}</td><td>${escape(range(r.bookFrom,r.bookTo,rateLabel('永久有效','Always','Sentiasa')))}</td><td>${escape(range(r.stayFrom,r.stayTo,rateLabel('不限日期','Any date','Mana-mana')))}</td><td>${uses(r.name)}${r.maxUses!=null?` / ${r.maxUses}`:''}</td><td>${escape(r.roomTypeIds?.length?r.roomTypeIds.map(typeLabel).join('、'):rateLabel('全部','All','Semua'))}</td><td>${r.active?rateLabel('启用','On','Aktif'):rateLabel('停用','Off','Tidak aktif')}</td><td><button type="button" data-promo-edit="${escape(r.entryId)}" ${admin?'':'disabled'}>${rateLabel('编辑','Edit','Ubah')}</button></td></tr>`).join('')||`<tr><td colspan="9" class="muted">${rateLabel('暂无促销码','No promo codes yet','Tiada kod')}</td></tr>`}</tbody></table></div></section>`;
+  $('#promo-search').onchange=e=>{promoQuery=e.target.value.trim();renderPromoCodes();};
+  $('[data-promo-new]').onclick=()=>{promoOpen='new';renderPromoCodes();};
+  $('#content').querySelectorAll('[data-promo-edit]').forEach(b=>b.onclick=()=>{promoOpen=b.dataset.promoEdit;renderPromoCodes();});
+  const pf=$('#promo-form');if(!pf)return;
+  pf.querySelector('[data-promo-close]').onclick=()=>{promoOpen=null;renderPromoCodes();};
+  pf.onsubmit=async e=>{e.preventDefault();const v=Object.fromEntries(new FormData(pf));const base=editing||{};
+    const ticked=[...pf.querySelectorAll('[name=roomTypeIds]:checked')].map(x=>x.value);
+    const roomTypeIds=editing&&!editing.roomTypeIds?.length?[]:[...new Set([...(editing?.roomTypeIds||[]),...ticked])];
+    const dt=editing?base.discountType:v.discountType,val=editing?base.value:(dt==='percent'?Math.round(Number(v.value)):toMinor(v.value));
+    try{await commit({type:'directory_entry_save',kind:'promoCode',...(editing?{entryId:editing.entryId}:{}),name:editing?base.name:v.name,campaign:v.campaign,discountType:dt,value:val,bookFrom:editing?base.bookFrom:v.bookFrom,bookTo:editing?base.bookTo:v.bookTo,stayFrom:editing?base.stayFrom:v.stayFrom,stayTo:editing?base.stayTo:v.stayTo,maxUses:editing?base.maxUses:(v.maxUses?Number(v.maxUses):null),roomTypeIds,active:v.active==='true'});promoOpen=null;renderPromoCodes();}
+    catch(err){$('#promo-error').textContent=errorText(err);}};
+}
 function cancelRoomPicker(o){
   const siblings=o.reservationId?state.orders.filter(x=>x.propertyId===propertyId&&x.reservationId===o.reservationId&&x.status==='confirmed'&&!x.folioClosed):[];
   if(siblings.length<2)return '';
@@ -351,6 +391,7 @@ function render() {
   else if(view==='cashNoteSettings') { renderCashNoteSettings(); }
   else if(view==='cashNotes') { renderCashNotes(); }
   else if(view==='enterprises') { renderEnterprises(); }
+  else if(view==='promoCodes') { renderPromoCodes(); }
   else if(view==='ratePlans') { const plans=(state.ratePlans||[]).filter(p=>p.propertyId===propertyId);const types=(state.roomTypes||[]).filter(r=>r.propertyId===propertyId);const typeLabel=id=>{const r=types.find(x=>x.id===id);return r?typeName(r,lang,t(r.productId)):id;};$('#content').innerHTML=`<section class="panel rate-plan-settings"><div class="panel-head"><h2>${t('ratePlanSettings')}</h2><button class="primary" data-rates-open ${can('rate_plan_save')?'':'disabled'}>${rateLabel('新增 / 编辑价格计划','Add / edit rate plans','Tambah / ubah pelan kadar')}</button></div><p class="muted">${rateLabel('价格计划在这里统一查看；逐日价格和可售量在 房态 → 房价&房量 里改。','All rate plans in one list; daily prices and availability are edited under Room state → Rates & availability.','Semua pelan kadar di sini; harga harian diubah di Status bilik → Kadar & ketersediaan.')}</p><div class="table-wrap"><table><thead><tr><th>${rateLabel('代码','Code','Kod')}</th><th>${rateLabel('名称','Name','Nama')}</th><th>${rateLabel('适用房型','Room types','Jenis bilik')}</th><th>${rateLabel('类型','Type','Jenis')}</th><th>${t('defaultPrice')}</th><th>${rateLabel('取消政策','Cancellation','Pembatalan')}</th></tr></thead><tbody>${plans.map(p=>`<tr><td>${escape(p.code)}</td><td>${escape(p.name||'—')}</td><td>${escape((p.roomTypeIds||[]).map(typeLabel).join('，')||'—')}</td><td>${escape(p.kind==='derived'?rateLabel('派生','Derived','Terbitan'):rateLabel('独立','Independent','Bebas'))}</td><td>${Number.isSafeInteger(p.defaultAmount)?escape(currency(p.defaultAmount)):'—'}</td><td>${escape((p.cancellationPolicy?.kind||'manual')==='manual'?rateLabel('人工核定','Manual','Manual'):p.cancellationPolicy.kind)}</td></tr>`).join('')}</tbody></table></div>${plans.length?'':`<p class="empty">${rateLabel('还没有价格计划。新增房型时填写默认房价会自动建一个。','No rate plans yet. Entering a default rate when adding a room type creates one.','Tiada pelan kadar lagi.')}</p>`}</section>`; }
   else if(view==='propertyNew') { $('#content').innerHTML=catalogPage(state,propertyId,lang,t,can,'create'); }
   else if(view==='teamAccess') { $('#content').innerHTML=teamAccessPage({members:state.members||[],memberAudit:state.memberAudit||[],properties:state.properties,propertyId,user:backend.user,can,t,escape,roles:state.roles||[],effectiveActions:backend.user?.allowedActionsByProperty?.[propertyId]||backend.user?.allowedActions||[]}); }

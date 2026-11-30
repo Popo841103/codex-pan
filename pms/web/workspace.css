@@ -358,3 +358,4 @@ body[data-view=home] #staff-context{left:0}body.navigation-collapsed #staff-cont
 .enterprise-detail .info-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 16px;margin-bottom:12px}
 .enterprise-detail .info-grid div{display:grid;gap:2px;font-size:13px}.enterprise-detail .info-grid small{opacity:.65}
 .enterprise-detail .form-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;align-items:end;margin:8px 0}
+.promo-codes #promo-search{margin:4px 0 10px;max-width:280px}.promo-types{display:flex;flex-wrap:wrap;gap:6px 14px;border:1px solid var(--line,#ddd);border-radius:8px;padding:6px 10px}.promo-types label{font-size:13px}
