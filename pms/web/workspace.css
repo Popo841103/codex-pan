@@ -363,3 +363,5 @@ body[data-view=home] #staff-context{left:0}body.navigation-collapsed #staff-cont
 /* 默认价格 一…日 */
 .weekday-fields{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;border:1px solid var(--line,#ddd);border-radius:8px;padding:6px 8px}
 .weekday-fields label{font-size:12px}.weekday-prices .wk{display:inline-flex;gap:6px;flex-wrap:wrap}.weekday-prices .wk span{display:grid;text-align:center;font-size:12px}.weekday-prices small{opacity:.6}
+.pay-line{grid-template-columns:repeat(auto-fit,minmax(110px,1fr)) auto}.fx-hint{display:block;font-size:11px;opacity:.7;min-height:1em}
+.cashier-rates .filter-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:6px 0 12px}

@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {seed,apply,folio,directoryEntries,convertToMyr} from '../src/demo-store.js';
+const propertyId='TEST-KL';let seq=0;
+const send=(s,type,extra={})=>apply(s,{propertyId,id:'fx-'+(++seq),at:'2027-04-02T03:00:'+String(seq).padStart(2,'0')+'Z',date:'2027-04-02',type,...extra});
+test('收银汇率: foreign cash/card payments convert to MYR at the configured rate and keep the original amount',()=>{
+ let s=send(seed(),'business_date_init',{date:'2027-04-02'});
+ s=send(s,'directory_entry_save',{kind:'cashierCurrency',name:'SGD',rateMicro:3456789,active:true});
+ assert.throws(()=>send(s,'directory_entry_save',{kind:'cashierCurrency',name:'MYR',rateMicro:1000000,active:true}),/input/);
+ s=send(s,'create',{id:'stay',guest:'Synthetic FX',productId:'room',gender:'any',resourceId:'TEST-KL-R1',start:'2027-04-02',end:'2027-04-04',nightly:50000});
+ const myr=convertToMyr(10000,3456789);assert.equal(myr,34568);
+ assert.throws(()=>send(s,'payment',{orderId:'stay',kind:'payment',method:'bank',currency:'SGD',foreignAmount:10000,amount:myr}),/input/);
+ assert.throws(()=>send(s,'payment',{orderId:'stay',kind:'payment',method:'cash',currency:'SGD',foreignAmount:10000,amount:myr+1}),/amount/);
+ s=send(s,'payment',{orderId:'stay',kind:'payment',method:'cash',currency:'SGD',foreignAmount:10000,amount:myr});
+ const tx=s.orders.find(o=>o.id==='stay').transactions.at(-1);
+ assert.deepEqual([tx.amount,tx.currency,tx.foreignAmount,tx.rateMicro],[34568,'SGD',10000,3456789]);
+ assert.equal(folio(s.orders.find(o=>o.id==='stay')).paid,34568);
+ const cur=directoryEntries(s,propertyId,'cashierCurrency')[0];
+ s=send(s,'directory_entry_save',{kind:'cashierCurrency',entryId:cur.entryId,name:'SGD',rateMicro:3500000,active:true});
+ assert.equal(s.orders.find(o=>o.id==='stay').transactions.at(-1).rateMicro,3456789,'history is not recomputed');
+});
