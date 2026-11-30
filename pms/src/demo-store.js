@@ -541,7 +541,7 @@ export function apply(state, command) {
     settledStayIds=open.map(stay=>stay.id);
   }
   else if(type==='reopen_folio'){if(order.arItemId)reject('ar_state');if(!order.folioClosed)reject('state');const reason=text(command.reason||'',500).trim();if(!reason)reject('reason');order.folioClosed=false;(order.folioEvents??=[]).push({type:'reopen',at:command.at,actor:command.actor||'local',reason});}
-  else if(['rate_plan_save','rate_plan_archive','rates_bulk_update'].includes(type)){changeRates(next,command);}
+  else if(['rate_plan_save','rate_plan_update','rate_plan_archive','rates_bulk_update'].includes(type)){changeRates(next,command);}
   else if (['box_stays','restore_stays'].includes(type)) {
     if(next.orders.some(o=>o.propertyId===propertyId&&Array.isArray(command.orderIds)&&command.orderIds.includes(o.id)&&changesBoxedCharges(o)))reject('audited');
     changeOrderBox(next,command,preview);
@@ -804,6 +804,15 @@ export function apply(state, command) {
     if (tourismTaxStatus(next,order)==='unknown') reject('tourism_country');
     order.status = 'checked_in';
     postTourismTax(next,order,command);
+    // 价格计划含餐: grant the plan's included meals for every night of the stay at check-in.
+    const plan=order.ratePlanCode&&(next.ratePlans||[]).find(p=>p.propertyId===propertyId&&p.code===order.ratePlanCode);
+    if(plan?.inclusions?.length&&!(next.operationsHistory||[]).some(r=>r.type==='meal_grant'&&r.orderId===order.id&&r.planIncluded)){
+      const guests=Math.max(1,(order.adults||0)+(order.children||0));let n=0;
+      for(let d=order.start;d<order.end;d=nextDay(d))for(const inc of plan.inclusions){
+        changeOperations(next,{type:'meal_grant',propertyId,id:`${command.id}-meal-${++n}`,at:command.at,actor:command.actor,orderId:order.id,mealId:inc.mealId,usageDate:d,quantity:inc.quantity*(inc.per==='guest'?guests:1)});
+        next.operationsHistory.at(-1).planIncluded=true;
+      }
+    }
   } else if (type === 'checkout') {
     if (order.status !== 'checked_in' || command.date < order.start || order.hourly && command.date!==order.start) reject('date');
     if(!order.hourly&&command.date<order.end){
