@@ -1420,7 +1420,7 @@ export function reminderForAccount(state,notice,username,at=new Date().toISOStri
 
 // Append-only internal directories. These definitions never price an existing
 // stay or create meal entitlements, hourly bookings, charges or AR postings.
-export const directoryKinds=['tagGroup','tag','corporate','meal','item','hourly','holiday','inspectionItem','mealCategory','customer','quickCategory','invoiceTemplate'];
+export const directoryKinds=['tagGroup','tag','corporate','meal','item','hourly','holiday','inspectionItem','mealCategory','customer','quickCategory','invoiceTemplate','noteItem'];
 export function directoryEntries(state,propertyId,kind){
  const latest=new Map();for(const row of state.directoryHistory||[])if(row.propertyId===propertyId&&(!kind||row.kind===kind))latest.set(row.entryId,row);return [...latest.values()];
 }
@@ -1442,6 +1442,8 @@ function changeDirectory(state,c){
   if(typeof c.active!=='boolean')reject('input');row.active=c.active;
  }
  if(c.kind==='quickCategory'){if(!['payment','refund'].includes(c.direction)||typeof c.active!=='boolean')reject('input');Object.assign(row,{direction:c.direction,active:c.active});}
+ // 记一笔 income / expense items (store bookkeeping, not part of any guest bill).
+ if(c.kind==='noteItem'){if(!['income','expense'].includes(c.direction)||typeof c.active!=='boolean')reject('input');Object.assign(row,{direction:c.direction,active:c.active});}
  if(c.kind==='invoiceTemplate'){for(const key of ['heading','footer']){if(typeof c[key]!=='string'||c[key].length>500||/[<>]/.test(c[key]))reject('input');row[key]=c[key];}if(typeof c.active!=='boolean')reject('input');row.active=c.active;}
  if(c.kind==='tag'){
   if(c.groupId&&!rows.some(r=>r.entryId===c.groupId&&r.kind==='tagGroup'))reject('scope');row.groupId=c.groupId||'';
@@ -1473,7 +1475,10 @@ function changeDirectory(state,c){
 }
 
 // Internal operations: append-only entitlements, reversals and inspection evidence.
-export const operationsActions=['meal_grant','meal_redeem','meal_reverse','inspection_record','housekeeping_task','reservation_failure_record'];
+export const operationsActions=['meal_grant','meal_redeem','meal_reverse','inspection_record','housekeeping_task','reservation_failure_record','cash_note','cash_note_void'];
+// 记一笔: store-level income and expense entries. They never touch a guest folio and are
+// reported separately from accommodation revenue. Voiding keeps the original row.
+export function cashNotes(state,propertyId){const rows=state.operationsHistory||[];return rows.filter(r=>r.propertyId===propertyId&&r.type==='cash_note').map(r=>{const v=rows.find(x=>x.type==='cash_note_void'&&x.noteId===r.id&&x.propertyId===propertyId);return {...r,voided:!!v,voidReason:v?.reason||'',voidedAt:v?.at||'',voidedBy:v?.actor||''};});}
 export function mealEntitlements(state,propertyId){
  return (state.operationsHistory||[]).filter(r=>r.propertyId===propertyId&&r.type==='meal_grant').map(r=>{
  const events=(state.operationsHistory||[]).filter(e=>e.propertyId===propertyId&&e.entitlementId===r.id);
@@ -1499,6 +1504,18 @@ function changeOperations(state,c){
  if(!r||(state.operationsHistory||[]).some(e=>e.redemptionId===r.id))reject('scope');
  if(typeof c.reason!=='string'||!c.reason.trim()||c.reason.length>500)reject('input');
  Object.assign(row,{redemptionId:r.id,entitlementId:r.entitlementId,orderId:r.orderId,usageDate:r.usageDate,reason:c.reason.trim()});
+ }else if(c.type==='cash_note'){
+ const item=directoryEntries(state,c.propertyId,'noteItem').find(r=>r.entryId===c.itemId);
+ if(!item||item.active===false||item.direction!==c.direction)reject('scope');
+ if(!isDate(c.date)||!Number.isSafeInteger(c.amount)||c.amount<1||c.amount>100000000||typeof c.method!=='string'||!c.method.trim()||c.method.length>60)reject('input');
+ for(const key of ['note','voucher'])if(c[key]!==undefined&&(typeof c[key]!=='string'||c[key].length>(key==='note'?500:200)))reject('input');
+ if(c.resourceId&&!state.resources.some(r=>r.propertyId===c.propertyId&&r.id===c.resourceId))reject('scope');
+ Object.assign(row,{direction:c.direction,itemId:item.entryId,itemName:item.name,date:c.date,amount:c.amount,method:c.method.trim(),resourceId:c.resourceId||'',note:(c.note||'').trim(),voucher:(c.voucher||'').trim()});
+ }else if(c.type==='cash_note_void'){
+ const rows=state.operationsHistory||[],note=rows.find(r=>r.propertyId===c.propertyId&&r.type==='cash_note'&&r.id===c.noteId);
+ if(!note)reject('scope');if(rows.some(r=>r.type==='cash_note_void'&&r.noteId===note.id))reject('state');
+ if(typeof c.reason!=='string'||!c.reason.trim()||c.reason.length>500)reject('input');
+ Object.assign(row,{noteId:note.id,reason:c.reason.trim()});
  }else if(c.type==='reservation_failure_record'){
  if(!isDate(c.date)||typeof c.reason!=='string'||!c.reason.trim()||c.reason.length>500||typeof c.reference!=='string'||!c.reference.trim()||c.reference.length>100)reject('input');
  Object.assign(row,{date:c.date,reason:c.reason.trim(),reference:c.reference.trim(),source:'internal',status:'failed'});
