@@ -767,14 +767,17 @@ export function apply(state, command) {
   } else if (type === 'checkout') {
     if (order.status !== 'checked_in' || command.date < order.start || order.hourly && command.date!==order.start) reject('date');
     if(!order.hourly&&command.date<order.end){
-      if(command.confirmed!==true||!['keep','recompute'].includes(command.earlyChoice))reject('early_checkout');
+      if(command.confirmed!==true||!['keep','recompute','half','day'].includes(command.earlyChoice))reject('early_checkout');
       if(order.folioClosed||order.splitBills||order.arMoves?.length||order.folioTransfers?.length)reject('bill_state');
       if(lastClosed&&order.end>lastClosed&&order.start<=lastClosed)reject('audited');
       const rates=order.nightlyRates||stayDays(order.start,order.end).map(date=>({date,amount:order.nightly||0}));
       const effectiveEnd=command.date===order.start?nextDay(order.start):command.date;
       const retained=rates.filter(r=>r.date<effectiveEnd),removed=rates.filter(r=>r.date>=effectiveEnd).reduce((n,r)=>n+r.amount,0);
-      if(command.earlyChoice==='keep')retained[retained.length-1].amount+=removed;
-      order.earlyDeparture={originalEnd:order.end,date:command.date,choice:command.earlyChoice,retainedAmount:command.earlyChoice==='keep'?removed:0,at:command.at};
+      // half/day: reference-style early-departure fee, half or one full night of the first released night.
+      const firstRemoved=rates.find(r=>r.date>=effectiveEnd)?.amount||0;
+      const extra=command.earlyChoice==='keep'?removed:command.earlyChoice==='day'?firstRemoved:command.earlyChoice==='half'?Math.round(firstRemoved/2):0;
+      if(extra)retained[retained.length-1].amount+=extra;
+      order.earlyDeparture={originalEnd:order.end,date:command.date,choice:command.earlyChoice,retainedAmount:extra,at:command.at};
       order.end=effectiveEnd;order.nightlyRates=retained;
       if(order.roomSegments)order.roomSegments=order.roomSegments.filter(p=>p.start<effectiveEnd).map(p=>({...p,end:p.end>effectiveEnd?effectiveEnd:p.end}));
     }

@@ -39,3 +39,12 @@ test('in-house future move is refused until the chosen operating day, preserving
  s=send(s,'checkout',{orderId:'walk-stay',date:'2027-04-01',confirmed:true,earlyChoice:'recompute'});
  assert.equal(s.orders[0].status,'checked_out');assert.equal(s.orders[0].end,'2027-04-02');assert.equal(s.orders[0].earlyDeparture.date,'2027-04-01');assert.equal(folio(s.orders[0]).charge,10000);assert.equal(preview(s,propertyId).length,0);
  });
+
+test('early departure half-day and full-day fees add part of the first released night',()=>{
+ for(const [choice,extra] of [['half',5000],['day',10000]]){
+  let s=checkedIn();s=send(s,'payment',{orderId:'walk-stay',kind:'payment',amount:20000,method:'cash'});
+  if(extra<10000)s=send(s,'payment',{orderId:'walk-stay',kind:'refund',amount:10000-extra,method:'cash'});
+  s=send(s,'checkout',{orderId:'walk-stay',confirmed:true,earlyChoice:choice});
+  const o=s.orders[0];assert.equal(folio(o).charge,10000+extra);assert.equal(folio(o).due,0);assert.equal(o.earlyDeparture.retainedAmount,extra);assert.equal(o.status,'checked_out');
+ }
+});
