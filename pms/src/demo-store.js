@@ -150,6 +150,14 @@ export function applyBusinessDay(next, command, reject, { isBoxed } = {}) {
     }
     const closed = state.businessDate;
     state.businessDate = nextDay(closed);
+    // 连住房自动置为脏房: rooms whose guest stays another night turn dirty at the audit;
+    // the last night is still handled by checkout.
+    for (const p of state.properties || []) {
+      if (!frontDeskRules(state,p.id).stayoverDirty) continue;
+      for (const o of state.orders) if (o.propertyId===p.id && o.status==='checked_in' && o.resourceId && o.end>state.businessDate) {
+        const r=state.resources.find(x=>x.id===o.resourceId);if(r)setCleaning(state,r,'dirty');
+      }
+    }
     state.nightAudits.push({ id: command.id, at: command.at, actor: command.actor || 'local',
       businessDate: closed, nextDate: state.businessDate, mode: command.mode === 'auto' ? 'auto' : 'manual',
       forced: Boolean(command.force), reason: command.force ? command.reason : '',
@@ -780,6 +788,7 @@ export function apply(state, command) {
     // Explicit simulated business date; do not use browser UTC date as property date.
     if (command.date < order.start || command.date >= order.end) reject('date');
     if (inHouse(resource)) reject('occupied');
+    if (frontDeskRules(next,propertyId).blockDirtyCheckin && resource.cleaning==='dirty') reject('dirty_room');
     order.status = 'checked_in';
   } else if (type === 'checkout') {
     if (order.status !== 'checked_in' || command.date < order.start || order.hourly && command.date!==order.start) reject('date');
@@ -810,7 +819,10 @@ export function apply(state, command) {
     if(type==='bulk_clean'){
       if(!['clean','dirty'].includes(command.cleaning))reject('input');
       if(selected.some(inHouse))reject('occupied');
-      selected.forEach(r=>setCleaning(next,r,command.cleaning));
+      // 脏 / 净房备注: kept on the room with the change; required when the front-desk switch is on.
+      const note=typeof command.note==='string'?command.note.trim():'';if(note.length>200)reject('input');
+      if(frontDeskRules(next,propertyId).cleaningNote&&!note)reject('cleaning_note');
+      selected.forEach(r=>{setCleaning(next,r,command.cleaning);if(note){r.cleaningNote=note;r.cleaningNoteAt=command.at;}});
     }else{
       validRange(command.start,command.end);
       const atoms=[...new Set(selected.flatMap(r=>r.atoms))];
@@ -886,7 +898,7 @@ const money = value => { if (!Number.isSafeInteger(value) || value < 0 || value 
 const validSource = value => { if (!['direct','walkin','booking','airbnb','agoda','tripcom','expedia','traveloka','tiket','bookingengine','chinesesite','rednote','neppan','hostelworld','tujia','vrbo','xiaozhu','temairazu','rakuten','klook','other'].includes(value)) reject('input'); return value; };
 function saveDisplayPreferences(state, {propertyId, preferences}) {
   const property = state.properties.find(row => row.id === propertyId);
-  const fields = ['groups','roomTypeOrder','roomOrder','groupOrder','payments','channels','advanceCard'];
+  const fields = ['groups','roomTypeOrder','roomOrder','groupOrder','payments','channels','advanceCard','frontDeskRules'];
   const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
   if (!record(preferences) || !Object.keys(preferences).length || Object.keys(preferences).some(key => !fields.includes(key))) reject('input');
   const next = {...property.displayPreferences};
@@ -936,8 +948,15 @@ function saveDisplayPreferences(state, {propertyId, preferences}) {
     if (enabled && (!Number.isInteger(minutes) || minutes < 0 || minutes > 1440)) reject('input');
     next.advanceCard = {enabled,minutes:enabled ? minutes : 0};
   }
+  // 前台设置 · 功能开关 (reference): each switch is a plain boolean.
+  if (Object.hasOwn(preferences,'frontDeskRules')) {
+    const rules=preferences.frontDeskRules,keys=['blockDirtyCheckin','stayoverDirty','channelOrderNo','cleaningNote'];
+    if (!record(rules) || Object.keys(rules).some(k=>!keys.includes(k)) || Object.values(rules).some(v=>typeof v!=='boolean')) reject('input');
+    next.frontDeskRules = {...(next.frontDeskRules||{}),...rules};
+  }
   property.displayPreferences = next;
 }
+export function frontDeskRules(state,propertyId){const r=state.properties?.find(p=>p.id===propertyId)?.displayPreferences?.frontDeskRules||{};return {blockDirtyCheckin:r.blockDirtyCheckin===true,stayoverDirty:r.stayoverDirty===true,channelOrderNo:r.channelOrderNo!==false,cleaningNote:r.cleaningNote===true};}
 function settleFolio(order, command, batchId) {
   const totals=folio(order);
   if(order.folioClosed)reject('folio_closed');
