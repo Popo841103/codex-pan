@@ -350,3 +350,11 @@ body[data-view=home] #staff-context{left:0}body.navigation-collapsed #staff-cont
 .cash-notes .segmented{display:inline-flex;border:1px solid var(--line,#ddd);border-radius:8px;overflow:hidden;margin:4px 0 8px}
 .cash-notes .segmented button{border:0;background:transparent;padding:5px 12px;cursor:pointer}.cash-notes .segmented .active{background:var(--accent,#2f4f4f);color:#fff}
 .cash-notes tr.voided td{opacity:.5;text-decoration:line-through}.cash-notes tr.voided td:nth-child(8){text-decoration:none}
+
+/* 企业客户 */
+.enterprise-form{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;align-items:end;margin:8px 0 12px}
+.enterprise-form .wide{grid-column:1/-1}.enterprise-form .actions{display:flex;gap:8px;justify-content:flex-end}
+.enterprises .row-actions{display:flex;gap:6px}.enterprises .filter-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:6px 0 10px}
+.enterprise-detail .info-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 16px;margin-bottom:12px}
+.enterprise-detail .info-grid div{display:grid;gap:2px;font-size:13px}.enterprise-detail .info-grid small{opacity:.65}
+.enterprise-detail .form-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;align-items:end;margin:8px 0}
