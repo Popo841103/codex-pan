@@ -685,7 +685,14 @@ export function apply(state, command) {
   } else if (type === 'payment') {
     const amount = money(command.amount);
     if (!amount || !['payment','refund','deposit_in','deposit_out'].includes(command.kind)) reject('amount');
-    if (!['cash','bank','card','ota'].includes(command.method)) reject('input');
+    if (!['cash','bank','card','ota','corporate'].includes(command.method)) reject('input');
+    // 企业储值抵扣: paying from a corporate client's stored value. The balance must cover
+    // the payment; a refund with this method returns the money to that stored value.
+    if (command.method==='corporate'){
+      const corp=directoryEntries(next,propertyId,'corporate').find(r=>r.entryId===command.corporateId);
+      if(!corp||!['payment','refund'].includes(command.kind))reject('input');
+      if(command.kind==='payment'&&amount>corporateBalance(next,propertyId,corp.entryId))reject('corporate_balance');
+    } else if (command.corporateId) reject('input');
     const balance = folio(order);
     if (command.kind === 'refund' && amount > balance.paid+Math.min(balance.folioCredit||0,0)) reject('refund');
     if (command.kind === 'deposit_out' && amount > balance.deposit) reject('refund');
@@ -698,7 +705,7 @@ export function apply(state, command) {
         bill.paid += command.kind === 'payment' ? amount : -amount;
       } else if (command.billId) reject('bill_state');
     }
-    order.transactions.push({ ...(bill ? {billId:bill.id} : {}), id:command.id, actor:command.actor||'local', kind:command.kind, businessDate:next.businessDate||null, amount, method:command.method, reference:text(command.reference||'',100),note:text(command.note||'',500), at:command.at });
+    order.transactions.push({ ...(bill ? {billId:bill.id} : {}), ...(command.method==='corporate'?{corporateId:command.corporateId}:{}), id:command.id, actor:command.actor||'local', kind:command.kind, businessDate:next.businessDate||null, amount, method:command.method, reference:text(command.reference||'',100),note:text(command.note||'',500), at:command.at });
   } else if (type === 'commission_save') {
     // A channel commission is the amount the channel actually billed, entered by
     // finance from that invoice. No rate is configured and none is ever inferred.
@@ -1450,6 +1457,13 @@ function changeDirectory(state,c){
  }
  if(c.kind==='corporate'){
   for(const key of ['contact','phone']){if(c[key]!==undefined&&(typeof c[key]!=='string'||c[key].length>100))reject('input');row[key]=c[key]||'';}
+  // 企业客户 profile (reference: 客户 → 企业客户). All optional so older saves stay valid.
+  const corpType=c.corpType||'company';if(!['agency','company','other'].includes(corpType))reject('input');row.corpType=corpType;
+  for(const [key,max] of [['code',20],['address',80],['note',200]]){if(c[key]!==undefined&&(typeof c[key]!=='string'||c[key].length>max))reject('input');row[key]=(c[key]||'').trim();}
+  row.creditAllowed=c.creditAllowed===true;
+  if(c.creditLimit!==undefined&&c.creditLimit!==null&&(!Number.isSafeInteger(c.creditLimit)||c.creditLimit<0||c.creditLimit>1000000000))reject('input');row.creditLimit=row.creditAllowed?(c.creditLimit??null):null;
+  for(const key of ['validFrom','validTo'])if(c[key]&&!isDate(c[key]))reject('input');
+  if(c.validFrom&&c.validTo&&c.validFrom>c.validTo)reject('input');row.validFrom=c.validFrom||'';row.validTo=c.validTo||'';
   if(c.arAccountId&&!(state.arAccounts||[]).some(r=>r.propertyId===propertyId&&r.id===c.arAccountId))reject('scope');row.arAccountId=c.arAccountId||'';
  }
  if(['meal','item','hourly'].includes(c.kind)){
@@ -1475,7 +1489,11 @@ function changeDirectory(state,c){
 }
 
 // Internal operations: append-only entitlements, reversals and inspection evidence.
-export const operationsActions=['meal_grant','meal_redeem','meal_reverse','inspection_record','housekeeping_task','reservation_failure_record','cash_note','cash_note_void'];
+export const operationsActions=['meal_grant','meal_redeem','meal_reverse','inspection_record','housekeeping_task','reservation_failure_record','cash_note','cash_note_void','corporate_topup','corporate_topup_refund'];
+// 企业储值: top-ups and top-up refunds live in the operations log; deductions are folio
+// payments with method 'corporate'. Balance = top-ups - top-up refunds - deductions + refunds to stored value.
+export function corporateLedger(state,propertyId,corporateId){const rows=[];for(const r of state.operationsHistory||[])if(r.propertyId===propertyId&&r.corporateId===corporateId&&['corporate_topup','corporate_topup_refund'].includes(r.type))rows.push({at:r.at,businessDate:r.businessDate,kind:r.type==='corporate_topup'?'topup':'topup_refund',amount:r.amount,method:r.method,note:r.note,actor:r.actor});for(const o of state.orders||[])if(o.propertyId===propertyId)for(const t of o.transactions||[])if(t.method==='corporate'&&t.corporateId===corporateId)rows.push({at:t.at,businessDate:t.businessDate,kind:t.kind==='payment'?'deduct':'deduct_refund',amount:t.amount,method:'corporate',note:t.note,actor:t.actor,orderId:o.id,guest:o.guest});rows.sort((a,b)=>a.at.localeCompare(b.at));let balance=0;for(const r of rows){balance+=(r.kind==='topup'||r.kind==='deduct_refund'?1:-1)*r.amount;r.balance=balance;}return rows;}
+export function corporateBalance(state,propertyId,corporateId){const rows=corporateLedger(state,propertyId,corporateId);return rows.length?rows.at(-1).balance:0;}
 // 记一笔: store-level income and expense entries. They never touch a guest folio and are
 // reported separately from accommodation revenue. Voiding keeps the original row.
 export function cashNotes(state,propertyId){const rows=state.operationsHistory||[];return rows.filter(r=>r.propertyId===propertyId&&r.type==='cash_note').map(r=>{const v=rows.find(x=>x.type==='cash_note_void'&&x.noteId===r.id&&x.propertyId===propertyId);return {...r,voided:!!v,voidReason:v?.reason||'',voidedAt:v?.at||'',voidedBy:v?.actor||''};});}
@@ -1511,6 +1529,11 @@ function changeOperations(state,c){
  for(const key of ['note','voucher'])if(c[key]!==undefined&&(typeof c[key]!=='string'||c[key].length>(key==='note'?500:200)))reject('input');
  if(c.resourceId&&!state.resources.some(r=>r.propertyId===c.propertyId&&r.id===c.resourceId))reject('scope');
  Object.assign(row,{direction:c.direction,itemId:item.entryId,itemName:item.name,date:c.date,amount:c.amount,method:c.method.trim(),resourceId:c.resourceId||'',note:(c.note||'').trim(),voucher:(c.voucher||'').trim()});
+ }else if(c.type==='corporate_topup'||c.type==='corporate_topup_refund'){
+ const corp=directoryEntries(state,c.propertyId,'corporate').find(r=>r.entryId===c.corporateId);if(!corp)reject('scope');
+ if(!Number.isSafeInteger(c.amount)||c.amount<1||c.amount>100000000||!['cash','bank','card'].includes(c.method)||c.note!==undefined&&(typeof c.note!=='string'||c.note.length>200))reject('input');
+ if(c.type==='corporate_topup_refund'&&c.amount>corporateBalance(state,c.propertyId,corp.entryId))reject('corporate_balance');
+ Object.assign(row,{corporateId:corp.entryId,amount:c.amount,method:c.method,note:(c.note||'').trim()});
  }else if(c.type==='cash_note_void'){
  const rows=state.operationsHistory||[],note=rows.find(r=>r.propertyId===c.propertyId&&r.type==='cash_note'&&r.id===c.noteId);
  if(!note)reject('scope');if(rows.some(r=>r.type==='cash_note_void'&&r.noteId===note.id))reject('state');

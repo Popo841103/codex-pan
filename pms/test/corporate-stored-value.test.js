@@ -1,0 +1,24 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {seed,apply,folio,directoryEntries,corporateBalance,corporateLedger} from '../src/demo-store.js';
+const propertyId='TEST-KL',at='2027-04-02T03:00:00Z';let seq=0;
+const send=(s,type,extra={})=>apply(s,{propertyId,id:'corp-'+(++seq),at:`2027-04-02T03:00:${String(seq).padStart(2,'0')}Z`,date:'2027-04-02',type,...extra});
+test('企业客户: profile fields, top-up, folio deduction limited by balance, refund to stored value',()=>{
+ let s=send(seed(),'business_date_init',{date:'2027-04-02'});
+ s=send(s,'directory_entry_save',{kind:'corporate',name:'K 旅行社',corpType:'agency',code:'0001',contact:'Kiki',phone:'111',creditAllowed:true,creditLimit:5000000,address:'KL',note:'test'});
+ const corp=directoryEntries(s,propertyId,'corporate')[0];
+ assert.equal(corp.corpType,'agency');assert.equal(corp.creditLimit,5000000);
+ assert.throws(()=>send(s,'directory_entry_save',{kind:'corporate',name:'Bad',corpType:'x'}),/input/);
+ s=send(s,'create',{id:'stay',guest:'Synthetic corp',productId:'room',gender:'any',resourceId:'TEST-KL-R1',start:'2027-04-02',end:'2027-04-04',nightly:10000});
+ assert.throws(()=>send(s,'payment',{orderId:'stay',kind:'payment',amount:5000,method:'corporate',corporateId:corp.entryId}),/corporate_balance/);
+ s=send(s,'corporate_topup',{corporateId:corp.entryId,amount:15000,method:'bank',note:'首充'});
+ assert.equal(corporateBalance(s,propertyId,corp.entryId),15000);
+ s=send(s,'payment',{orderId:'stay',kind:'payment',amount:12000,method:'corporate',corporateId:corp.entryId});
+ assert.equal(corporateBalance(s,propertyId,corp.entryId),3000);assert.equal(folio(s.orders.find(o=>o.id==='stay')).paid,12000);
+ assert.throws(()=>send(s,'corporate_topup_refund',{corporateId:corp.entryId,amount:4000,method:'cash'}),/corporate_balance/);
+ s=send(s,'payment',{orderId:'stay',kind:'refund',amount:2000,method:'corporate',corporateId:corp.entryId});
+ assert.equal(corporateBalance(s,propertyId,corp.entryId),5000);
+ s=send(s,'corporate_topup_refund',{corporateId:corp.entryId,amount:5000,method:'cash'});
+ const ledger=corporateLedger(s,propertyId,corp.entryId);assert.deepEqual(ledger.map(r=>r.kind),['topup','deduct','deduct_refund','topup_refund']);assert.equal(ledger.at(-1).balance,0);
+ assert.throws(()=>send(s,'payment',{orderId:'stay',kind:'deposit_in',amount:100,method:'corporate',corporateId:corp.entryId}),/input/);
+});
