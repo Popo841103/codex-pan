@@ -688,6 +688,16 @@ export function apply(state, command) {
     if (!['cash','bank','card','ota','corporate'].includes(command.method)) reject('input');
     // 企业储值抵扣: paying from a corporate client's stored value. The balance must cover
     // the payment; a refund with this method returns the money to that stored value.
+    // 多币种收银: a cash or card payment taken in a configured foreign currency. The folio is
+    // kept in MYR at the rate in force now; the original currency and amount are kept with it.
+    let foreign=null;
+    if(command.currency!==undefined&&command.currency!=='MYR'){
+      const cur=directoryEntries(next,propertyId,'cashierCurrency').find(r=>r.name===command.currency&&r.active);
+      if(!cur||!['cash','card'].includes(command.method)||!['payment','refund'].includes(command.kind)||!Number.isSafeInteger(command.foreignAmount)||command.foreignAmount<1||command.foreignAmount>100000000000)reject('input');
+      const converted=Math.round(command.foreignAmount*cur.rateMicro/1000000);
+      if(converted!==amount)reject('amount');
+      foreign={currency:cur.name,foreignAmount:command.foreignAmount,rateMicro:cur.rateMicro};
+    }
     if (command.method==='corporate'){
       const corp=directoryEntries(next,propertyId,'corporate').find(r=>r.entryId===command.corporateId);
       if(!corp||!['payment','refund'].includes(command.kind))reject('input');
@@ -705,7 +715,7 @@ export function apply(state, command) {
         bill.paid += command.kind === 'payment' ? amount : -amount;
       } else if (command.billId) reject('bill_state');
     }
-    order.transactions.push({ ...(bill ? {billId:bill.id} : {}), ...(command.method==='corporate'?{corporateId:command.corporateId}:{}), id:command.id, actor:command.actor||'local', kind:command.kind, businessDate:next.businessDate||null, amount, method:command.method, reference:text(command.reference||'',100),note:text(command.note||'',500), at:command.at });
+    order.transactions.push({ ...(bill ? {billId:bill.id} : {}), ...(command.method==='corporate'?{corporateId:command.corporateId}:{}), ...(foreign||{}), id:command.id, actor:command.actor||'local', kind:command.kind, businessDate:next.businessDate||null, amount, method:command.method, reference:text(command.reference||'',100),note:text(command.note||'',500), at:command.at });
   } else if (type === 'commission_save') {
     // A channel commission is the amount the channel actually billed, entered by
     // finance from that invoice. No rate is configured and none is ever inferred.
@@ -1427,7 +1437,7 @@ export function reminderForAccount(state,notice,username,at=new Date().toISOStri
 
 // Append-only internal directories. These definitions never price an existing
 // stay or create meal entitlements, hourly bookings, charges or AR postings.
-export const directoryKinds=['tagGroup','tag','corporate','meal','item','hourly','holiday','inspectionItem','mealCategory','customer','quickCategory','invoiceTemplate','noteItem'];
+export const directoryKinds=['tagGroup','tag','corporate','meal','item','hourly','holiday','inspectionItem','mealCategory','customer','quickCategory','invoiceTemplate','noteItem','promoCode','cashierCurrency'];
 export function directoryEntries(state,propertyId,kind){
  const latest=new Map();for(const row of state.directoryHistory||[])if(row.propertyId===propertyId&&(!kind||row.kind===kind))latest.set(row.entryId,row);return [...latest.values()];
 }
@@ -1450,6 +1460,25 @@ function changeDirectory(state,c){
  }
  if(c.kind==='quickCategory'){if(!['payment','refund'].includes(c.direction)||typeof c.active!=='boolean')reject('input');Object.assign(row,{direction:c.direction,active:c.active});}
  // 记一笔 income / expense items (store bookkeeping, not part of any guest bill).
+ // 收银汇率 (reference: 渠道 → 收银汇率): 1 unit of a foreign cash/card currency = rate MYR,
+ // up to 6 decimals, stored as an integer in millionths. A change applies to later payments only.
+ if(c.kind==='cashierCurrency'){
+  if(!/^[A-Z]{3}$/.test(c.name.trim())||c.name.trim()==='MYR'||!Number.isSafeInteger(c.rateMicro)||c.rateMicro<1||c.rateMicro>1000000000000||typeof c.active!=='boolean')reject('input');
+  Object.assign(row,{rateMicro:c.rateMicro,active:c.active});
+ }
+ // 促销码 (reference: 设置 → 促销码). The code itself is the name; matching is case-insensitive.
+ if(c.kind==='promoCode'){
+  if(!/^[A-Za-z0-9]{6,12}$/.test(c.name.trim())||!['percent','amount'].includes(c.discountType)||!Number.isSafeInteger(c.value)||c.value<1)reject('input');
+  if(c.discountType==='percent'&&c.value>100)reject('input');if(c.discountType==='amount'&&c.value>100000000)reject('input');
+  for(const k of ['bookFrom','bookTo','stayFrom','stayTo'])if(c[k]&&!isDate(c[k]))reject('input');
+  if(c.bookFrom&&c.bookTo&&c.bookFrom>c.bookTo||c.stayFrom&&c.stayTo&&c.stayFrom>c.stayTo)reject('input');
+  if(c.maxUses!==undefined&&c.maxUses!==null&&(!Number.isSafeInteger(c.maxUses)||c.maxUses<1||c.maxUses>100000))reject('input');
+  const roomTypeIds=Array.isArray(c.roomTypeIds)?c.roomTypeIds:[];if(roomTypeIds.some(id=>!state.roomTypes.some(r=>r.propertyId===propertyId&&r.id===id)))reject('scope');
+  if(typeof c.campaign!=='string'&&c.campaign!==undefined||String(c.campaign||'').length>60||typeof c.active!=='boolean')reject('input');
+  // Reference rule: once saved, only the campaign name, added room types and on/off can change.
+  if(before){const keep=['name','discountType','value','bookFrom','bookTo','stayFrom','stayTo','maxUses'];const next={name:c.name.trim().toUpperCase(),discountType:c.discountType,value:c.value,bookFrom:c.bookFrom||'',bookTo:c.bookTo||'',stayFrom:c.stayFrom||'',stayTo:c.stayTo||'',maxUses:c.maxUses??null};if(keep.some(k=>next[k]!==before[k])||before.roomTypeIds.length&&(!roomTypeIds.length||before.roomTypeIds.some(id=>!roomTypeIds.includes(id))))reject('promo_locked');}
+  Object.assign(row,{name:c.name.trim().toUpperCase(),campaign:String(c.campaign||'').trim(),discountType:c.discountType,value:c.value,bookFrom:c.bookFrom||'',bookTo:c.bookTo||'',stayFrom:c.stayFrom||'',stayTo:c.stayTo||'',maxUses:c.maxUses??null,roomTypeIds,active:c.active});
+ }
  if(c.kind==='noteItem'){if(!['income','expense'].includes(c.direction)||typeof c.active!=='boolean')reject('input');Object.assign(row,{direction:c.direction,active:c.active});}
  if(c.kind==='invoiceTemplate'){for(const key of ['heading','footer']){if(typeof c[key]!=='string'||c[key].length>500||/[<>]/.test(c[key]))reject('input');row[key]=c[key];}if(typeof c.active!=='boolean')reject('input');row.active=c.active;}
  if(c.kind==='tag'){
@@ -1496,6 +1525,22 @@ export function corporateLedger(state,propertyId,corporateId){const rows=[];for(
 export function corporateBalance(state,propertyId,corporateId){const rows=corporateLedger(state,propertyId,corporateId);return rows.length?rows.at(-1).balance:0;}
 // 记一笔: store-level income and expense entries. They never touch a guest folio and are
 // reported separately from accommodation revenue. Voiding keeps the original row.
+// Apply a promo code to a nightly price list. Returns null when the code does not apply.
+// Percent: every night is reduced and rounded to the cent. Amount: taken off the stay
+// total, first night first, never below zero.
+export function promoQuote(state,propertyId,{code,roomTypeId,from,to,today,nightly,used=0}){
+ const promo=directoryEntries(state,propertyId,'promoCode').find(r=>r.name===String(code||'').trim().toUpperCase());
+ if(!promo||!promo.active||!Array.isArray(nightly)||!nightly.length)return null;
+ if(promo.bookFrom&&today<promo.bookFrom||promo.bookTo&&today>promo.bookTo)return null;
+ if(promo.stayFrom&&from<promo.stayFrom||promo.stayTo&&to>nextDay(promo.stayTo))return null;
+ if(promo.roomTypeIds?.length&&!promo.roomTypeIds.includes(roomTypeId))return null;
+ if(promo.maxUses!=null&&used>=promo.maxUses)return null;
+ let rest=promo.discountType==='amount'?promo.value:0;
+ const after=nightly.map(n=>{if(promo.discountType==='percent')return Math.round(n*(100-promo.value)/100);const cut=Math.min(n,rest);rest-=cut;return n-cut;});
+ return {code:promo.name,entryId:promo.entryId,nightly:after,discount:nightly.reduce((a,b)=>a+b,0)-after.reduce((a,b)=>a+b,0)};
+}
+// MYR amount for a foreign-currency payment, rounded to the sen.
+export function convertToMyr(foreignAmount,rateMicro){return Math.round(foreignAmount*rateMicro/1000000);}
 export function cashNotes(state,propertyId){const rows=state.operationsHistory||[];return rows.filter(r=>r.propertyId===propertyId&&r.type==='cash_note').map(r=>{const v=rows.find(x=>x.type==='cash_note_void'&&x.noteId===r.id&&x.propertyId===propertyId);return {...r,voided:!!v,voidReason:v?.reason||'',voidedAt:v?.at||'',voidedBy:v?.actor||''};});}
 export function mealEntitlements(state,propertyId){
  return (state.operationsHistory||[]).filter(r=>r.propertyId===propertyId&&r.type==='meal_grant').map(r=>{

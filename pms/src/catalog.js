@@ -77,11 +77,18 @@ export function configureCatalog(state, command) {
     const values = { names, maxGuests, sortOrder: integer(command.sortOrder ?? 0, 100000) };
     if (old) Object.assign(old, values, { legacy: false });
     else state.roomTypes.push({ id: command.id, propertyId, productId: command.productId, gender: command.gender, ...values });
+    let weekdayAmounts;
+    if(command.weekdayRates!==undefined){if(!Array.isArray(command.weekdayRates)||command.weekdayRates.length!==7)fail('catalog_input');weekdayAmounts=command.weekdayRates.map(v=>integer(v,100000000));}
     if(!old&&command.defaultRate!==undefined){
       const defaultAmount=integer(command.defaultRate,100000000);let n=1;while(state.ratePlans.some(p=>p.propertyId===propertyId&&p.code==='D'+n))n++;
       const code='D'+n;if(code.length>8)fail('catalog_input');
-      state.ratePlans.push({propertyId,code,name:names.en+' · Default',roomTypeIds:[command.id],kind:'independent',defaultAmount,cancellationPolicy:{kind:'manual'}});
+      state.ratePlans.push({propertyId,code,name:names.en+' · Default',roomTypeIds:[command.id],kind:'independent',defaultAmount,...(weekdayAmounts?{weekdayAmounts}:{}),cancellationPolicy:{kind:'manual'}});
       state.roomTypes.find(t=>t.id===command.id).defaultRatePlanCode=code;
+    } else if(old&&(command.defaultRate!==undefined||weekdayAmounts)){
+      // Editing a room type's default price changes only its own default plan; saved nightly
+      // cells and existing stays keep their prices.
+      const plan=state.ratePlans.find(p=>p.propertyId===propertyId&&p.code===old.defaultRatePlanCode);
+      if(plan){if(command.defaultRate!==undefined)plan.defaultAmount=integer(command.defaultRate,100000000);if(weekdayAmounts)plan.weekdayAmounts=weekdayAmounts;}
     }
   } else if (type === 'physical_room_save') {
     const old = command.physicalRoomId ? localRoom(command.physicalRoomId) : null;

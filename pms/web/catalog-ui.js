@@ -30,7 +30,7 @@ export function catalogPage(state, propertyId, language, t, can, part='catalog')
   // under Property settings instead of sitting above this property's room list.
   if (part === 'create') return createPanel || `<section class="panel"><p class="muted">${t('newPropertyNote')}</p></section>`;
   return `${starter}<section class="panel catalog"><div class="panel-head"><h2>${t('resourcesSettings')}</h2><div class="actions">${button('type','','addType','room_type_save')}${button('room','','addRoom','physical_room_save')}${button('suite','','addSuite','suite_save')}</div></div><p class="muted">${t('catalogNote')}</p><p>${t('topologyNote')}</p>${can('room_type_save')?'':`<p class="muted">${t('catalogReadOnly')}</p>`}
-    <h3>${t('roomTypes')}</h3><div class="table-wrap"><table class="room-type-table"><thead><tr>${['roomTypes','product','gender','maxGuests','defaultPrice','units','roomNumbers','action'].map(k=>`<th>${t(k)}</th>`).join('')}</tr></thead><tbody>${types.map(type=>{const live=units.filter(r=>r.roomTypeId===type.id&&!r.archived);const plan=(state.ratePlans||[]).find(p=>p.propertyId===propertyId&&p.code===type.defaultRatePlanCode);return `<tr><td>${name(type.id)}</td><td>${t(type.productId)}</td><td>${t(type.gender)}</td><td>${type.maxGuests}</td><td>${plan&&Number.isSafeInteger(plan.defaultAmount)?'MYR '+(plan.defaultAmount/100).toFixed(2):'—'}</td><td>${live.length}</td><td class="room-numbers">${esc(live.map(r=>r.label).join('，')||'—')}</td><td>${button('type',type.id,'editType','room_type_save')}</td></tr>`;}).join('')}</tbody></table></div>
+    <h3>${t('roomTypes')}</h3><div class="table-wrap"><table class="room-type-table"><thead><tr>${['roomTypes','product','gender','maxGuests','defaultPrice','units','roomNumbers','action'].map(k=>`<th>${t(k)}</th>`).join('')}</tr></thead><tbody>${types.map(type=>{const live=units.filter(r=>r.roomTypeId===type.id&&!r.archived);const plan=(state.ratePlans||[]).find(p=>p.propertyId===propertyId&&p.code===type.defaultRatePlanCode);return `<tr><td>${name(type.id)}</td><td>${t(type.productId)}</td><td>${t(type.gender)}</td><td>${type.maxGuests}</td><td class="weekday-prices">${weekdayPriceCell(plan)}</td><td>${live.length}</td><td class="room-numbers">${esc(live.map(r=>r.label).join('，')||'—')}</td><td>${button('type',type.id,'editType','room_type_save')}</td></tr>`;}).join('')}</tbody></table></div>
     <h3>${t('physicalRooms')}</h3><div class="table-wrap"><table><thead><tr>${['resourceLabel','product','floor','beds','action'].map(k=>`<th>${t(k)}</th>`).join('')}</tr></thead><tbody>${rooms.map(room=>`<tr><td>${esc(room.label)}</td><td>${t(room.kind==='dorm'?'dorm':'room')}</td><td>${esc(room.floor)}</td><td>${room.kind==='dorm'?room.atoms.length:'—'}</td><td>${button('room',room.id,'editRoom','physical_room_save')}</td></tr>`).join('')}</tbody></table></div>
     <h3>${t('salesUnits')}</h3><div class="table-wrap"><table><thead><tr>${['resourceLabel','roomTypes','composition','status','action'].map(k=>`<th>${t(k)}</th>`).join('')}</tr></thead><tbody>${units.map(r=>`<tr><td>${esc(r.label)}</td><td>${name(r.roomTypeId)}</td><td>${(r.componentRoomIds||[r.roomId]).map(id=>esc(rooms.find(room=>room.id===id)?.label||id)).join(', ')}</td><td>${t(r.archived?'archived':available.has(r.id)?'selling':'catalog_composition')}</td><td><div class="actions">${button('unit',r.id,'editResource','resource_update')}${button('archive',r.id,r.archived?'restore':'archive','resource_archive')}</div></td></tr>`).join('')}</tbody></table></div><p class="muted">${t('pricingSeparate')}</p></section>`;
 }
@@ -52,7 +52,7 @@ export function bindCatalog({ root, getState, getProperty, getLanguage, t, can, 
       title = type ? 'editType' : 'addType'; permission = 'room_type_save';
       html = ['zh','en','ms'].map(l=>input(`name_${l}`,{zh:'typeNameZh',en:'typeNameEn',ms:'typeNameMs'}[l],typeName(type,l,''),'maxlength="100"')).join('')+
         `<div class="form-row"><label>${t('product')}<select name="productId" ${type?'disabled':''}>${options(['room','bed','suite'],type?.productId||'room')}</select></label><label>${t('gender')}<select name="gender" ${type?'disabled':''}>${options(['any','female','male'],type?.gender||'any')}</select></label></div>`+
-        (!type?'<label>默认房价（MYR，可选）<input name=defaultRate type=number min=0 max=1000000 step=0.01></label>':'')+input('maxGuests','maxGuests',type?.maxGuests||1,'required type="number" min="1" max="100"')+input('sortOrder','sortOrder',type?.sortOrder||0,'required type="number" min="0" max="100000"');
+        weekdayPriceFields(state,propertyId,type)+input('maxGuests','maxGuests',type?.maxGuests||1,'required type="number" min="1" max="100"')+input('sortOrder','sortOrder',type?.sortOrder||0,'required type="number" min="0" max="100000"');
     } else if (action === 'room') {
       title = room ? 'editRoom' : 'addRoom'; permission = 'physical_room_save';
       html = input('label','resourceLabel',room?.label,'required maxlength="60"')+input('floor','floor',room?.floor,'maxlength="40"')+
@@ -78,7 +78,7 @@ export function bindCatalog({ root, getState, getProperty, getLanguage, t, can, 
     form.onsubmit = async event => {
       event.preventDefault();const data = Object.fromEntries(new FormData(form)), button = form.querySelector('button');
       let command;
-      if(action==='type')command={type:permission,roomTypeId:type?.id,productId:type?.productId||data.productId,gender:type?.gender||data.gender,names:Object.fromEntries(['zh','en','ms'].map(l=>[l,data[`name_${l}`]])),maxGuests:Number(data.maxGuests),sortOrder:Number(data.sortOrder),...(!type&&data.defaultRate!==''?{defaultRate:Math.round(Number(data.defaultRate)*100)}:{})};
+      if(action==='type')command={type:permission,roomTypeId:type?.id,productId:type?.productId||data.productId,gender:type?.gender||data.gender,names:Object.fromEntries(['zh','en','ms'].map(l=>[l,data[`name_${l}`]])),maxGuests:Number(data.maxGuests),sortOrder:Number(data.sortOrder),...weekdayPricePayload(data,type)};
       if(action==='room')command=room?{type:permission,physicalRoomId:room.id,label:data.label,floor:data.floor,kind:room.kind}:{type:permission,label:data.label,floor:data.floor,kind:data.kind,roomTypeId:data.roomTypeId,...(data.kind==='dorm'?{bedLabels:data.bedLabels.split(/\r?\n/).map(s=>s.trim()).filter(Boolean)}:{})};
       if(action==='suite')command={type:permission,label:data.label,roomTypeId:data.roomTypeId,roomIds:new FormData(form).getAll('roomIds')};
       if(action==='unit')command={type:permission,resourceId:resource.id,label:data.label,roomTypeId:data.roomTypeId,sortOrder:Number(data.sortOrder)};
@@ -89,4 +89,21 @@ export function bindCatalog({ root, getState, getProperty, getLanguage, t, can, 
       finally { button.disabled=!can(permission); }
     };
   });
+}
+
+// 默认价格 per weekday (reference: 房间设置 默认价格 一 二 三 四 五 六 日, with 快速填充).
+const WEEK=['一','二','三','四','五','六','日'];
+function weekdayAmountsOf(plan){if(!plan)return null;if(Array.isArray(plan.weekdayAmounts)&&plan.weekdayAmounts.length===7)return plan.weekdayAmounts;return Number.isSafeInteger(plan.defaultAmount)?Array(7).fill(plan.defaultAmount):null;}
+function weekdayPriceCell(plan){const w=weekdayAmountsOf(plan);if(!w)return '—';return new Set(w).size===1?'MYR '+(w[0]/100).toFixed(2):`<span class="wk">${w.map((v,i)=>`<span><small>${WEEK[i]}</small>${(v/100).toFixed(0)}</span>`).join('')}</span>`;}
+function weekdayPriceFields(state,propertyId,type){
+  const plan=type?(state.ratePlans||[]).find(p=>p.propertyId===propertyId&&p.code===type.defaultRatePlanCode):null;
+  if(type&&!plan)return '';
+  const w=weekdayAmountsOf(plan)||Array(7).fill(null);
+  return `<fieldset class="weekday-fields"><legend>默认价格（MYR，可选）/ Default price</legend><label>快速填充 / Fill all<input name="fillAll" type="number" min="0" max="1000000" step="0.01" data-fill-week></label>${WEEK.map((d,i)=>`<label>${d}<input name="wk${i}" type="number" min="0" max="1000000" step="0.01" value="${w[i]==null?'':(w[i]/100)}"></label>`).join('')}</fieldset>`;
+}
+function weekdayPricePayload(data,type){
+  const vals=WEEK.map((_,i)=>data['wk'+i]);if(vals.every(v=>v===''||v===undefined))return {};
+  if(vals.some(v=>v===''||v===undefined))throw Error('catalog_input');
+  const cents=vals.map(v=>Math.round(Number(v)*100));
+  return {defaultRate:cents[0],weekdayRates:cents};
 }
