@@ -92,6 +92,19 @@ const rows = (list, t, escape) => list.length ? list.map(entry => `<tr><td>${esc
   : `<tr><td colspan="4">${escape(t('noExceptions'))}</td></tr>`;
 
 // The business date is authoritative state, not a browser field: it can only move forward through an audit.
+// Reference night-audit explainer: which exceptions block the audit and what is locked afterwards.
+function auditRulesNote(lang,escape){
+  const L=(zh,en,ms)=>({zh,en,ms}[lang]||en);
+  const rows=[
+    [L('应入住未入住','Arrival never checked in','Ketibaan belum daftar masuk'),true,L('入住日期在夜审日期当天或之前，但未办理入住','Arrival is on or before the audit date but the guest was not checked in','Tarikh ketibaan pada atau sebelum tarikh audit tetapi belum daftar masuk'),L('办理入住 / 取消预订 / 修改入住日期到夜审日期之后','Check in, cancel, or move arrival after the audit date','Daftar masuk, batal, atau alih ketibaan selepas tarikh audit')],
+    [L('应离店未退房','Departure never checked out','Keluar belum didaftar'),true,L('离店日期在夜审日期当天或之前，但未办理退房','Departure is on or before the audit date but the guest was not checked out','Tarikh keluar pada atau sebelum tarikh audit tetapi belum daftar keluar'),L('办理退房 / 续住','Check out or extend','Daftar keluar atau lanjut')],
+    [L('订单盒子到期','Order box expiring','Kotak pesanan tamat'),false,L('订单在订单盒子中，且入住日期在夜审日期当天或之前','Booking is in the order box and arrives on or before the audit date','Tempahan dalam kotak pesanan dan tiba pada atau sebelum tarikh audit'),L('可不处理，建议确认订单情况','Optional; confirm the booking','Pilihan; sahkan tempahan')],
+    [L('历史未结清','Unsettled history','Belum selesai'),false,L('已退房的订单尚未结清','Checked-out booking is not settled','Tempahan yang telah keluar belum diselesaikan'),L('可不处理，建议确认账务','Optional; review the bill','Pilihan; semak bil')]];
+  const after=[L('最后一个已审营业日及之前的房费不能修改。','Room charges on or before the last audited date cannot be changed.','Caj bilik pada atau sebelum tarikh audit terakhir tidak boleh diubah.'),
+    L('入住日期早于等于最后已审日期的订单，不能撤销入住、拖动换房到已审日期。','Stays that arrived on or before the last audited date cannot undo check-in or be dragged into audited dates.','Penginapan yang tiba pada atau sebelum tarikh audit terakhir tidak boleh batal daftar masuk atau diseret ke tarikh yang diaudit.'),
+    L('退房日期早于等于最后已审日期的订单，不能撤销退房；取消时间在已审日期之前的订单不能恢复。','Checkouts and cancellations dated on or before the last audited date cannot be reversed.','Daftar keluar dan pembatalan pada atau sebelum tarikh audit terakhir tidak boleh diterbalikkan.')];
+  return `<details class="audit-rules"><summary>${escape(L('夜审规则说明','Night audit rules','Peraturan audit malam'))}</summary><div class="table-wrap"><table><thead><tr><th>${escape(L('异常类型','Exception','Pengecualian'))}</th><th>${escape(L('必须处理','Required','Wajib'))}</th><th>${escape(L('原因','Reason','Sebab'))}</th><th>${escape(L('建议处理方式','Suggested action','Tindakan dicadangkan'))}</th></tr></thead><tbody>${rows.map(([k,req,why,fix])=>`<tr><td>${escape(k)}</td><td>${req?`<b class="danger">${escape(L('是','Yes','Ya'))}</b>`:escape(L('否','No','Tidak'))}</td><td>${escape(why)}</td><td>${escape(fix)}</td></tr>`).join('')}</tbody></table></div><p class="muted">${escape(L('夜审后以下操作受限：','After the audit:','Selepas audit:'))}</p><ol class="muted">${after.map(x=>`<li>${escape(x)}</li>`).join('')}</ol></details>`;
+}
 export function nightAuditPage(state, propertyId, { t, escape, currency, can, lang, settings=false }) {
   const businessDate = state.businessDate ?? null;
   const handoverMode=state.properties?.find(row=>row.id===propertyId)?.handoverMode||'shift';
@@ -110,7 +123,7 @@ export function nightAuditPage(state, propertyId, { t, escape, currency, can, la
     : `<p>${escape(t('businessDateUnsetNote'))}</p>
       ${settings&&can('business_date_init') ? `<label>${escape(t('setBusinessDate'))}<input id="business-date-init" type="date" required></label><button id="business-date-save" class="primary">${escape(t('setBusinessDate'))}</button>` : ''}`}
   </section>`;
-  const exceptionPanel = businessDate ? `<section class="panel"><div class="panel-head"><h2>${escape(t('auditExceptions'))}</h2><span>${escape(t('required'))}: ${required.length} · ${escape(t('advisory'))}: ${advisory.length}</span></div>
+  const exceptionPanel = businessDate ? `<section class="panel"><div class="panel-head"><h2>${escape(t('auditExceptions'))}</h2><span>${escape(t('required'))}: ${required.length} · ${escape(t('advisory'))}: ${advisory.length}</span></div>${auditRulesNote(lang,escape)}
     <h3>${escape(t('required'))}</h3>
     <div class="table-wrap"><table><thead><tr><th>${escape(t('exceptionDate'))}</th><th>${escape(t('guest'))}</th><th>${escape(t('action'))}</th><th>${escape(t('order'))}</th></tr></thead><tbody>${rows(required, t, escape)}</tbody></table></div>
     <h3>${escape(t('excludedFromAudit'))}</h3>
