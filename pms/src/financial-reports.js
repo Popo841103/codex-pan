@@ -564,8 +564,8 @@ export function receivableReports(state,q){
 // and SQLite modes. No view records money, changes inventory, or repairs history.
 import {rateAvailability} from './rate-availability.js';
 import {saleResources} from './catalog.js';
-import {folio,directoryEntries,customerLinks,corporateLedger,cashNotes} from './demo-store.js';
-export const parityKinds=['dailyInventory','futureInventory','housekeepingCalendar','housekeepingList','rateHistory','customerDetails','revenueSummary','transactionSummary','channelSummary','salesSummary','accommodationSummary','quickNoteSummary','invoice','mealRedemption','mealSummary','holidays','inspections','failedReservations','shiftAccrual','managerBusiness','ledgerRecords','accrualOperating','guestBalances','transactionDetail','customerProfiles','quickEntries','hourlyReservations','corporateTopups','corporateDeductions','financeChanges','cashNoteDetail'];
+import {folio,directoryEntries,customerLinks,corporateLedger,cashNotes,taxSettings,tourismTaxStatus} from './demo-store.js';
+export const parityKinds=['dailyInventory','futureInventory','housekeepingCalendar','housekeepingList','rateHistory','customerDetails','revenueSummary','transactionSummary','channelSummary','salesSummary','accommodationSummary','quickNoteSummary','invoice','mealRedemption','mealSummary','holidays','inspections','failedReservations','shiftAccrual','managerBusiness','ledgerRecords','accrualOperating','guestBalances','transactionDetail','customerProfiles','quickEntries','hourlyReservations','corporateTopups','corporateDeductions','financeChanges','cashNoteDetail','taxDetail'];
 export function parityReport(state,q){
  const orders=scope(state,q);
  if(!parityKinds.includes(q.kind))throw Error('report_input');
@@ -736,6 +736,14 @@ export function parityReport(state,q){
   columns=['at','businessDate','company','kind','amount','method','orderId','guest','actor','note','balance'];
   rows=directoryEntries(state,q.propertyId,'corporate').flatMap(c=>corporateLedger(state,q.propertyId,c.entryId).map(r=>({...r,company:c.name}))).filter(r=>kinds.includes(r.kind)&&inRange(r.businessDate||localDay(r.at),q)).map(r=>({...r,amount:(['topup_refund','deduct'].includes(r.kind)&&q.kind==='corporateTopups'||r.kind==='deduct_refund'?-1:1)*r.amount}));
   if(q.actor)rows=rows.filter(r=>r.actor===q.actor);
+ }
+ // 税费明细表: tourism tax per stay (who collected it) and the SST share of room charges.
+ if(q.kind==='taxDetail'){
+  const tax=taxSettings(state,q.propertyId),rate=tax.sst.enabled?tax.sst.rateBp:0;
+  columns=['orderId','guest','country','source','start','end','nights','tourismBy','tourismTax','sstBase','sstAmount'];
+  rows=selected.filter(o=>!o.hourly&&o.status!=='cancelled'&&inRange(o.start,q)).map(o=>{const nights=Math.round((Date.parse(o.end)-Date.parse(o.start))/86400000),ttx=(o.extraCharges||[]).filter(x=>x.taxType==='tourism').reduce((n,x)=>n+x.quantity*x.unitAmount,0),base=folio(o).charge-ttx;
+   const sst=!rate?0:tax.sst.mode==='included'?Math.round(base*rate/(10000+rate)):Math.round(base*rate/10000);
+   return {orderId:o.id,guest:o.guest,country:o.country||'',source:o.source||'',start:o.start,end:o.end,nights,tourismBy:tourismTaxStatus(state,o)||'—',tourismTax:ttx,sstBase:rate?(tax.sst.mode==='included'?base-sst:base):0,sstAmount:sst};});
  }
  // 记一笔明细表
  if(q.kind==='cashNoteDetail'){

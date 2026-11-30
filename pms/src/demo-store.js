@@ -415,7 +415,7 @@ export function apply(state, command) {
     status:o.status, roomSegments:o.roomSegments||null, productId:o.productId, finalCharge:o.finalCharge ?? null, charge:folio(o).charge } : null;
   const stayBefore = reversal || ['edit','assign','checkin','checkout','cancel','lock'].includes(type) ? staySnapshot(order) : null;
   const catalogActions = ['room_type_save','physical_room_save','suite_save','resource_update','resource_archive'];
-  const needsOrder = ['ar_post','settle_split','settle_bill','settle_undo','settle_unsplit','settle','reopen_folio','assign','checkin','checkout','edit','payment','cancel','lock','commission_save'].includes(type);
+  const needsOrder = ['ar_post','settle_split','settle_bill','settle_undo','settle_unsplit','settle','reopen_folio','assign','checkin','checkout','edit','payment','cancel','lock','commission_save','tourism_tax_set'].includes(type);
   if ((needsOrder||reversal) && !order) reject('scope');
   if(order?.hourly&&type==='edit')reject('hourly_state');
   if(order?.folioClosed&&['edit','payment','cancel'].includes(type))reject('folio_closed');
@@ -780,6 +780,18 @@ export function apply(state, command) {
       }
       order.status=type==='undo_checkout'?'checked_in':'confirmed';if(type==='undo_checkout')order.completedAt=null;
     }
+  } else if (type === 'tourism_tax_set') {
+    // Front desk correction: exempt a stay (e.g. MyPR holder) with a reason, or re-apply.
+    if (order.folioClosed || !['confirmed','checked_in'].includes(order.status)) reject('state');
+    if (typeof command.exempt!=='boolean') reject('input');
+    if (command.exempt) {
+      const reason=typeof command.reason==='string'?command.reason.trim():'';if(!reason||reason.length>200)reject('reason');
+      order.tourismTaxExempt={reason,at:command.at,actor:command.actor||'local'};
+      order.extraCharges=(order.extraCharges||[]).filter(x=>x.taxType!=='tourism');
+    } else {
+      delete order.tourismTaxExempt;
+      if (order.status==='checked_in') postTourismTax(next,order,command);
+    }
   } else if (type === 'checkin') {
     if(next.nightAudits.length&&isAudited(next,command.date)&&command.auditOverride!==true)reject('audited');
     if (order.status !== 'confirmed' || !order.resourceId) reject('state');
@@ -789,7 +801,9 @@ export function apply(state, command) {
     if (command.date < order.start || command.date >= order.end) reject('date');
     if (inHouse(resource)) reject('occupied');
     if (frontDeskRules(next,propertyId).blockDirtyCheckin && resource.cleaning==='dirty') reject('dirty_room');
+    if (tourismTaxStatus(next,order)==='unknown') reject('tourism_country');
     order.status = 'checked_in';
+    postTourismTax(next,order,command);
   } else if (type === 'checkout') {
     if (order.status !== 'checked_in' || command.date < order.start || order.hourly && command.date!==order.start) reject('date');
     if(!order.hourly&&command.date<order.end){
@@ -898,7 +912,7 @@ const money = value => { if (!Number.isSafeInteger(value) || value < 0 || value 
 const validSource = value => { if (!['direct','walkin','booking','airbnb','agoda','tripcom','expedia','traveloka','tiket','bookingengine','chinesesite','rednote','neppan','hostelworld','tujia','vrbo','xiaozhu','temairazu','rakuten','klook','other'].includes(value)) reject('input'); return value; };
 function saveDisplayPreferences(state, {propertyId, preferences}) {
   const property = state.properties.find(row => row.id === propertyId);
-  const fields = ['groups','roomTypeOrder','roomOrder','groupOrder','payments','channels','advanceCard','frontDeskRules'];
+  const fields = ['groups','roomTypeOrder','roomOrder','groupOrder','payments','channels','advanceCard','frontDeskRules','taxes'];
   const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
   if (!record(preferences) || !Object.keys(preferences).length || Object.keys(preferences).some(key => !fields.includes(key))) reject('input');
   const next = {...property.displayPreferences};
@@ -954,7 +968,32 @@ function saveDisplayPreferences(state, {propertyId, preferences}) {
     if (!record(rules) || Object.keys(rules).some(k=>!keys.includes(k)) || Object.values(rules).some(v=>typeof v!=='boolean')) reject('input');
     next.frontDeskRules = {...(next.frontDeskRules||{}),...rules};
   }
+  // 税费设置: service tax (SST) and Malaysia tourism tax. Rates are configurable so the
+  // same system can be sold to properties with different obligations.
+  if (Object.hasOwn(preferences,'taxes')) {
+    const t=preferences.taxes;if(!record(t))reject('input');
+    const out={...(next.taxes||{})};
+    if(Object.hasOwn(t,'sst')){const v=t.sst;if(!record(v)||typeof v.enabled!=='boolean'||!Number.isInteger(v.rateBp)||v.rateBp<0||v.rateBp>3000||!['included','added'].includes(v.mode)||typeof v.registrationNo!=='string'||v.registrationNo.length>40)reject('input');out.sst={enabled:v.enabled,rateBp:v.rateBp,mode:v.mode,registrationNo:v.registrationNo.trim()};}
+    if(Object.hasOwn(t,'tourism')){const v=t.tourism;if(!record(v)||typeof v.enabled!=='boolean'||!Number.isSafeInteger(v.amount)||v.amount<0||v.amount>100000||!Array.isArray(v.exemptCountries)||v.exemptCountries.length>20||v.exemptCountries.some(c=>!/^[A-Z]{2}$/.test(c))||!Array.isArray(v.platformCollected)||v.platformCollected.length>40)reject('input');v.platformCollected.forEach(validSource);out.tourism={enabled:v.enabled,amount:v.amount,exemptCountries:[...new Set(v.exemptCountries)],platformCollected:[...new Set(v.platformCollected)]};}
+    next.taxes=out;
+  }
   property.displayPreferences = next;
+}
+export function taxSettings(state,propertyId){const t=state.properties?.find(p=>p.id===propertyId)?.displayPreferences?.taxes||{};return {sst:{enabled:false,rateBp:800,mode:'added',registrationNo:'',...(t.sst||{})},tourism:{enabled:false,amount:1000,exemptCountries:['MY'],platformCollected:[],...(t.tourism||{})}};}
+// Who owes Malaysia tourism tax on a stay: 'hotel' (we collect), 'platform' (the booking
+// channel already collected it), 'exempt' (Malaysian / PR or exempted with a reason), or null when off.
+export function tourismTaxStatus(state,order){
+ const t=taxSettings(state,order.propertyId).tourism;if(!t.enabled||order.hourly)return null;
+ if(order.tourismTaxExempt)return 'exempt';
+ if(!order.country||t.exemptCountries.includes(order.country))return order.country?'exempt':'unknown';
+ const source=state.reservations?.find(r=>r.stayIds?.includes(order.id))?.source||order.source||'direct';
+ return t.platformCollected.includes(source)?'platform':'hotel';
+}
+function postTourismTax(state,order,command){
+ if(tourismTaxStatus(state,order)!=='hotel'||(order.extraCharges||[]).some(x=>x.taxType==='tourism'))return;
+ const nights=Math.round((Date.parse(order.end)-Date.parse(order.start))/86400000),amount=taxSettings(state,order.propertyId).tourism.amount;
+ if(!nights||!amount)return;
+ (order.extraCharges??=[]).push({id:`${command.id}-ttx`,kind:'charge',name:'旅游税 Tourism tax',quantity:nights,unitAmount:amount,businessDate:state.businessDate,at:command.at,actor:command.actor||'local',taxType:'tourism',note:'RM'+(amount/100)+' × '+nights});
 }
 export function frontDeskRules(state,propertyId){const r=state.properties?.find(p=>p.id===propertyId)?.displayPreferences?.frontDeskRules||{};return {blockDirtyCheckin:r.blockDirtyCheckin===true,stayoverDirty:r.stayoverDirty===true,channelOrderNo:r.channelOrderNo!==false,cleaningNote:r.cleaningNote===true};}
 function settleFolio(order, command, batchId) {
