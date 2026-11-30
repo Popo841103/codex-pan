@@ -366,3 +366,13 @@ body[data-view=home] #staff-context{left:0}body.navigation-collapsed #staff-cont
 .pay-line{grid-template-columns:repeat(auto-fit,minmax(110px,1fr)) auto}.fx-hint{display:block;font-size:11px;opacity:.7;min-height:1em}
 .cashier-rates .filter-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:6px 0 12px}
 .fav-star{margin-left:6px;border:0;background:transparent;font-size:18px;cursor:pointer;color:#b8860b}
+
+/* 保洁 任务概览 */
+.hk .actions{display:flex;gap:6px;align-items:center}
+.hk-grid th small{display:block;font-weight:400;opacity:.6;font-size:11px}
+.hk-grid td{min-width:70px;vertical-align:top}
+.hk-chip{display:block;font-size:11px;border-radius:6px;padding:2px 4px;margin:1px 0;background:#eee}
+.hk-chip.checkout{background:#fde7d9}.hk-chip.stayover{background:#e6f1ea}.hk-chip.done{opacity:.5;text-decoration:line-through}.hk-chip.in_progress{outline:1px solid #c08a2b}
+.hk .filter-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:6px 0 10px}.hk .range{display:flex;gap:6px;align-items:center}
+.hk-use{display:inline-grid;gap:2px;margin:4px 8px 4px 0;font-size:13px}.hk-use input{width:70px}
+.today-kpis{grid-template-columns:repeat(6,1fr)}.today-list{list-style:none;padding:0;margin:0 0 8px;display:grid;gap:3px;font-size:13px}#share-text{width:100%;font-family:inherit;margin:8px 0}
