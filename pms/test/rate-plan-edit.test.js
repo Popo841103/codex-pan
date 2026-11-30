@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {seed,apply,directoryEntries,mealEntitlements} from '../src/demo-store.js';
+const propertyId='TEST-KL';let seq=0;
+const send=(s,type,extra={})=>apply(s,{propertyId,id:'rpe-'+(++seq),at:'2027-04-02T03:00:'+String(seq).padStart(2,'0')+'Z',date:'2027-04-02',type,...extra});
+test('编辑价格计划：改名、取消政策、含早餐，入住时按晚 × 人数发放餐券',()=>{
+ let s=send(seed(),'business_date_init',{date:'2027-04-02'});
+ const type=s.roomTypes.find(t=>t.propertyId===propertyId);
+ s=send(s,'directory_entry_save',{kind:'meal',name:'早餐',unitAmount:2000,pricingMethod:'person',active:true});
+ const meal=directoryEntries(s,propertyId,'meal')[0];
+ s=send(s,'rate_plan_save',{code:'BB',name:'Bed & breakfast',roomTypeIds:[type.id]});
+ s=send(s,'rate_plan_update',{planCode:'BB',name:'含早房价',roomTypeIds:[type.id],cancellationPolicy:{kind:'manual'},inclusions:[{mealId:meal.entryId,quantity:1,per:'guest'}]});
+ const plan=s.ratePlans.find(p=>p.code==='BB');assert.equal(plan.name,'含早房价');assert.equal(plan.inclusions.length,1);
+ assert.throws(()=>send(s,'rate_plan_update',{planCode:'BB',name:'x',roomTypeIds:[type.id],inclusions:[{mealId:'nope',quantity:1,per:'guest'}]}),/rate_input/);
+ const resource=s.resources.find(r=>r.propertyId===propertyId&&r.roomTypeId===type.id);
+ s=send(s,'create',{id:'bb',guest:'Synthetic BB',productId:type.productId,gender:'any',resourceId:resource.id,start:'2027-04-02',end:'2027-04-04',nightly:10000,adults:2});
+ Object.assign(s.orders.find(o=>o.id==='bb'),{ratePlanCode:'BB',adults:2});
+ s=send(s,'checkin',{orderId:'bb',date:'2027-04-02'});
+ const grants=s.operationsHistory.filter(r=>r.type==='meal_grant'&&r.orderId==='bb');
+ assert.deepEqual(grants.map(g=>[g.usageDate,g.quantity]),[['2027-04-02',2],['2027-04-03',2]]);
+});

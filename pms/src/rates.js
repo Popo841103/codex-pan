@@ -5,6 +5,18 @@ export function changeRates(s,c){
  s.ratePlans??=[];s.rateCells??=[];s.rateChanges??=[];
  if(c.type==='rate_plan_archive'){const p=s.ratePlans.find(p=>p.propertyId===c.propertyId&&p.code===c.planCode);if(!p||p.archived)throw Error('rate_plan');if(s.ratePlans.some(child=>child.propertyId===c.propertyId&&child.parentCode===p.code&&!child.archived))throw Error('rate_dependency');p.archived=true;p.archivedAt=c.at;p.archivedBy=c.actor;return;}
  const types=c.roomTypeIds;if(!Array.isArray(types)||!types.length||types.length>100||new Set(types).size!==types.length||types.some(id=>!s.roomTypes.some(t=>t.id===id&&t.propertyId===c.propertyId&&!t.archived)))fail();
+ // 编辑价格计划 (reference): name, room types, cancellation policy and included meals.
+ if(c.type==='rate_plan_update'){
+  const p=s.ratePlans.find(p=>p.propertyId===c.propertyId&&p.code===c.planCode&&!p.archived);if(!p)throw Error('rate_plan');
+  if(typeof c.name!=='string'||!c.name.trim()||c.name.length>100)fail();
+  if(s.ratePlans.some(ch=>ch.propertyId===c.propertyId&&ch.parentCode===p.code&&!ch.archived&&ch.roomTypeIds.some(id=>!types.includes(id))))throw Error('rate_parent');
+  if(p.parentCode){const parent=s.ratePlans.find(x=>x.propertyId===c.propertyId&&x.code===p.parentCode);if(types.some(id=>!parent.roomTypeIds.includes(id)))throw Error('rate_parent');}
+  const inc=c.inclusions??[];if(!Array.isArray(inc)||inc.length>10)fail();
+  const meals=new Set((s.directoryHistory||[]).filter(r=>r.propertyId===c.propertyId&&r.kind==='meal').map(r=>r.entryId));
+  const inclusions=inc.map(x=>{if(!x||!meals.has(x.mealId)||!Number.isInteger(x.quantity)||x.quantity<1||x.quantity>20||!['guest','room'].includes(x.per))fail();return {mealId:x.mealId,quantity:x.quantity,per:x.per};});
+  Object.assign(p,{name:c.name.trim(),roomTypeIds:[...types],cancellationPolicy:normalizePolicy(c.cancellationPolicy??p.cancellationPolicy),inclusions});
+  return;
+ }
  if(c.type==='rate_plan_save'){if(typeof c.code!=='string'||! /^[A-Za-z0-9]{1,8}$/.test(c.code)||typeof c.name!=='string'||!c.name.trim()||c.name.length>100)fail();const old=s.ratePlans.find(p=>p.propertyId===c.propertyId&&p.code===c.code);if(old)fail();let parent=null;if(c.parentCode){parent=s.ratePlans.find(p=>p.propertyId===c.propertyId&&p.code===c.parentCode&&p.kind==='independent'&&!p.archived);if(!parent||types.some(id=>!parent.roomTypeIds.includes(id)))throw Error('rate_parent');if(!['delta','percent'].includes(c.adjustmentMode)||!Number.isSafeInteger(c.adjustment)||Math.abs(c.adjustment)>100000000||c.adjustmentMode==='percent'&&c.adjustment< -10000)fail();}s.ratePlans.push({propertyId:c.propertyId,code:c.code,name:c.name.trim(),roomTypeIds:[...types],kind:parent?'derived':'independent',cancellationPolicy:normalizePolicy(c.cancellationPolicy??parent?.cancellationPolicy),...(parent?{parentCode:parent.code,adjustmentMode:c.adjustmentMode,adjustment:c.adjustment}:{})});refreshDerived(s,c);return;}
  const plan=s.ratePlans.find(p=>p.propertyId===c.propertyId&&p.code===c.planCode);if(!plan||plan.archived||types.some(id=>!plan.roomTypeIds.includes(id)))throw Error('rate_plan');
  for(const key of ['minStay','maxStay'])if(c[key]!==undefined&&(!Number.isInteger(c[key])||c[key]<0||c[key]>366))fail();
