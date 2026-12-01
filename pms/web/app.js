@@ -4,7 +4,7 @@ import {bookingPreparationPanel,stayMorePanel} from './workspace-ui.js';
 import {auditReadPanel} from './workspace-ui.js';
 import {internalSourcePanel,dailyStayPage} from './workspace-ui.js';
 import {channelSources,messageDrafts,isDate} from '../src/demo-store.js';
-import {deskReplies,deskSettings,deskTasks,hourlyInventory,housekeepingTasks,frontDeskRules,taxSettings,tourismTaxStatus,printSettings,invoiceSettings,invoices,nextInvoiceNumber,printPapers,printDocuments} from '../src/demo-store.js';
+import {deskReplies,deskSettings,deskTasks,hourlyInventory,housekeepingTasks,frontDeskRules,lateCheckoutMinutes,taxSettings,tourismTaxStatus,printSettings,invoiceSettings,invoices,nextInvoiceNumber,printPapers,printDocuments} from '../src/demo-store.js';
 import {deskPanel,completionPanel,operationsPanel} from './workspace-ui.js';
 import {directoryPanel} from './workspace-ui.js';
 import {directoryEntries,cashNotes,corporateBalance,corporateLedger,convertToMyr} from '../src/demo-store.js';
@@ -91,9 +91,13 @@ function renderFrontDeskRules(){
    ${row('blockDirtyCheckin',rateLabel('脏房不允许办理入住','No check-in to a dirty room','Tiada daftar masuk ke bilik kotor'),rateLabel('开启后，脏房必须先转为净房才可以办理入住。','When on, a dirty room must be cleaned before check-in.','Bilik kotor mesti dibersihkan dahulu.'))}
    ${row('stayoverDirty',rateLabel('连住房自动置为脏房','Stay-over rooms turn dirty','Bilik penginapan jadi kotor'),rateLabel('夜审时自动把连住房置为脏房；连住最后一天不置脏，仍由办理退房控制。','At night audit, rooms with a guest staying on turn dirty; the last night is still handled by checkout.','Semasa audit malam, bilik penginapan jadi kotor.'))}
    ${row('cleaningNote',rateLabel('脏 / 净房备注','Note when changing clean status','Nota status bersih'),rateLabel('开启后，转脏 / 净房时弹出备注框。','When on, changing a room to dirty / clean asks for a note.','Minta nota semasa tukar status.'))}
+   ${row('closedInMetrics',rateLabel('关房计入经营指标','Closed rooms count in metrics','Bilik ditutup dikira'),rateLabel('开启后，关闭（维修 / 停售）的房间仍算在 Occ、RevPAR 的可售房数里；关闭时不算。','When on, closed (maintenance / off-sale) rooms stay in the available count for Occ and RevPAR; when off they are left out.','Bilik ditutup kekal dalam kiraan Occ dan RevPAR.'))}
+   ${row('hourlyAsNight',rateLabel('钟点房计入间夜','Hourly stays count as room-nights','Bilik jam dikira malam bilik'),rateLabel('开启后，钟点房按一个间夜计入已售房数（影响 Occ、ADR）；关闭时只计房费不计间夜。','When on, an hourly stay counts as one sold room-night (affects Occ and ADR); when off only its revenue counts.','Penginapan jam dikira satu malam bilik.'))}
+   <label class="rule-row"><span><b>${rateLabel('延迟退房判定','Late check-out rule','Peraturan daftar keluar lewat')}</b><small>${rateLabel('退房当天超过默认退房时间多少分钟，算延迟退房（0 = 不判定）。办理退房时会提示，并记在订单上。','Minutes past the default check-out time on the departure day before a check-out counts as late (0 = off). Check-out shows a notice and records it on the booking.','Minit selepas masa daftar keluar (0 = tutup).')}</small></span><input type="number" min="0" max="720" step="5" data-rule-number="lateCheckoutMinutes" value="${rules.lateCheckoutMinutes}" ${can_?'':'disabled'}></label>
    <p class="muted">${rateLabel('预离房不允许办理入住：JOVIAN 一直如此，房间有在住客人时不能再办理入住。','Due-out rooms: JOVIAN never allows a check-in while a guest is still in the room.','Bilik dengan tetamu menginap tidak boleh didaftar masuk.')}</p>
    <h3>${rateLabel('住宿默认规则','Stay defaults','Lalai penginapan')}</h3><form id="stay-default-times" class="filter-bar"><label>${rateLabel('默认入住时间','Default check-in time','Masa daftar masuk')}<input type="time" name="checkinTime" value="${escape(desk.checkinTime||'15:00')}"></label><label>${rateLabel('默认退房时间','Default check-out time','Masa daftar keluar')}<input type="time" name="checkoutTime" value="${escape(desk.checkoutTime||'12:00')}"></label><button class="primary" ${can('desk_setting_save')||can('room_type_save')?'':'disabled'}>${rateLabel('保存','Save','Simpan')}</button></form><p id="rules-error" class="error"></p>`;
   root.prepend(box);
+  box.querySelectorAll('[data-rule-number]').forEach(input=>input.onchange=async()=>{const v=Number(input.value);try{await commit({type:'display_preferences_save',preferences:{frontDeskRules:{[input.dataset.ruleNumber]:v}}});$('#rules-error').textContent='';successFlash();}catch(err){input.value=rules[input.dataset.ruleNumber];$('#rules-error').textContent=errorText(err);}});
   box.querySelectorAll('[data-rule]').forEach(cb=>cb.onchange=async()=>{try{await commit({type:'display_preferences_save',preferences:{frontDeskRules:{[cb.dataset.rule]:cb.checked}}});}catch(err){cb.checked=!cb.checked;$('#rules-error').textContent=errorText(err);}});
   $('#stay-default-times').onsubmit=async e=>{e.preventDefault();const v=Object.fromEntries(new FormData(e.target));try{await commit({type:'desk_setting_save',section:'frontdesk',...Object.fromEntries((['checkinTime','checkoutTime','welcome','checklist']).map(k=>[k,k in v?v[k]:(desk[k]||'')]))});$('#rules-error').textContent='';successFlash();}catch(err){$('#rules-error').textContent=errorText(err);}};
 }
@@ -651,7 +655,8 @@ function queueDepartureCleaning(command,result){
 function openCheckout(orderId,{thenSettle=false}={}){
  const o=state.orders.find(o=>o.id===orderId);if(!o)return;
  const date=businessDate(),early=!o.hourly&&date<o.end;
- openUtility('checkout',`<form id="checkout-review"><p>${escape(o.guest)} · ${o.start} → ${o.end}</p><label>实际退房日期 / Checkout date<input name="date" type="date" value="${date}" required></label><label>提前退房房费 / Early departure pricing<select name="earlyChoice"><option value="keep">保留已约定房费 / Keep agreed total</option><option value="recompute">不收取 · 仅收已住晚数 / No fee</option><option value="half">收半日房费 / Half-day fee</option><option value="day">收全日房费 / Full-day fee</option></select></label><p>提前退房按最少一晚计费；当天离店保留一晚账期并立即释放房间。保留总价时剩余房费归入最后住宿晚；半日 / 全日房费按第一晚释放房价的一半 / 全额计入最后住宿晚。选择减少房费，请先退还预计超收款。押金须独立退清。不会自动收退款。</p><label><input type="checkbox" required name="confirmed">确认日期、价格及余额 / Confirm date, price and balance</label><button>确认退房</button></form>`);
+ const late=lateCheckoutMinutes(state,propertyId,o,new Date().toISOString(),date);
+ openUtility('checkout',`<form id="checkout-review"><p>${escape(o.guest)} · ${o.start} → ${o.end}</p>${late?`<p class="warning" data-late-checkout>${rateLabel('延迟退房','Late check-out','Daftar keluar lewat')}：${rateLabel(`超过默认退房时间 ${late} 分钟，将记在订单上；如需收取延迟退房费，请在账单里另加一笔消费。`,`${late} minutes past the default check-out time. It will be recorded on the booking; add a charge to the bill if a late fee applies.`,`${late} minit lewat.`)}</p>`:''}<label>实际退房日期 / Checkout date<input name="date" type="date" value="${date}" required></label><label>提前退房房费 / Early departure pricing<select name="earlyChoice"><option value="keep">保留已约定房费 / Keep agreed total</option><option value="recompute">不收取 · 仅收已住晚数 / No fee</option><option value="half">收半日房费 / Half-day fee</option><option value="day">收全日房费 / Full-day fee</option></select></label><p>提前退房按最少一晚计费；当天离店保留一晚账期并立即释放房间。保留总价时剩余房费归入最后住宿晚；半日 / 全日房费按第一晚释放房价的一半 / 全额计入最后住宿晚。选择减少房费，请先退还预计超收款。押金须独立退清。不会自动收退款。</p><label><input type="checkbox" required name="confirmed">确认日期、价格及余额 / Confirm date, price and balance</label><button>确认退房</button></form>`);
  const form=$('#checkout-review');form.onsubmit=async event=>{event.preventDefault();const b=form.querySelector('button');b.disabled=true;try{await commit({type:'checkout',orderId,date:form.elements.date.value,earlyChoice:form.elements.earlyChoice.value,confirmed:true,checkoutReviewed:true});$('#utility-dialog').close();if(thenSettle){detailTab='bill';openDetail(orderId);$('#settle-form,#payment-form')?.scrollIntoView({block:'nearest'});}else if($('#detail-dialog').open)openDetail(orderId);}catch(error){$('#utility-error').textContent=errorText(error);}finally{b.disabled=false;}};
 }
 function can(action){if(!backend.shared)return true;const scoped=backend.user?.allowedActionsByProperty?.[propertyId];return !!(scoped||backend.user?.allowedActions||[]).includes(action);}
@@ -799,6 +804,16 @@ $('#content').addEventListener('click',async e=>{
   }
   if(e.target.closest('#night-audit-handle-all')){
     try{await commit({type:'night_audit_handle_all'});}catch(error){$('#message').textContent=errorText(error);}return;
+  }
+  if(e.target.closest('#night-audit-undo')){
+    const reason=$('#audit-undo-reason')?.value.trim()||'';if(!reason){$('#message').textContent=rateLabel('请填写撤销原因','Enter a reason','Isi sebab');return;}
+    if(!confirm(rateLabel('确认撤销最近一次夜审？','Undo the latest night audit?','Batal audit malam terakhir?')))return;
+    try{await commit({type:'night_audit_undo',reason});}catch(error){$('#message').textContent=errorText(error);}return;
+  }
+  if(e.target.closest('#night-audit-batch')){
+    const through=$('#audit-batch-through')?.value||'',force=$('#audit-batch-force')?.checked||false,reason=$('#audit-batch-reason')?.value||'';
+    if(!through){$('#message').textContent=rateLabel('请选择夜审到哪一天','Choose the last day to audit','Pilih tarikh');return;}
+    try{await commit({type:'night_audit_batch',through,force,reason});}catch(error){$('#message').textContent=errorText(error);}return;
   }
   if(e.target.closest('#night-audit-run')){
     // The reason box is only rendered while required exceptions remain, so it decides the forced flag.

@@ -164,6 +164,33 @@ export function applyBusinessDay(next, command, reject, { isBoxed } = {}) {
       exceptions, blocking: blocking.length });
     return state;
   }
+  // 一键撤销夜审: only the most recent audit, only while nothing has moved the business date since,
+  // with a reason. The audit stays in the history marked as undone; rooms already turned dirty stay dirty.
+  if (type === 'night_audit_undo') {
+    const last=[...state.nightAudits].reverse().find(a=>!a.undone);
+    if (!last || state.businessDate !== last.nextDate) reject('state');
+    const reason = typeof command.reason === 'string' ? command.reason.trim() : '';
+    if (!reason || reason.length > 500) reject('reason');
+    last.undone={at:command.at,actor:command.actor||'local',reason};
+    state.businessDate=last.businessDate;
+    return state;
+  }
+  // 历史批量夜审: close every day from the current business date through `through`, one audit
+  // per day in order. Any day with blocking exceptions stops the whole batch unless forced with a reason.
+  if (type === 'night_audit_batch') {
+    if (!state.businessDate) reject('business_date');
+    if (!isDate(command.through) || command.through < state.businessDate) reject('date');
+    const days=Math.round((Date.parse(command.through)-Date.parse(state.businessDate))/86400000)+1;
+    if (days > 31) reject('date_range');
+    const batchId=command.id;let n=0,cur=state;
+    while (cur.businessDate <= command.through && n < 31) {
+      const exceptions=nightAuditExceptions(cur,cur.businessDate,isBoxed).filter(e=>e.severity==='required');
+      if (exceptions.length && !command.force) reject('night_audit_exceptions');
+      cur=applyBusinessDay(cur,{...command,type:'night_audit',id:batchId+'#'+(++n),mode:'manual'},reject,{isBoxed});
+      cur.nightAudits.at(-1).batchId=batchId;
+    }
+    return cur;
+  }
   if (type === 'shift_save') {
     const name = typeof command.name === 'string' ? command.name.trim() : '';
     if (!name || name.length > 20) reject('input');
@@ -248,7 +275,7 @@ export function applyBusinessDay(next, command, reject, { isBoxed } = {}) {
 
 // Folded in above: a release install only refreshes files that already exist,
 // so the business-day rules live here rather than in a new module.
-const businessDayActions = ['business_date_init','night_audit','shift_save','shift_delete','shift_handover','shift_mode_save','cash_variance_approve'];
+const businessDayActions = ['business_date_init','night_audit','night_audit_undo','night_audit_batch','shift_save','shift_delete','shift_handover','shift_mode_save','cash_variance_approve'];
 import { planInventory, InventoryConflict } from './inventory.js';
 import { upgradeCatalog, configureCatalog, saleResources, overlapsAtoms, isClean, setCleaning } from './catalog.js';
 import { createReservation, stayDays, prepareStay } from './reservations.js';
@@ -833,6 +860,7 @@ export function apply(state, command) {
     const balance = folio(order);
     if (balance.due !== 0 || balance.deposit !== 0 || order.splitBills?.some(b=>b.charge!==b.paid+(b.arAmount||0))) reject('balance');
     order.status = 'checked_out';order.completedAt=command.at;
+    const late=lateCheckoutMinutes(next,propertyId,order,command.at,command.date);if(late)order.lateCheckout={minutes:late,at:command.at};
     if(order.roomSegments)order.resourceId=order.roomSegments.at(-1).resourceId;
     setCleaning(next, next.resources.find(r => r.id === order.resourceId), 'dirty');
   } else if (['bulk_clean','bulk_block','bulk_unblock'].includes(type)) {
@@ -973,8 +1001,8 @@ function saveDisplayPreferences(state, {propertyId, preferences}) {
   }
   // 前台设置 · 功能开关 (reference): each switch is a plain boolean.
   if (Object.hasOwn(preferences,'frontDeskRules')) {
-    const rules=preferences.frontDeskRules,keys=['blockDirtyCheckin','stayoverDirty','channelOrderNo','cleaningNote'];
-    if (!record(rules) || Object.keys(rules).some(k=>!keys.includes(k)) || Object.values(rules).some(v=>typeof v!=='boolean')) reject('input');
+    const rules=preferences.frontDeskRules,keys=['blockDirtyCheckin','stayoverDirty','channelOrderNo','cleaningNote','closedInMetrics','hourlyAsNight','lateCheckoutMinutes'];
+    if (!record(rules) || Object.keys(rules).some(k=>!keys.includes(k)) || Object.entries(rules).some(([k,v])=>k==='lateCheckoutMinutes'?!Number.isInteger(v)||v<0||v>720:typeof v!=='boolean')) reject('input');
     next.frontDeskRules = {...(next.frontDeskRules||{}),...rules};
   }
   // 税费设置: service tax (SST) and Malaysia tourism tax. Rates are configurable so the
@@ -1034,7 +1062,16 @@ function postTourismTax(state,order,command){
  if(!nights||!amount)return;
  (order.extraCharges??=[]).push({id:`${command.id}-ttx`,kind:'charge',name:'旅游税 Tourism tax',quantity:nights,unitAmount:amount,businessDate:state.businessDate,at:command.at,actor:command.actor||'local',taxType:'tourism',note:'RM'+(amount/100)+' × '+nights});
 }
-export function frontDeskRules(state,propertyId){const r=state.properties?.find(p=>p.id===propertyId)?.displayPreferences?.frontDeskRules||{};return {blockDirtyCheckin:r.blockDirtyCheckin===true,stayoverDirty:r.stayoverDirty===true,channelOrderNo:r.channelOrderNo!==false,cleaningNote:r.cleaningNote===true};}
+export function frontDeskRules(state,propertyId){const r=state.properties?.find(p=>p.id===propertyId)?.displayPreferences?.frontDeskRules||{};return {blockDirtyCheckin:r.blockDirtyCheckin===true,stayoverDirty:r.stayoverDirty===true,channelOrderNo:r.channelOrderNo!==false,cleaningNote:r.cleaningNote===true,closedInMetrics:r.closedInMetrics===true,hourlyAsNight:r.hourlyAsNight!==false,lateCheckoutMinutes:Number.isInteger(r.lateCheckoutMinutes)?r.lateCheckoutMinutes:0};}
+// 延迟退房判定: minutes past the default check-out time (front-desk settings) on the departure day,
+// counted only once the grace period set in the switches has passed. 0 = not late or rule off.
+export function lateCheckoutMinutes(state,propertyId,order,at,date){
+ const grace=frontDeskRules(state,propertyId).lateCheckoutMinutes;if(!grace||!order||order.hourly||date!==order.end)return 0;
+ const instant=Date.parse(at);if(!Number.isFinite(instant))return 0;
+ const local=new Date(instant+8*3600000),day=local.toISOString().slice(0,10);if(day!==date)return day>date?24*60:0;
+ const time=deskSettings(state,propertyId).frontdesk?.values?.checkoutTime||'12:00',due=Number(time.slice(0,2))*60+Number(time.slice(3,5));
+ const now=local.getUTCHours()*60+local.getUTCMinutes();return now>due+grace?now-due:0;
+}
 function settleFolio(order, command, batchId) {
   const totals=folio(order);
   if(order.folioClosed)reject('folio_closed');

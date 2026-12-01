@@ -105,6 +105,23 @@ function auditRulesNote(lang,escape){
     L('退房日期早于等于最后已审日期的订单，不能撤销退房；取消时间在已审日期之前的订单不能恢复。','Checkouts and cancellations dated on or before the last audited date cannot be reversed.','Daftar keluar dan pembatalan pada atau sebelum tarikh audit terakhir tidak boleh diterbalikkan.')];
   return `<details class="audit-rules"><summary>${escape(L('夜审规则说明','Night audit rules','Peraturan audit malam'))}</summary><div class="table-wrap"><table><thead><tr><th>${escape(L('异常类型','Exception','Pengecualian'))}</th><th>${escape(L('必须处理','Required','Wajib'))}</th><th>${escape(L('原因','Reason','Sebab'))}</th><th>${escape(L('建议处理方式','Suggested action','Tindakan dicadangkan'))}</th></tr></thead><tbody>${rows.map(([k,req,why,fix])=>`<tr><td>${escape(k)}</td><td>${req?`<b class="danger">${escape(L('是','Yes','Ya'))}</b>`:escape(L('否','No','Tidak'))}</td><td>${escape(why)}</td><td>${escape(fix)}</td></tr>`).join('')}</tbody></table></div><p class="muted">${escape(L('夜审后以下操作受限：','After the audit:','Selepas audit:'))}</p><ol class="muted">${after.map(x=>`<li>${escape(x)}</li>`).join('')}</ol></details>`;
 }
+const NA=(lang,zh,en,ms)=>lang==='zh'?zh:lang==='ms'?ms:en;
+// 夜审一键操作: undo the latest audit; audit several past days in one batch.
+function nightAuditTools(audits,businessDate,{escape,can,lang}){
+ const last=audits.filter(a=>!a.undone).sort((x,y)=>x.businessDate<y.businessDate?1:-1)[0],undoable=last&&last.nextDate===businessDate;
+ return `<section class="panel" data-night-audit-tools><div class="panel-head"><h2>${escape(NA(lang,'夜审一键操作','Night audit tools','Alat audit malam'))}</h2></div>
+  <h3>${escape(NA(lang,'撤销最近一次夜审','Undo the latest audit','Batal audit terakhir'))}</h3>
+  ${undoable?`<p>${escape(NA(lang,`撤销后营业日回到 ${last.businessDate}，可以继续修改这一天的订单，然后重新夜审。夜审时已置脏的连住房不会恢复。`,`The business date goes back to ${last.businessDate} so that day can be corrected and audited again. Rooms already turned dirty stay dirty.`,`Tarikh perniagaan kembali ke ${last.businessDate}.`))}</p>
+  <label>${escape(NA(lang,'撤销原因','Reason','Sebab'))}<input id="audit-undo-reason" maxlength="500"></label><button id="night-audit-undo" ${can('night_audit_undo')||can('business_date_init')?'':'disabled'}>${escape(NA(lang,'撤销夜审','Undo audit','Batal audit'))}</button>`
+   :`<p class="muted">${escape(NA(lang,'没有可撤销的夜审。','No audit to undo.','Tiada audit untuk dibatalkan.'))}</p>`}
+  <h3>${escape(NA(lang,'历史批量夜审','Audit several past days','Audit beberapa hari lalu'))}</h3>
+  <p class="muted">${escape(NA(lang,'营业日落后好几天时，从当前营业日开始逐天夜审到所选日期（最多 31 天）。任何一天有必须处理的异常就整批不执行；勾选“强制”并填写原因可跳过。','When the business date is several days behind, audit each day from the current business date through the chosen date (up to 31 days). Any day with required exceptions stops the whole batch unless you force it with a reason.','Audit setiap hari hingga tarikh dipilih (maksimum 31 hari).'))}</p>
+  <div class="form-row"><label>${escape(NA(lang,'夜审到（含）','Audit through (inclusive)','Hingga'))}<input id="audit-batch-through" type="date" min="${escape(businessDate||'')}"></label>
+  <label><input id="audit-batch-force" type="checkbox"> ${escape(NA(lang,'强制（有异常也执行）','Force (even with exceptions)','Paksa'))}</label>
+  <label>${escape(NA(lang,'强制原因','Reason to force','Sebab'))}<input id="audit-batch-reason" maxlength="500"></label></div>
+  <button id="night-audit-batch" ${can('night_audit')?'':'disabled'}>${escape(NA(lang,'批量夜审','Run batch audit','Jalankan audit pukal'))}</button>
+ </section>`;
+}
 export function nightAuditPage(state, propertyId, { t, escape, currency, can, lang, settings=false }) {
   const businessDate = state.businessDate ?? null;
   const handoverMode=state.properties?.find(row=>row.id===propertyId)?.handoverMode||'shift';
@@ -117,7 +134,7 @@ export function nightAuditPage(state, propertyId, { t, escape, currency, can, la
   const latest = audits[0] || null;
   const date = (value) => escape(new Date(value).toLocaleString(lang === 'zh' ? 'zh-CN' : lang === 'ms' ? 'ms-MY' : 'en-GB', { timeZone: 'Asia/Kuala_Lumpur' }));
   const head = `<section class="panel" ${settings?'data-night-audit-settings':'data-night-audit-workbench'}><div class="panel-head"><h2>${escape(t(settings?'nightAuditSettings':'nightAudit'))}</h2><span class="badge">${escape(businessDate || t('businessDateUnset'))}</span></div>
-    <p class="muted">${escape(t('businessDateNote'))}</p><p data-manual-audit-policy>${escape({zh:'人工逐日夜审：先检查异常，确认后仅推进一天。自动调度、00:00交班、跨午夜截账、补跑、清空记录与历史批量处理均未启用。营业日不跟随马来西亚自然日自动改变。',en:'Manual one-day audit: review exceptions, then explicitly advance one day. No scheduler, midnight handover, cross-midnight cutoff, catch-up, record clearing or historical batch processing. The business date never follows the Malaysia calendar automatically.',ms:'Audit manual sehari: semak pengecualian, kemudian sahkan maju sehari. Tiada penjadual, serahan tengah malam, potongan rentas malam, susulan tertinggal, pemadaman atau kelompok sejarah. Hari perniagaan tidak mengikut kalendar Malaysia secara automatik.'}[lang]||'')}</p>
+    <p class="muted">${escape(t('businessDateNote'))}</p><p data-manual-audit-policy>${escape({zh:'人工逐日夜审：先检查异常，确认后仅推进一天。可以撤销最近一次夜审，也可以一次补做多天的历史夜审。自动调度、00:00交班、跨午夜截账均未启用。营业日不跟随马来西亚自然日自动改变。',en:'Manual one-day audit: review exceptions, then explicitly advance one day. The latest audit can be undone, and several past days can be audited in one batch. No scheduler, midnight handover or cross-midnight cutoff. The business date never follows the Malaysia calendar automatically.',ms:'Audit manual sehari: semak pengecualian, kemudian sahkan maju sehari. Tiada penjadual, serahan tengah malam, potongan rentas malam, susulan tertinggal, pemadaman atau kelompok sejarah. Hari perniagaan tidak mengikut kalendar Malaysia secara automatik.'}[lang]||'')}</p>
     ${businessDate ? `<div class="stats"><div class="stat"><span>${escape(t('businessDay'))}</span><strong>${escape(businessDate)}</strong><small>${escape(t('lastAudit'))}: ${latest ? escape(latest.actor) + ' · ' + date(latest.at) : escape(t('neverAudited'))}</small></div>
       ${latest ? `<div class="stat"><span>${escape(t('auditMode'))}</span><strong>${escape(t(latest.mode))}</strong><small>${latest.forced ? escape(t('auditForced')) : escape(t('exceptions') + ': ' + latest.exceptions.length)}</small></div>` : ''}</div>`
     : `<p>${escape(t('businessDateUnsetNote'))}</p>
@@ -135,9 +152,10 @@ export function nightAuditPage(state, propertyId, { t, escape, currency, can, la
     <button id="night-audit-run" class="primary" ${can('night_audit') ? '' : 'disabled'}>${escape(t('runNightAudit'))}</button>
     <p id="audit-message" role="status"></p>
   </section>
+  ${nightAuditTools(audits,businessDate,{escape,can,lang})}
   <section class="panel"><div class="panel-head"><h2>${escape(t('auditHistory'))}</h2></div>
     <div class="table-wrap"><table><thead><tr><th>${escape(t('closedDate'))}</th><th>${escape(t('nextDate'))}</th><th>${escape(t('time'))}</th><th>${escape(t('actor'))}</th><th>${escape(t('auditMode'))}</th><th>${escape(t('exceptions'))}</th></tr></thead><tbody>${
-      audits.length ? audits.map(a => `<tr><td>${escape(a.businessDate)}</td><td>${escape(a.nextDate)}</td><td>${date(a.at)}</td><td>${escape(a.actor)}</td><td>${escape(t(a.mode))}${a.forced ? ' · ' + escape(t('auditForced')) : ''}</td><td>${a.exceptions.length}${a.reason ? ` — ${escape(a.reason)}` : ''}</td></tr>`).join('')
+      audits.length ? audits.map(a => `<tr><td>${escape(a.businessDate)}</td><td>${escape(a.nextDate)}</td><td>${date(a.at)}</td><td>${escape(a.actor)}</td><td>${escape(t(a.mode))}${a.forced ? ' · ' + escape(t('auditForced')) : ''}${a.batchId ? ' · ' + escape(NA(lang,'批量','Batch','Pukal')) : ''}${a.undone ? ' · <strong>' + escape(NA(lang,'已撤销','Undone','Dibatalkan')) + '</strong> ' + escape(a.undone.actor + '：' + a.undone.reason) : ''}</td><td>${a.exceptions.length}${a.reason ? ` — ${escape(a.reason)}` : ''}</td></tr>`).join('')
       : `<tr><td colspan="6">${escape(t('neverAudited'))}</td></tr>`}</tbody></table></div>
   </section>` : '';
   const shiftPanel = businessDate ? `<section class="panel"><div class="panel-head"><h2>${escape(t('shifts'))}</h2></div>
