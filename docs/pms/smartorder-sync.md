@@ -1,0 +1,32 @@
+# SmartOrder → JOVIAN 只读同步
+
+并行期间 SmartOrder 是主系统（OTA 都接在它上面），JOVIAN 只做镜像：
+
+- 只调用 SmartOrder 的查询接口：`/auth/token`、`/pms/api/v3/order/search`、`/order/search/history`、`/order/detail`。**从不调用任何写接口，SmartOrder 上的数据不会被改动或删除。**
+- 同步退房日在 `2026-11-01` 及以后的订单（含 90 天前创建的长住单）。
+- 一间房 = JOVIAN 一条住宿，外部编号 `订单号:房间序号`。新增、改期、换房、取消和已付金额都会跟着更新。
+- 镜像订单在 JOVIAN 里只读：改期、入住、退房、收款、取消都会被拒绝（`external_locked`），只能在 SmartOrder 改。清洁状态、备忘可以照常用。夜审不把镜像订单列为异常。
+- 房号按 JOVIAN 房间名称匹配，房型按中/英文名匹配。对不上的订单只出现在报告里，不写入。
+- 没有变化的订单不推进版本、不写操作日志。
+
+## 配置（只放在服务器环境变量里，不进代码仓库）
+
+```
+SMARTORDER_CLIENT_ID=...
+SMARTORDER_CLIENT_SECRET=...
+SMARTORDER_HOTEL_ID=...          # SmartOrder 的 Hotel ID
+SMARTORDER_PROPERTY_ID=...       # JOVIAN 的门店 ID
+SMARTORDER_SYNC_USER=...         # 用来写入的 JOVIAN 管理员账号（操作日志里显示这个名字）
+SMARTORDER_SYNC_MINUTES=10       # 可选，最少 5
+SMARTORDER_SYNC_SINCE=2026-11-01 # 可选
+```
+
+变量齐全时，PMS 服务启动后自动每 N 分钟同步一次；缺任何一个就不启动。
+
+## 先试运行
+
+```
+node server/smartorder-sync-cli.js --dry-run
+```
+
+只读取 SmartOrder，报告会写入多少条、哪些房型或房号对不上，不改 JOVIAN。

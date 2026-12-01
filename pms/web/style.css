@@ -63,3 +63,4 @@ main{max-width:none}.calendar-panel{padding:16px}.calendar-actions{display:flex;
  body.paper-80mm .invoice-doc table,body.paper-58mm .invoice-doc table{width:100%;min-width:0;table-layout:fixed}
  body.paper-80mm .invoice-doc td,body.paper-80mm .invoice-doc th,body.paper-58mm .invoice-doc td,body.paper-58mm .invoice-doc th{padding:.15rem 0;word-break:break-word}
 }
+.external-mirror{background:var(--brand-tint);border-left:3px solid var(--brand-primary);padding:8px 12px;margin:0 0 16px;font-size:13px}

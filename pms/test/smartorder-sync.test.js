@@ -1,0 +1,101 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {seed,apply,nightAuditExceptions,folio,externalSyncLog} from '../src/demo-store.js';
+import {normalizeOrder,syncCommand,stayStatus} from '../src/smartorder-sync.js';
+import {Store} from '../server/store.js';
+import {SmartOrderClient,runSmartOrderSync} from '../server/smartorder-sync.js';
+const propertyId='TEST-KL';let seq=0;
+const send=(s,type,extra={})=>apply(s,{propertyId,id:'so-t-'+(++seq),at:'2026-11-20T03:00:00Z',date:'2026-11-20',type,...extra});
+// 合成数据，不含任何真实客人信息。
+const room=(over={})=>({roomOrderNum:1,roomTypeCode:11,roomTypeName:'Synthetic Type',roomCode:21,roomSerialNum:'R01',checkInTime:'2026-11-25 15:00:00',checkOutTime:'2026-11-27 12:00:00',checkInType:1,status:40,roomTotalAmount:400,
+ roomRateDetails:[{date:'2026-11-25',rate:180},{date:'2026-11-26',rate:220}],guestInfo:[{guestType:1,guestName:'Test Guest',phone:'+60 12-000 0000',email:'guest@example.com'}],...over});
+const order=(over={})=>({hotelNum:1,orderNum:'SO1001',orderCreateTime:'2026-11-10 10:00:00',channelOrderNums:['BK-TEST-1'],reserveName:'Test Booker',reservePhone:'',channelCode:3,channelName:'Booking.com',payType:1,reserveStatus:2,currency:'MYR',totalReserveAmount:400,totalPaidAmount:400,remark:'late arrival',accomOrderInfos:[room()],paymentInfo:[],...over});
+const sync=(s,detail)=>{const {command}=syncCommand(s,propertyId,detail,'run-test');return send(s,'external_sync',command);};
+const mirror=(s,id='SO1001:1')=>s.orders.find(o=>o.external?.id===id);
+
+test('翻译 SmartOrder 订单：每晚房价、状态、渠道、已付分摊；房型对不上的只报告不写入',()=>{
+ const s=seed();
+ assert.equal(stayStatus({status:70}),'checked_in');assert.equal(stayStatus({},{reserveStatus:4}),'cancelled');
+ const two=order({totalPaidAmount:500,accomOrderInfos:[room(),room({roomOrderNum:2,roomSerialNum:'R02',roomRateDetails:[],roomTotalAmount:301.01})]});
+ const {stays,problems}=normalizeOrder(s,propertyId,two);
+ assert.deepEqual(problems,[]);
+ assert.deepEqual(stays[0].nightlyRates.map(r=>r.amount),[18000,22000]);
+ assert.deepEqual(stays[1].nightlyRates.map(r=>r.amount),[15051,15050]); // 均分，余数落第一晚
+ assert.deepEqual(stays.map(x=>x.paid),[40000,10000]);
+ assert.equal(stays[0].source,'booking');assert.equal(stays[0].collection,'channel');assert.equal(stays[0].resourceId,'TEST-KL-R1');
+ const bad=normalizeOrder(s,propertyId,order({accomOrderInfos:[room({roomSerialNum:'NOPE',roomTypeName:'Unknown Type'})]}));
+ assert.equal(bad.stays.length,0);assert.equal(bad.problems[0].code,'room_type');
+});
+
+test('镜像订单：新增 → 改期更新 → 无变化不推进 → 取消；已付按 SmartOrder 净额',()=>{
+ let s=send(seed(),'business_date_init',{date:'2026-11-20'});
+ s=sync(s,order());
+ let o=mirror(s);
+ assert.equal(o.status,'confirmed');assert.equal(o.locked,true);assert.equal(o.channelOrderId,'BK-TEST-1');assert.equal(folio(o).charge,40000);assert.equal(folio(o).due,0);
+ assert.equal(externalSyncLog(s,propertyId)[0].created,1);
+ assert.throws(()=>sync(s,order()),/external_unchanged/);
+ s=sync(s,order({totalPaidAmount:100,accomOrderInfos:[room({checkOutTime:'2026-11-28 12:00:00',roomTotalAmount:600,roomRateDetails:[]})]}));
+ o=mirror(s);assert.equal(o.end,'2026-11-28');assert.equal(folio(o).charge,60000);assert.equal(folio(o).paid,10000);
+ assert.equal(o.transactions.filter(t=>t.external).length,1);
+ s=sync(s,order({accomOrderInfos:[room({status:50})],reserveStatus:4}));
+ assert.equal(mirror(s).status,'cancelled');assert.equal(s.orders.filter(o=>o.external).length,1);
+});
+
+test('镜像订单在 JOVIAN 里锁定：改期、入住、取消、收款都拒绝；夜审不把它列为异常',()=>{
+ let s=send(seed(),'business_date_init',{date:'2026-11-26'});
+ s=sync(s,order());
+ const id=mirror(s).id;
+ for(const [type,extra] of [['edit',{start:'2026-11-25',end:'2026-11-29',nightly:100}],['checkin',{date:'2026-11-26'}],['cancel',{reason:'x'}],['payment',{amount:100,kind:'payment'}]])
+  assert.throws(()=>send(s,type,{orderId:id,...extra}),/external_locked/,type);
+ assert.equal(nightAuditExceptions(s,'2026-11-26',()=>false).filter(r=>r.orderId===id).length,0);
+ // 本地订单不受影响
+ s=send(s,'create',{guest:'Local Guest',productId:'room',gender:'any',start:'2026-12-01',end:'2026-12-02',resourceId:'TEST-KL-R2'});
+ assert.ok(s.orders.some(o=>o.guest==='Local Guest'&&!o.external));
+});
+
+function fakeApi(details,{secretSeen}={}){
+ const calls=[];let tokens=0;
+ const fetch=async(url,init)=>{
+  calls.push(url.replace('https://openapi.smartorder.ai',''));
+  const json=b=>({ok:true,status:200,json:async()=>b});
+  if(url.endsWith('/auth/token')){tokens++;if(secretSeen)secretSeen.push(init.body);return json({access_token:'tok-'+tokens,expires_in:1800,token_type:'Bearer'});}
+  const body=JSON.parse(init.body);
+  if(url.endsWith('/order/search'))return json({code:'1',data:{pageNum:body.pageNum,pages:1,boolLastPage:true,list:Object.keys(details)}});
+  if(url.endsWith('/order/search/history'))return json({code:'1',data:{pageNum:1,pages:1,boolLastPage:true,list:[]}});
+  if(url.endsWith('/order/detail'))return json({code:'1',data:details[body.orderNum]});
+  return {ok:false,status:404,json:async()=>({})};
+ };
+ return {fetch,calls,tokens:()=>tokens};
+}
+
+test('服务端同步：只调用查询接口；试运行不写入；正式运行写入；再跑一次无变化不推进版本',async t=>{
+ const store=new Store(':memory:');store.seedTestProperties();t.after(()=>store.close());
+ store.createUser({username:'sync-bot',password:'TEST sync password 123',role:'admin',propertyIds:[propertyId]});
+ const seen=[];const api=fakeApi({SO1001:order(),SO1002:order({orderNum:'SO1002',accomOrderInfos:[room({roomSerialNum:'NOPE',roomTypeName:'Unknown'})]})},{secretSeen:seen});
+ const client=new SmartOrderClient({clientId:'test-client',clientSecret:'TEST-SECRET-NOT-REAL',fetch:api.fetch});
+ const args={store,client,username:'sync-bot',propertyId,hotelNum:'1',now:Date.parse('2026-12-01T00:00:00Z')};
+ const dry=await runSmartOrderSync({...args,dryRun:true});
+ assert.equal(dry.orders,2);assert.equal(dry.stays,1);assert.equal(dry.problems.length,1);
+ assert.equal(store.db.prepare('SELECT revision FROM properties WHERE id=?').get(propertyId).revision,0);
+ const first=await runSmartOrderSync(args);
+ assert.equal(first.created,1);assert.deepEqual(first.errors,[]);
+ const rev=store.db.prepare('SELECT revision FROM properties WHERE id=?').get(propertyId).revision;
+ const second=await runSmartOrderSync({...args,now:args.now+60000});
+ assert.equal(second.unchanged,1);assert.equal(store.db.prepare('SELECT revision FROM properties WHERE id=?').get(propertyId).revision,rev);
+ assert.ok(api.calls.every(p=>['/auth/token','/pms/api/v3/order/search','/pms/api/v3/order/search/history','/pms/api/v3/order/detail'].includes(p)));
+ assert.equal(api.tokens(),1); // token 30 分钟内复用
+ assert.ok(!JSON.stringify([dry,first,second]).includes('TEST-SECRET-NOT-REAL'));
+ assert.ok(seen[0].includes('grant_type=client_credentials'));
+ const read=store.read({id:store.db.prepare("SELECT id FROM users WHERE username='sync-bot'").get().id});
+ assert.equal(read.orders.filter(o=>o.external).length,1);assert.equal(read.externalSyncs.length,1);
+});
+
+test('服务端同步：401 自动换 token 重试一次；缺凭证直接报错',async()=>{
+ let n=0;const fetch=async url=>{if(url.endsWith('/auth/token'))return {ok:true,status:200,json:async()=>({access_token:'t'+(++n),expires_in:1800})};
+  return n<2?{ok:false,status:401,json:async()=>({})}:{ok:true,status:200,json:async()=>({code:'1',data:{list:[],boolLastPage:true}})};};
+ const c=new SmartOrderClient({clientId:'a',clientSecret:'b',fetch});
+ assert.deepEqual(await c.orderNums({hotelNum:1,beginDate:'2026-11-01',endDate:'2027-01-01'}),[]);assert.equal(n,2);
+ assert.throws(()=>new SmartOrderClient({clientId:'a'}),/SMARTORDER_CLIENT_SECRET/);
+ void randomUUID;
+});
