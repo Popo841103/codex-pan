@@ -921,7 +921,7 @@ const money = value => { if (!Number.isSafeInteger(value) || value < 0 || value 
 const validSource = value => { if (!['direct','walkin','booking','airbnb','agoda','tripcom','expedia','traveloka','tiket','bookingengine','chinesesite','rednote','neppan','hostelworld','tujia','vrbo','xiaozhu','temairazu','rakuten','klook','other'].includes(value)) reject('input'); return value; };
 function saveDisplayPreferences(state, {propertyId, preferences}) {
   const property = state.properties.find(row => row.id === propertyId);
-  const fields = ['groups','roomTypeOrder','roomOrder','groupOrder','payments','channels','advanceCard','frontDeskRules','taxes'];
+  const fields = ['groups','roomTypeOrder','roomOrder','groupOrder','payments','channels','advanceCard','frontDeskRules','taxes','printing','invoicing'];
   const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
   if (!record(preferences) || !Object.keys(preferences).length || Object.keys(preferences).some(key => !fields.includes(key))) reject('input');
   const next = {...property.displayPreferences};
@@ -986,7 +986,37 @@ function saveDisplayPreferences(state, {propertyId, preferences}) {
     if(Object.hasOwn(t,'tourism')){const v=t.tourism;if(!record(v)||typeof v.enabled!=='boolean'||!Number.isSafeInteger(v.amount)||v.amount<0||v.amount>100000||!Array.isArray(v.exemptCountries)||v.exemptCountries.length>20||v.exemptCountries.some(c=>!/^[A-Z]{2}$/.test(c))||!Array.isArray(v.platformCollected)||v.platformCollected.length>40)reject('input');v.platformCollected.forEach(validSource);out.tourism={enabled:v.enabled,amount:v.amount,exemptCountries:[...new Set(v.exemptCountries)],platformCollected:[...new Set(v.platformCollected)]};}
     next.taxes=out;
   }
+  // 打印设置: paper size, header / footer, and per-document copies and auto-open.
+  if (Object.hasOwn(preferences,'printing')) {
+    const v=preferences.printing,plain=(x,max)=>{if(typeof x!=='string'||x.length>max||/[<>]/.test(x))reject('input');return x.trim();};
+    if(!record(v)||!printPapers.includes(v.paper)||typeof v.showSignature!=='boolean'||!record(v.documents)||Object.keys(v.documents).some(k=>!printDocuments.includes(k)))reject('input');
+    const documents={};
+    for(const [k,d] of Object.entries(v.documents)){if(!record(d)||!Number.isInteger(d.copies)||d.copies<1||d.copies>5||typeof d.auto!=='boolean')reject('input');documents[k]={copies:d.copies,auto:d.auto};}
+    next.printing={paper:v.paper,header:plain(v.header,200),footer:plain(v.footer,500),showSignature:v.showSignature,documents:{...(next.printing?.documents||{}),...documents}};
+  }
+  // 发票设置: seller details on the invoice and how invoice numbers are generated.
+  if (Object.hasOwn(preferences,'invoicing')) {
+    const v=preferences.invoicing,plain=(x,max)=>{if(typeof x!=='string'||x.length>max||/[<>]/.test(x))reject('input');return x.trim();};
+    if(!record(v)||typeof v.enabled!=='boolean'||typeof v.resetYearly!=='boolean'||typeof v.showTax!=='boolean')reject('input');
+    if(typeof v.prefix!=='string'||!/^[A-Za-z0-9-]{0,12}$/.test(v.prefix)||!Number.isInteger(v.digits)||v.digits<3||v.digits>10||!Number.isSafeInteger(v.startNumber)||v.startNumber<1||v.startNumber>99999999)reject('input');
+    const out={enabled:v.enabled,sellerName:plain(v.sellerName,120),companyNo:plain(v.companyNo,40),taxNo:plain(v.taxNo,40),address:plain(v.address,300),phone:plain(v.phone,40),email:plain(v.email,120),prefix:v.prefix.toUpperCase(),digits:v.digits,startNumber:v.startNumber,resetYearly:v.resetYearly,showTax:v.showTax,notes:plain(v.notes,500)};
+    if(out.enabled&&!out.sellerName)reject('invoice_seller');
+    next.invoicing=out;
+  }
   property.displayPreferences = next;
+}
+export const printPapers=['A4','A5','80mm','58mm'];
+export const printDocuments=['registration','bill','receipt','invoice'];
+export function printSettings(state,propertyId){const v=state.properties?.find(p=>p.id===propertyId)?.displayPreferences?.printing||{};const documents={};for(const k of printDocuments)documents[k]={copies:1,auto:false,...(v.documents?.[k]||{})};return {paper:'A4',header:'',footer:'',showSignature:true,...v,documents};}
+export function invoiceSettings(state,propertyId){const v=state.properties?.find(p=>p.id===propertyId)?.displayPreferences?.invoicing||{};return {enabled:false,sellerName:'',companyNo:'',taxNo:'',address:'',phone:'',email:'',prefix:'INV',digits:5,startNumber:1,resetYearly:true,showTax:true,notes:'',...v};}
+// 发票: issued invoices live in the operations log; a void keeps the original row and its number.
+export function invoices(state,propertyId){const rows=state.operationsHistory||[];return rows.filter(r=>r.propertyId===propertyId&&r.type==='invoice_issue').map(r=>{const v=rows.find(x=>x.type==='invoice_void'&&x.invoiceId===r.id&&x.propertyId===propertyId);return {...r,voided:!!v,voidReason:v?.reason||'',voidedAt:v?.at||'',voidedBy:v?.actor||''};});}
+export function invoiceNumberFor(settings,seq,year){return settings.prefix+(settings.resetYearly?year+'-':'')+String(seq).padStart(settings.digits,'0');}
+export function nextInvoiceNumber(state,propertyId,date){
+ const cfg=invoiceSettings(state,propertyId),year=String(date||'').slice(0,4);
+ const used=invoices(state,propertyId).filter(r=>r.prefix===cfg.prefix&&(!cfg.resetYearly||r.year===year)&&r.resetYearly===cfg.resetYearly).map(r=>r.seq);
+ const seq=Math.max(cfg.startNumber,used.length?Math.max(...used)+1:cfg.startNumber);
+ return {seq,year,number:invoiceNumberFor(cfg,seq,year)};
 }
 export function taxSettings(state,propertyId){const t=state.properties?.find(p=>p.id===propertyId)?.displayPreferences?.taxes||{};return {sst:{enabled:false,rateBp:800,mode:'added',registrationNo:'',...(t.sst||{})},tourism:{enabled:false,amount:1000,exemptCountries:['MY'],platformCollected:[],...(t.tourism||{})}};}
 // Who owes Malaysia tourism tax on a stay: 'hotel' (we collect), 'platform' (the booking
@@ -1586,7 +1616,7 @@ function changeDirectory(state,c){
 }
 
 // Internal operations: append-only entitlements, reversals and inspection evidence.
-export const operationsActions=['meal_grant','meal_redeem','meal_reverse','inspection_record','housekeeping_task','reservation_failure_record','cash_note','cash_note_void','corporate_topup','corporate_topup_refund'];
+export const operationsActions=['meal_grant','meal_redeem','meal_reverse','inspection_record','housekeeping_task','reservation_failure_record','cash_note','cash_note_void','corporate_topup','corporate_topup_refund','invoice_issue','invoice_void'];
 // 企业储值: top-ups and top-up refunds live in the operations log; deductions are folio
 // payments with method 'corporate'. Balance = top-ups - top-up refunds - deductions + refunds to stored value.
 export function corporateLedger(state,propertyId,corporateId){const rows=[];for(const r of state.operationsHistory||[])if(r.propertyId===propertyId&&r.corporateId===corporateId&&['corporate_topup','corporate_topup_refund'].includes(r.type))rows.push({at:r.at,businessDate:r.businessDate,kind:r.type==='corporate_topup'?'topup':'topup_refund',amount:r.amount,method:r.method,note:r.note,actor:r.actor});for(const o of state.orders||[])if(o.propertyId===propertyId)for(const t of o.transactions||[])if(t.method==='corporate'&&t.corporateId===corporateId)rows.push({at:t.at,businessDate:t.businessDate,kind:t.kind==='payment'?'deduct':'deduct_refund',amount:t.amount,method:'corporate',note:t.note,actor:t.actor,orderId:o.id,guest:o.guest});rows.sort((a,b)=>a.at.localeCompare(b.at));let balance=0;for(const r of rows){balance+=(r.kind==='topup'||r.kind==='deduct_refund'?1:-1)*r.amount;r.balance=balance;}return rows;}
@@ -1647,6 +1677,26 @@ function changeOperations(state,c){
  if(!Number.isSafeInteger(c.amount)||c.amount<1||c.amount>100000000||!['cash','bank','card'].includes(c.method)||c.note!==undefined&&(typeof c.note!=='string'||c.note.length>200))reject('input');
  if(c.type==='corporate_topup_refund'&&c.amount>corporateBalance(state,c.propertyId,corp.entryId))reject('corporate_balance');
  Object.assign(row,{corporateId:corp.entryId,amount:c.amount,method:c.method,note:(c.note||'').trim()});
+ }else if(c.type==='invoice_issue'){
+ const cfg=invoiceSettings(state,c.propertyId);if(!cfg.enabled)reject('invoice_disabled');
+ const o=state.orders.find(o=>o.propertyId===c.propertyId&&o.id===c.orderId);
+ if(!o||o.status==='cancelled'||isBoxed(o))reject('scope');
+ if(invoices(state,c.propertyId).some(r=>r.orderId===o.id&&!r.voided))reject('invoice_exists');
+ const buyer={};for(const [k,max] of [['buyerName',120],['buyerCompanyNo',40],['buyerTaxNo',40],['buyerAddress',300],['buyerEmail',120]]){const x=c[k]??'';if(typeof x!=='string'||x.length>max||/[<>]/.test(x))reject('input');buyer[k]=x.trim();}
+ if(!buyer.buyerName)buyer.buyerName=o.guest||'';
+ const f=folio(o),nights=f.nights,date=isDate(c.date)?c.date:(state.businessDate||localDay(c.at));
+ const lines=[{kind:'room',name:'',quantity:nights,amount:roomChargeFor(o,nights)},...(o.extraCharges||[]).map(x=>({kind:x.kind,taxType:x.taxType||'',name:x.name||'',quantity:x.quantity,amount:signedFolioExtra(x)}))].filter(l=>l.amount!==0);
+ const charge=f.charge,tax=taxSettings(state,c.propertyId),rate=tax.sst.enabled?tax.sst.rateBp:0,ttx=lines.filter(l=>l.taxType==='tourism').reduce((n,l)=>n+l.amount,0),base=charge-ttx;
+ const sst=!rate?0:tax.sst.mode==='included'?Math.round(base*rate/(10000+rate)):Math.round(base*rate/10000);
+ const total=charge+(rate&&tax.sst.mode==='added'?sst:0),num=nextInvoiceNumber(state,c.propertyId,date);
+ Object.assign(row,{orderId:o.id,number:num.number,seq:num.seq,year:num.year,prefix:cfg.prefix,resetYearly:cfg.resetYearly,date,...buyer,
+  seller:{name:cfg.sellerName,companyNo:cfg.companyNo,taxNo:cfg.taxNo||tax.sst.registrationNo,address:cfg.address,phone:cfg.phone,email:cfg.email},
+  stay:{guest:o.guest,start:o.start,end:o.end,nights,room:state.resources.find(r=>r.id===o.resourceId)?.label||''},
+  lines,subtotal:charge,sst:{rateBp:rate,mode:tax.sst.mode,amount:sst},tourismTax:ttx,total,paid:f.paid,due:total-f.paid-(f.transferred||0)-(f.folioCredit||0),showTax:cfg.showTax,notes:cfg.notes});
+ }else if(c.type==='invoice_void'){
+ const inv=invoices(state,c.propertyId).find(r=>r.id===c.invoiceId);if(!inv)reject('scope');if(inv.voided)reject('state');
+ if(typeof c.reason!=='string'||!c.reason.trim()||c.reason.length>500)reject('input');
+ Object.assign(row,{invoiceId:inv.id,orderId:inv.orderId,number:inv.number,reason:c.reason.trim()});
  }else if(c.type==='cash_note_void'){
  const rows=state.operationsHistory||[],note=rows.find(r=>r.propertyId===c.propertyId&&r.type==='cash_note'&&r.id===c.noteId);
  if(!note)reject('scope');if(rows.some(r=>r.type==='cash_note_void'&&r.noteId===note.id))reject('state');

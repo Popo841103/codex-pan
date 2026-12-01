@@ -39,3 +39,27 @@ main{max-width:none}.calendar-panel{padding:16px}.calendar-actions{display:flex;
 @media print {body.stay-print * {visibility:hidden} body.stay-print #utility-dialog,body.stay-print #utility-body,body.stay-print [data-stay-print-card],body.stay-print [data-stay-print-card] * {visibility:visible} body.stay-print #utility-dialog {position:absolute;inset:0;max-width:none;width:100%;max-height:none;overflow:visible;border:0} body.stay-print [data-stay-print-card] {break-after:page} body.stay-print button {display:none} body.stay-print #utility-dialog::backdrop {display:none}}
 
 .hour-slot-cell{vertical-align:top}.hour-slot{display:block;min-width:0;overflow:hidden;background:var(--brand-tint);border-left:3px solid var(--brand-primary);margin-top:4px;padding:3px;font-size:10px;text-align:left}.hour-slot small{display:block}
+
+/* 第十九批：打印设置纸张尺寸、多份打印、发票版式 */
+.print-copy+.print-copy{display:none}
+.print-header{text-align:center;font-weight:600;margin:0 0 .5rem}
+.print-signature{margin-top:1.5rem}
+.invoice-doc{padding:1rem 0}
+.invoice-doc header{display:flex;justify-content:space-between;gap:1rem;border-bottom:1px solid #999;padding-bottom:.5rem;margin-bottom:.75rem}
+.invoice-doc header h2,.invoice-doc header h3{margin:0 0 .25rem}
+.invoice-doc header p{margin:.1rem 0}
+.invoice-doc table{width:100%;min-width:0;border-collapse:collapse}
+.invoice-doc td,.invoice-doc th{text-align:left;padding:.25rem;border-bottom:1px solid #ddd}
+.invoice-doc td:last-child,.invoice-doc th:last-child{text-align:right}
+.invoice-void{color:#b00020;font-weight:700;border:2px solid #b00020;padding:.25rem .5rem;display:inline-block}
+@media print{
+ body.invoice-print .print-copy+.print-copy,body.stay-print .print-copy+.print-copy{display:block}
+ body.invoice-print .invoice-doc{break-after:page}
+ body.invoice-print [data-invoice-print]{display:none}
+ body.paper-80mm .invoice-doc,body.paper-80mm [data-stay-print-card]{font-size:11px;width:72mm}
+ body.paper-58mm .invoice-doc,body.paper-58mm [data-stay-print-card]{font-size:10px;width:50mm}
+ body.paper-80mm .invoice-doc header,body.paper-58mm .invoice-doc header{display:block}
+ body.paper-80mm .invoice-doc :is(table,td,th,p),body.paper-58mm .invoice-doc :is(table,td,th,p){font-size:inherit;max-width:100%}
+ body.paper-80mm .invoice-doc table,body.paper-58mm .invoice-doc table{width:100%;min-width:0;table-layout:fixed}
+ body.paper-80mm .invoice-doc td,body.paper-80mm .invoice-doc th,body.paper-58mm .invoice-doc td,body.paper-58mm .invoice-doc th{padding:.15rem 0;word-break:break-word}
+}
