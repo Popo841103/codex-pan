@@ -3,7 +3,7 @@ import {resolve as backupResolve,join as backupJoin,dirname as backupDirname} fr
 import {fileURLToPath as backupFilePath} from 'node:url';
 import {randomBytes,randomUUID,randomInt,createHash,createHmac,createCipheriv,createDecipheriv} from 'node:crypto';
 import {readFileSync,writeFileSync,lstatSync} from 'node:fs';
-import {folio,smartLockConfig,stayLocks,smartLockWindow,stayTimes} from '../src/demo-store.js';
+import {folio,smartLockConfig,stayLocks,smartLockWindow,stayTimes,deskSettings} from '../src/demo-store.js';
 import {isBoxed} from '../src/inventory-actions.js';
 import {isClean,overlapsAtoms} from '../src/catalog.js';
 export class CheckinError extends Error {constructor(status,code){super(code);this.status=status;}}
@@ -32,7 +32,11 @@ export const syntheticTTLock=Object.freeze({
  revoke:()=>({testRevoked:true,physicalDoorOpened:false}),
  remoteUnlock:()=>fail(409,'smart_lock_test_no_unlock')
 });
-const defaults=()=>({enabled:false,requirePayment:true,requiredDeposit:0,registrationMode:'all',instructions:'',retentionDays:defaultRetentionDays,revision:0});
+// 入住人登记表单 (reference: 自助入住设置 → 入住人登记): beyond name and document, each field is off,
+// optional or required. 入住指引 can be held back until some hours before the check-in time.
+export const guestFieldKeys=['nationality','birthDate','gender','email','phone'];
+const defaultFields=()=>Object.fromEntries(guestFieldKeys.map(k=>[k,'off']));
+const defaults=()=>({enabled:false,requirePayment:true,requiredDeposit:0,registrationMode:'all',instructions:'',retentionDays:defaultRetentionDays,fields:defaultFields(),instructionsLeadHours:null,revision:0});
 export class SelfCheckin {
   constructor(store,{key=null,clock=()=>Date.now(),accessProvider=disconnected}={}){
     if(key!==null&&(!Buffer.isBuffer(key)||key.length!==32))throw Error('Invalid guest data key');
@@ -195,7 +199,11 @@ export class SelfCheckin {
         const current=this.policy(pid);if(current.revision!==expectedRevision)fail(409,'checkin_stale');
         const retentionDays=command.retentionDays===undefined?defaultRetentionDays:command.retentionDays;
         if(typeof command.enabled!=='boolean'||typeof command.requirePayment!=='boolean'||!['all','one_per_stay'].includes(command.registrationMode)||!Number.isSafeInteger(command.requiredDeposit)||command.requiredDeposit<0||command.requiredDeposit>100000000||!Number.isSafeInteger(retentionDays)||retentionDays<minRetentionDays||retentionDays>maxRetentionDays)fail(400,'checkin_input');
-        const next={enabled:command.enabled,requirePayment:command.requirePayment,requiredDeposit:command.requiredDeposit,registrationMode:command.registrationMode,instructions:text(command.instructions??'',3000),retentionDays};
+        let fields=current.fields||defaultFields();
+        if(command.fields!==undefined){if(!command.fields||typeof command.fields!=='object'||Object.keys(command.fields).some(k=>!guestFieldKeys.includes(k))||Object.values(command.fields).some(v=>!['off','optional','required'].includes(v)))fail(400,'checkin_input');fields={...defaultFields(),...command.fields};}
+        let instructionsLeadHours=current.instructionsLeadHours??null;
+        if(command.instructionsLeadHours!==undefined){if(command.instructionsLeadHours!==null&&(!Number.isInteger(command.instructionsLeadHours)||command.instructionsLeadHours<0||command.instructionsLeadHours>336))fail(400,'checkin_input');instructionsLeadHours=command.instructionsLeadHours;}
+        const next={enabled:command.enabled,requirePayment:command.requirePayment,requiredDeposit:command.requiredDeposit,registrationMode:command.registrationMode,instructions:text(command.instructions??'',3000),retentionDays,fields,instructionsLeadHours};
         this.db.prepare('INSERT INTO sc_policies VALUES(?,?,?) ON CONFLICT(property_id) DO UPDATE SET revision=excluded.revision,body=excluded.body').run(pid,current.revision+1,JSON.stringify(next));
         this.audit(pid,null,actor,type,{before:current,after:next});response={revision:current.revision+1};
       }else if(type==='sc_purge_identity'){
@@ -285,6 +293,9 @@ export class SelfCheckin {
     });
     return response;
   }
+  // Check-in time comes from the front-desk default (15:00 if unset), Malaysia time.
+  instructionsFrom(pid,order,policy){const time=deskSettings(this.body(pid),pid).frontdesk?.values?.checkinTime||'15:00';return new Date(Date.parse(`${order.start}T${time}:00+08:00`)-(policy.instructionsLeadHours||0)*3600000).toISOString();}
+  instructionsVisible(pid,order,policy){return policy.instructionsLeadHours==null||this.now()>=Date.parse(this.instructionsFrom(pid,order,policy));}
   lookup({propertyId,identifier,accessCode}){
     let grant;try{const code=text(accessCode,100,true).toLowerCase();grant=this.db.prepare("SELECT * FROM sc_grants WHERE property_id=? AND code_hash=? AND status='active'").get(text(propertyId,100,true),sha(code));this.valid(grant);const order=this.order(grant),value=text(identifier,100,true);
       const matches=value===order.id||value===order.channelOrderId||grant.review==='approved'&&JSON.parse(grant.document_hashes||'[]').includes(this.documentHash(value));if(!matches)throw Error();
@@ -296,13 +307,23 @@ export class SelfCheckin {
       registeredPeople:grant.submission?this.decrypt(grant.submission,grant.id+':people').length:0,reasons,
       // A refusal the guest can read: why they were sent back, not just that they were.
       rejectionReason:grant.review==='rejected'?grant.rejection_reason||null:null,
-      room:!reasons.length?resource?.label:null,instructions:!reasons.length?policy.instructions:'',lock:{connected:lock.connected,tested:lock.tested},accessStatus:job?.status||(!lock.connected?'not_connected':'not_requested'),canRequestAccess:!reasons.length&&lock.connected&&lock.tested,
+      room:!reasons.length?resource?.label:null,instructions:!reasons.length&&this.instructionsVisible(grant.property_id,order,policy)?policy.instructions:'',instructionsFrom:policy.instructionsLeadHours==null?null:this.instructionsFrom(grant.property_id,order,policy),fields:{...defaultFields(),...(policy.fields||{})},lock:{connected:lock.connected,tested:lock.tested},accessStatus:job?.status||(!lock.connected?'not_connected':'not_requested'),canRequestAccess:!reasons.length&&lock.connected&&lock.tested,
       ...(active?{pin:this.decrypt(job.pin,job.id+':pin'),validFrom:times.start,validUntil:times.end}:{}),...(synthetic?{lock:{connected:true,tested:true,mode:'synthetic'},synthetic:true,physicalDoorOpened:false,canRequestAccess:!reasons.length,accessStatus:testCode?'test_active':'not_requested',...(testCode?{pin:testCode.pin,validFrom:testCode.from,validUntil:testCode.until,testPasscodes:testRows.filter(r=>r.pin).map(r=>({lockName:r.lock.name,pin:r.pin,validFrom:r.from,validUntil:r.until}))}:{})}:{})};}
   register(token,{revision,people,consent}){
     const grant=this.auth(token);if(!this.key)fail(503,'checkin_key_missing');if(consent!==true||!Number.isSafeInteger(revision)||!Array.isArray(people)||!people.length||people.length>20)fail(400,'checkin_input');
     const order=this.order(grant),required=this.policy(grant.property_id).registrationMode==='all'?count(order):1;
     if(people.length!==required)fail(400,'checkin_people');
-    const normalized=people.map(person=>{if(!['passport','identity'].includes(person?.documentType))fail(400,'checkin_input');const number=doc(person.documentNumber);if(!/^[A-Z0-9]{5,30}$/.test(number))fail(400,'checkin_document');return {name:text(person.name,100,true),documentType:person.documentType,documentNumber:number};});
+    const fields={...defaultFields(),...(this.policy(grant.property_id).fields||{})};
+    const normalized=people.map(person=>{if(!['passport','identity'].includes(person?.documentType))fail(400,'checkin_input');const number=doc(person.documentNumber);if(!/^[A-Z0-9]{5,30}$/.test(number))fail(400,'checkin_document');
+      const extra={};
+      for(const key of guestFieldKeys){const mode=fields[key];if(mode==='off')continue;const raw=person[key]===undefined||person[key]===null?'':person[key];if(typeof raw!=='string')fail(400,'checkin_input');const value=raw.trim();
+        if(!value){if(mode==='required')fail(400,'checkin_field_'+key);continue;}
+        if(key==='birthDate'&&(!/^\d{4}-\d{2}-\d{2}$/.test(value)||value>new Date(this.now()).toISOString().slice(0,10)))fail(400,'checkin_field_'+key);
+        if(key==='gender'&&!['female','male','other'].includes(value))fail(400,'checkin_field_'+key);
+        if(key==='email'&&(value.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)))fail(400,'checkin_field_'+key);
+        if((key==='phone'&&value.length>40)||(key==='nationality'&&value.length>60))fail(400,'checkin_field_'+key);
+        extra[key]=value;}
+      return {name:text(person.name,100,true),documentType:person.documentType,documentNumber:number,...extra};});
     return this.store.transaction(()=>{
       const fresh=this.auth(token);if(fresh.revision!==revision)fail(409,'checkin_stale');
       if(this.db.prepare("SELECT 1 FROM sc_access WHERE grant_id=? AND status IN ('active','provisioning','unknown')").get(fresh.id))fail(400,'checkin_access_pending');
