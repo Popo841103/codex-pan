@@ -748,6 +748,11 @@ export function apply(state, command) {
       if(!corp||!['payment','refund'].includes(command.kind))reject('input');
       if(command.kind==='payment'&&amount>corporateBalance(next,propertyId,corp.entryId))reject('corporate_balance');
     } else if (command.corporateId) reject('input');
+    let named=null;
+    if(command.methodId!==undefined){
+      named=directoryEntries(next,propertyId,'paymentMethod').find(r=>r.entryId===command.methodId&&r.active);
+      if(!named||named.base!==command.method)reject('input');
+    }
     const balance = folio(order);
     if (command.kind === 'refund' && amount > balance.paid+Math.min(balance.folioCredit||0,0)) reject('refund');
     if (command.kind === 'deposit_out' && amount > balance.deposit) reject('refund');
@@ -760,7 +765,7 @@ export function apply(state, command) {
         bill.paid += command.kind === 'payment' ? amount : -amount;
       } else if (command.billId) reject('bill_state');
     }
-    order.transactions.push({ ...(bill ? {billId:bill.id} : {}), ...(command.method==='corporate'?{corporateId:command.corporateId}:{}), ...(foreign||{}), id:command.id, actor:command.actor||'local', kind:command.kind, businessDate:next.businessDate||null, amount, method:command.method, reference:text(command.reference||'',100),note:text(command.note||'',500), at:command.at });
+    order.transactions.push({ ...(bill ? {billId:bill.id} : {}), ...(command.method==='corporate'?{corporateId:command.corporateId}:{}), ...(foreign||{}), id:command.id, actor:command.actor||'local', kind:command.kind, businessDate:next.businessDate||null, amount, method:command.method, ...(named?{methodId:named.entryId,methodName:named.name}:{}), reference:text(command.reference||'',100),note:text(command.note||'',500), at:command.at });
   } else if (type === 'commission_save') {
     // A channel commission is the amount the channel actually billed, entered by
     // finance from that invoice. No rate is configured and none is ever inferred.
@@ -1626,7 +1631,7 @@ export function reminderForAccount(state,notice,username,at=new Date().toISOStri
 
 // Append-only internal directories. These definitions never price an existing
 // stay or create meal entitlements, hourly bookings, charges or AR postings.
-export const directoryKinds=['tagGroup','tag','corporate','meal','item','hourly','holiday','inspectionItem','mealCategory','customer','quickCategory','invoiceTemplate','noteItem','promoCode','cashierCurrency','consumable'];
+export const directoryKinds=['tagGroup','tag','corporate','meal','item','hourly','holiday','inspectionItem','mealCategory','customer','quickCategory','invoiceTemplate','noteItem','promoCode','cashierCurrency','consumable','paymentMethod'];
 export function directoryEntries(state,propertyId,kind){
  const latest=new Map();for(const row of state.directoryHistory||[])if(row.propertyId===propertyId&&(!kind||row.kind===kind))latest.set(row.entryId,row);return [...latest.values()];
 }
@@ -1674,6 +1679,9 @@ function changeDirectory(state,c){
  if(c.kind==='tag'){
   if(c.groupId&&!rows.some(r=>r.entryId===c.groupId&&r.kind==='tagGroup'))reject('scope');row.groupId=c.groupId||'';
  }
+ // 收款方式 (reference: 财务设置 → 收款方式设置): a named method such as “Airbnb代收” or “DuitNow QR”,
+ // booked as one of the four base methods so cash counts, banking and OTA reconciliation stay intact.
+ if(c.kind==='paymentMethod'){if(c.name.trim().length>40||!['cash','bank','card','ota'].includes(c.base)||typeof c.active!=='boolean')reject('input');Object.assign(row,{base:c.base,active:c.active});}
  if(c.kind==='corporate'){
   for(const key of ['contact','phone']){if(c[key]!==undefined&&(typeof c[key]!=='string'||c[key].length>100))reject('input');row[key]=c[key]||'';}
   // 企业客户 profile (reference: 客户 → 企业客户). All optional so older saves stay valid.
