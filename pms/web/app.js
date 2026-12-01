@@ -1850,7 +1850,13 @@ function showQueue(queue){
   openUtility(queue,`<p>${t('orders')}: ${n} · ${t('stays')}: ${orders.length} · ${t('guestCount')}: ${orders.reduce((n,o)=>n+(o.adults||1)+(o.children||0)+(o.infants||0),0)}</p><div class="table-wrap"><table><thead><tr>${['guest','allocation','arrival','departure','status','due','action'].map(k=>`<th>${t(k)}</th>`).join('')}</tr></thead><tbody>${orders.map(o=>`<tr><td>${escape(o.guest)}</td><td>${escape(state.resources.find(r=>r.id===o.resourceId)?.label||t('unassigned'))}</td><td>${o.start}</td><td>${o.end}</td><td>${t(o.status)}</td><td>${currency(folio(o).due)}</td><td><button data-open-stay="${escape(o.id)}">${t('details')}</button></td></tr>`).join('')}</tbody></table></div>${orders.length?'':`<p>${t('queueEmpty')}</p>`}`);
 }
 $('#content').addEventListener('change',event=>{const map={'order-settlement':v=>orderSettlement=v,'order-inventory':v=>orderInventory=v,'order-query':v=>orderQuery=v,'order-status':v=>orderStatus=v,'order-source':v=>orderSource=v,'order-date-type':v=>orderDateType=v,'order-from':v=>orderFrom=v,'order-to':v=>orderTo=v};if(map[event.target.id]){map[event.target.id](event.target.value);render();}});
-$('#content').addEventListener('input',event=>{if(event.target.id==='home-memo')memoDrafts.set(propertyId,event.target.value);});
+// 备忘录自动保存: two seconds after typing stops, the memo saves itself; typing focus and caret are kept.
+let memoTimer=null;
+$('#content').addEventListener('input',event=>{if(event.target.id!=='home-memo')return;memoDrafts.set(propertyId,event.target.value);
+ if(!can('memo_save'))return;clearTimeout(memoTimer);const pid=propertyId;$('#memo-status')&&($('#memo-status').textContent=rateLabel('编辑中…','Editing…','Menyunting…'));
+ memoTimer=setTimeout(async()=>{if(pid!==propertyId)return;const box=$('#home-memo');if(!box)return;const text=box.value,focused=document.activeElement===box,caret=box.selectionStart;
+  try{await commit({type:'memo_save',text});if(memoDrafts.get(pid)===text)memoDrafts.delete(pid);const again=$('#home-memo');if(again){if(memoDrafts.has(pid))again.value=memoDrafts.get(pid);if(focused){again.focus();again.setSelectionRange(caret,caret);}}$('#memo-status')&&($('#memo-status').textContent=rateLabel('已自动保存','Saved automatically','Disimpan automatik'));}
+  catch(error){$('#memo-status')&&($('#memo-status').textContent=errorText(error));}},2000);});
 function openLinkedRecord(event){const stay=event.target.closest('[data-open-stay]'),parent=event.target.closest('[data-open-reservation]');if(stay){$('#utility-dialog').close();openDetail(stay.dataset.openStay);}if(parent)openReservation(parent.dataset.openReservation);}
 $('#content').addEventListener('click',openLinkedRecord);$('#utility-body').addEventListener('click',openLinkedRecord);
 $('#content').addEventListener('click',async event=>{
