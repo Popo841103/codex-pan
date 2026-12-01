@@ -25,11 +25,11 @@ test('导入房型 → 房间 → 客户 → 企业 → 订单（含已付、在
  assert.equal(h.nightly,15000);assert.equal(h.status,'checked_in');
  assert.equal(importLog(s,propertyId).length,5);
 });
-test('预检：缺列、房型不存在、日期错误、总价除不尽、在住日期不含营业日都按行报出，不写入',()=>{
+test('预检：缺列、房型不存在、日期错误、在住日期不含营业日都按行报出，不写入',()=>{
  let s=send(seed(),'business_date_init',{date:'2027-04-02'});
  assert.equal(buildImport(s,propertyId,'bookings',parseCsv('客人姓名,房号\nA,R01\n'),'IMP-X-000001').errors[0].code,'missing_columns');
- const b=buildImport(s,propertyId,'bookings',parseCsv('客人姓名,房号,入住日期,退房日期,总房费,状态\nA,NOPE,2027-04-10,2027-04-12,,\nB,R01,2027-04-12,2027-04-10,,\nC,R01,2027-04-10,2027-04-13,100.00,\nD,R01,2027-04-10,2027-04-12,,在住\nE,R01,2027-04-10,2027-04-12,,\n'),'IMP-X-000002');
- assert.deepEqual(b.errors.map(e=>[e.row,e.code]),[[2,'room'],[3,'dates'],[4,'total_split'],[5,'in_house_date']]);
+ const b=buildImport(s,propertyId,'bookings',parseCsv('客人姓名,房号,入住日期,退房日期,总房费,状态\nA,NOPE,2027-04-10,2027-04-12,,\nB,R01,2027-04-12,2027-04-10,,\nD,R01,2027-04-10,2027-04-12,,在住\nE,R01,2027-04-10,2027-04-12,,\n'),'IMP-X-000002');
+ assert.deepEqual(b.errors.map(e=>[e.row,e.code]),[[2,'room'],[3,'dates'],[4,'in_house_date']]);
  assert.equal(b.items.length,1);
  assert.equal(buildImport(s,propertyId,'rooms',parseCsv('房号,房型\n9,不存在\n'),'IMP-X-000003').errors[0].code,'room_type');
 });
@@ -59,4 +59,16 @@ test('分批：大文件按请求大小拆成多部分，必须按顺序连续�
  assert.equal(directoryEntries(s,propertyId,'customer').length,400);
  const back=send(s,'import_rollback',{importId:'IMP-BIG-000001',reason:'测试'});
  assert.equal(directoryEntries(back,propertyId,'customer').length,0);
+});
+test('总房费按晚数除不尽：多出的分摊到第一晚，订单总额准确',()=>{
+ let s=send(seed(),'business_date_init',{date:'2027-04-02'});
+ s=run(s,'bookings','客人姓名,房号,入住日期,退房日期,总房费\nUneven,R03,2027-04-10,2027-04-13,100.00\n','IMP-UNEVEN-0001');
+ const o=s.orders.find(x=>x.guest==='Uneven');
+ assert.deepEqual(o.nightlyRates.map(r=>r.amount),[3334,3333,3333]);
+});
+test('房型按周一…周日导入每日默认价',()=>{
+ let s=send(seed(),'business_date_init',{date:'2027-04-02'});
+ s=run(s,'roomTypes','房型名称,销售类型,最多入住人数,默认房价,周一,周二,周三,周四,周五,周六,周日\n两室城景,房间,4,400,,,,,450,450,\n','IMP-WEEK-00001');
+ const t=s.roomTypes.find(x=>x.names.zh==='两室城景'),plan=s.ratePlans.find(p=>p.code===t.defaultRatePlanCode);
+ assert.equal(plan.defaultAmount,40000);assert.deepEqual(plan.weekdayAmounts,[40000,40000,40000,40000,45000,45000,40000]);
 });

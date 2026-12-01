@@ -8,7 +8,7 @@ export const importSubTypes = ['room_type_save', 'physical_room_save', 'director
 
 // Column aliases: Chinese, English and common export headings all map to one key.
 const columns = {
-  roomTypes: { name: ['房型名称', '房型', 'room type', 'name'], nameEn: ['英文名称', 'english name', 'name en'], product: ['销售类型', 'product', 'type'], gender: ['性别', '分区', 'gender'], maxGuests: ['最多入住人数', '最多入住', 'max guests', 'capacity'], rate: ['默认房价', '房价', 'default rate', 'rate'] },
+  roomTypes: { name: ['房型名称', '房型', 'room type', 'name'], nameEn: ['英文名称', 'english name', 'name en'], product: ['销售类型', 'product', 'type'], gender: ['性别', '分区', 'gender'], maxGuests: ['最多入住人数', '最多入住', 'max guests', 'capacity'], rate: ['默认房价', '房价', 'default rate', 'rate'], d1: ['周一', '一', 'mon'], d2: ['周二', '二', 'tue'], d3: ['周三', '三', 'wed'], d4: ['周四', '四', 'thu'], d5: ['周五', '五', 'fri'], d6: ['周六', '六', 'sat'], d7: ['周日', '日', 'sun'] },
   rooms: { room: ['房号', '房间号', 'room', 'room no', 'room number'], roomType: ['房型', '房型名称', 'room type'], floor: ['楼层', '楼栋/楼层', 'floor'], beds: ['床位', '床位号', 'beds'] },
   customers: { name: ['姓名', '客人姓名', '客户名称', 'name', 'guest'], phone: ['电话', '手机', '手机号码', 'phone', 'mobile'], email: ['邮箱', 'email', 'e-mail'], country: ['国籍', '国家', 'country', 'nationality'], language: ['语言', 'language'], birthday: ['生日', 'birthday', 'date of birth'], document: ['证件末四位', 'id last 4', 'document'], note: ['备注', 'note', 'notes', 'remark'] },
   corporates: { name: ['名称', '公司名称', '企业名称', 'name', 'company'], corpType: ['类型', 'type'], contact: ['联系人', 'contact'], phone: ['电话', 'phone'], code: ['编码', '编号', 'code'], address: ['地址', 'address'], note: ['备注', 'note', 'notes'] },
@@ -18,7 +18,7 @@ export const importRequired = { roomTypes: ['name'], rooms: ['room', 'roomType']
 
 // One example row per kind for the downloadable template (synthetic values).
 export const importTemplates = {
-  roomTypes: [['房型名称', '英文名称', '销售类型', '性别', '最多入住人数', '默认房价'], ['豪华大床房', 'Deluxe King', '房间', '不限', '2', '180.00']],
+  roomTypes: [['房型名称', '英文名称', '销售类型', '性别', '最多入住人数', '默认房价', '周一', '周二', '周三', '周四', '周五', '周六', '周日'], ['豪华大床房', 'Deluxe King', '房间', '不限', '2', '180.00', '', '', '', '', '200.00', '200.00', '']],
   rooms: [['房号', '房型', '楼层', '床位'], ['1201', '豪华大床房', '12', ''], ['D1', '六人间床位', '3', 'B1|B2|B3|B4|B5|B6']],
   customers: [['姓名', '电话', '邮箱', '国籍', '语言', '生日', '证件末四位', '备注'], ['Synthetic Guest', '+60 12-000 0000', 'guest@example.com', 'MY', 'en', '1990-01-31', '1234', '']],
   corporates: [['名称', '类型', '联系人', '电话', '编码', '地址', '备注'], ['Synthetic Travel Sdn Bhd', '旅行社', 'Ali', '+60 3-0000 0000', 'STS', 'Kuala Lumpur', '']],
@@ -77,7 +77,7 @@ const nightsBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.
 const productOf = v => ({ '房间': 'room', 'room': 'room', '客房': 'room', '床位': 'bed', 'bed': 'bed', '整套': 'suite', '包栋': 'suite', 'suite': 'suite', 'whole': 'suite' })[norm(v) || '房间'];
 const genderOf = v => ({ '': 'any', '不限': 'any', 'any': 'any', '混合': 'any', '女': 'female', '女士': 'female', 'female': 'female', '男': 'male', '男士': 'male', 'male': 'male' })[norm(v)];
 const corpTypeOf = v => ({ '': 'company', '公司': 'company', '企业': 'company', 'company': 'company', '旅行社': 'agency', '协议单位': 'company', 'agency': 'agency', 'ota': 'agency', '其他': 'other', 'other': 'other' })[norm(v)];
-const sourceAliases = { '直接预订': 'direct', '直订': 'direct', '官网': 'bookingengine', '前台': 'walkin', '现场散客': 'walkin', '散客': 'walkin', 'walk-in': 'walkin', 'walkin': 'walkin', 'direct': 'direct', 'booking.com': 'booking', 'booking': 'booking', 'airbnb': 'airbnb', 'agoda': 'agoda', 'trip.com': 'tripcom', '携程': 'tripcom', 'ctrip': 'tripcom', 'tripcom': 'tripcom', 'expedia': 'expedia', 'traveloka': 'traveloka', 'tiket.com': 'tiket', 'tiket': 'tiket', 'booking engine': 'bookingengine', 'hostelworld': 'hostelworld', 'klook': 'klook', 'vrbo': 'vrbo', '小红书': 'rednote', 'rednote': 'rednote' };
+const sourceAliases = { '直接预订': 'direct', '直订': 'direct', '自来客': 'direct', '手动录入': 'direct', '官网': 'bookingengine', '前台': 'walkin', '现场散客': 'walkin', '散客': 'walkin', 'walk-in': 'walkin', 'walkin': 'walkin', 'direct': 'direct', 'booking.com': 'booking', 'booking': 'booking', 'airbnb': 'airbnb', 'agoda': 'agoda', 'trip.com': 'tripcom', '携程': 'tripcom', 'ctrip': 'tripcom', 'tripcom': 'tripcom', 'expedia': 'expedia', 'traveloka': 'traveloka', 'tiket.com': 'tiket', 'tiket': 'tiket', 'booking engine': 'bookingengine', 'hostelworld': 'hostelworld', 'klook': 'klook', 'vrbo': 'vrbo', '小红书': 'rednote', 'rednote': 'rednote' };
 const sourceOf = v => sourceAliases[norm(v)] || (norm(v) ? 'other' : 'direct');
 const methodOf = (v, source) => ({ '现金': 'cash', 'cash': 'cash', '银行': 'bank', '转账': 'bank', '银行转账': 'bank', 'bank': 'bank', 'bank transfer': 'bank', '刷卡': 'card', '信用卡': 'card', '卡': 'card', 'card': 'card', 'ota': 'ota', '平台': 'ota', '渠道代收': 'ota', '企业': 'corporate' })[norm(v)] || (norm(v) ? null : ['direct', 'walkin', 'bookingengine'].includes(source) ? 'bank' : 'ota');
 const statusOf = v => ({ '': 'confirmed', '预订': 'confirmed', '已确认': 'confirmed', '待入住': 'confirmed', 'confirmed': 'confirmed', 'reserved': 'confirmed', '在住': 'checked_in', '已入住': 'checked_in', '入住中': 'checked_in', 'checked in': 'checked_in', 'in house': 'checked_in' })[norm(v)];
@@ -104,8 +104,12 @@ export function buildImport(state, propertyId, kind, csvRows, importId, ctx = {}
       if (!gender) return fail('gender', get('gender'));
       if (!Number.isInteger(max) || max < 1 || (product === 'bed' && max !== 1)) return fail('max_guests', get('maxGuests'));
       if (Number.isNaN(rate) || rate < 0) return fail('amount', get('rate'));
+      // 周一…周日 prices (Monday first, as in the room settings); blanks take the default price.
+      const week = ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7'].map(k => toMinor(get(k)));
+      if (week.some(v => Number.isNaN(v) || v < 0)) return fail('amount', week.join('/'));
+      const hasWeek = week.some(v => v !== null), base = rate ?? week.find(v => v !== null) ?? null;
       const cid = id(), zh = get('name'), en = get('nameEn') || zh;
-      items.push({ row, label: zh, commands: [{ type: 'room_type_save', id: cid, names: { zh, en, ms: en }, productId: product, gender, maxGuests: max, ...(rate !== null ? { defaultRate: rate } : {}) }] });
+      items.push({ row, label: zh, commands: [{ type: 'room_type_save', id: cid, names: { zh, en, ms: en }, productId: product, gender, maxGuests: max, ...(base !== null ? { defaultRate: base } : {}), ...(hasWeek ? { weekdayRates: week.map(v => v ?? base ?? 0) } : {}) }] });
       (ctx.roomTypes ??= []).push({ id: cid, propertyId, productId: product, gender, names: { zh, en, ms: en } });
     } else if (kind === 'rooms') {
       const typeName = norm(get('roomType')), type = types.find(t => Object.values(t.names || {}).some(v => norm(v) === typeName));
@@ -133,7 +137,12 @@ export function buildImport(state, propertyId, kind, csvRows, importId, ctx = {}
       let nightly = toMinor(get('nightly'));
       const total = toMinor(get('total'));
       if (Number.isNaN(nightly) || Number.isNaN(total)) return fail('amount', get('nightly') || get('total'));
-      if (nightly === null && total !== null) { if (total % nights) return fail('total_split', `${get('total')} / ${nights}`); nightly = total / nights; }
+      let nightlyRates = null;
+      if (nightly === null && total !== null) {
+        nightly = Math.floor(total / nights);
+        // Uneven total: the extra sen go on the first night, so the stay total stays exact.
+        if (total % nights) nightlyRates = Array.from({ length: nights }, (_, k) => ({ date: new Date(Date.parse(start + 'T00:00:00Z') + k * 86400000).toISOString().slice(0, 10), amount: nightly + (k === 0 ? total - nightly * nights : 0) }));
+      }
       if (nightly === null) nightly = 0;
       if (nightly < 0) return fail('amount', get('nightly'));
       const status = statusOf(get('status'));
@@ -143,7 +152,7 @@ export function buildImport(state, propertyId, kind, csvRows, importId, ctx = {}
       const method = methodOf(get('method'), source);
       if (paid && !method) return fail('method', get('method'));
       if (status === 'checked_in' && !(bizDate && start <= bizDate && bizDate < end)) return fail('in_house_date', `${start} → ${end}`);
-      const oid = id(), commands = [{ type: 'create', id: oid, guest: get('guest'), productId: resource.productId, gender: resource.gender || 'any', roomTypeId: resource.roomTypeId, resourceId: resource.id, start, end, nightly, source, channelOrderId: get('channelOrderId'), email: get('email'), phone: get('phone'), country: get('country'), notes: get('notes') }];
+      const oid = id(), commands = [{ type: 'create', id: oid, guest: get('guest'), productId: resource.productId, gender: resource.gender || 'any', roomTypeId: resource.roomTypeId, resourceId: resource.id, start, end, nightly, ...(nightlyRates ? { nightlyRates } : {}), source, channelOrderId: get('channelOrderId'), email: get('email'), phone: get('phone'), country: get('country'), notes: get('notes') }];
       if (paid) commands.push({ type: 'payment', id: oid + '-pay', orderId: oid, kind: 'payment', amount: paid, method, reference: 'import', note: '导入时已付' });
       if (status === 'checked_in') commands.push({ type: 'checkin', id: oid + '-in', orderId: oid, date: bizDate });
       items.push({ row, label: `${get('guest')} · ${resource.label} · ${start} → ${end}`, commands });

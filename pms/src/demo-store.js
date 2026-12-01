@@ -593,7 +593,14 @@ export function apply(state, command) {
     const roomType = command.roomTypeId ? next.roomTypes.find(t => t.id === command.roomTypeId && t.propertyId === propertyId && t.productId === command.productId) : null;
     if (command.roomTypeId && !roomType) reject('scope');
     if (typeof command.group !== 'undefined' && (typeof command.group !== 'string' || command.group.length > 60)) reject('input');
-    next.orders.push({ id: command.id, propertyId, guest: command.guest.trim(), productId: command.productId, roomTypeId:roomType?.id || null, gender: command.gender, start: command.start, end: command.end, group: command.group || '', status: 'confirmed', resourceId: command.resourceId || null, history: [], nightly: money(command.nightly ?? 0), source: validSource(command.source || 'direct'), notes: text(command.notes || '',2048), transactions: [], locked:false, ...guestFields(command), createdAt:command.at, createdBy:command.actor||'local' });
+    // Per-night amounts (used when an imported total does not split evenly across the nights).
+    let nightlyRates=null;
+    if(command.nightlyRates!==undefined){
+      const days=stayDays(command.start,command.end);
+      if(!Array.isArray(command.nightlyRates)||command.nightlyRates.length!==days.length||command.nightlyRates.some((r,i)=>!r||r.date!==days[i]||!Number.isSafeInteger(r.amount)||r.amount<0||r.amount>100000000))reject('input');
+      nightlyRates=command.nightlyRates.map(r=>({date:r.date,amount:r.amount}));
+    }
+    next.orders.push({ id: command.id, propertyId, guest: command.guest.trim(), productId: command.productId, roomTypeId:roomType?.id || null, gender: command.gender, start: command.start, end: command.end, group: command.group || '', status: 'confirmed', resourceId: command.resourceId || null, history: [], nightly: money(command.nightly ?? 0), source: validSource(command.source || 'direct'), notes: text(command.notes || '',2048), transactions: [], locked:false, ...guestFields(command), createdAt:command.at, createdBy:command.actor||'local', ...(nightlyRates?{nightlyRates}:{}) });
   } else if (type === 'assign') {
     if (!resource || ['checked_out','cancelled'].includes(order.status)) reject('state');
     if (order.locked) reject('locked');
