@@ -212,6 +212,38 @@ const dimensionOfUnit=(dimension,unit,date)=>{
   if(dimension==='room')return unit.roomId||unit.id;
   return null;
 };
+// 按房间按日明细 (reference: 数据中心 → 住宿 → 数据明细): room type → room rows, one column per
+// day, each cell holding room revenue, room-nights sold and sellable room-nights, so the page can
+// show 房费 / 间夜 / 入住率 / RevPAR. Stays without a room are kept on their room type's “未排房” row.
+export function roomDailyMatrix(state,q){
+  const orders=scope(state,q),dates=stayDays(q.from,nextDay(q.to));
+  if(dates.length>62)throw Error('report_range');
+  const blank=()=>dates.map(()=>({revenue:0,sold:0,supply:0}));
+  const types=(state.roomTypes||[]).filter(t=>t.propertyId===q.propertyId);
+  const resources=(state.resources||[]).filter(r=>r.propertyId===q.propertyId&&PRODUCTS.includes(r.productId));
+  const groups=new Map();
+  const group=typeId=>{if(!groups.has(typeId))groups.set(typeId,{roomTypeId:typeId,rows:new Map(),unassigned:blank()});return groups.get(typeId);};
+  const row=(g,res)=>{if(!g.rows.has(res.id))g.rows.set(res.id,{resourceId:res.id,label:res.label,cells:blank()});return g.rows.get(res.id).cells;};
+  dates.forEach((date,i)=>{
+    const {sellable}=sellableUnits(state,q.propertyId,date);
+    for(const unit of sellable)row(group(unit.roomTypeId||'unspecified'),unit)[i].supply++;
+    for(const o of orders){
+      if(o.hourly||!occupiesInventory(o)||!o.start||!o.end||!(date>=o.start&&date<o.end))continue;
+      const res=resources.find(r=>r.id===roomAt(o,date));
+      const cells=res?row(group(res.roomTypeId||'unspecified'),res):group(o.roomTypeId||'unspecified').unassigned;
+      cells[i].sold++;cells[i].revenue+=nightPrice(o,date);
+    }
+  });
+  const add=(into,cells)=>cells.forEach((c,i)=>{into[i].revenue+=c.revenue;into[i].sold+=c.sold;into[i].supply+=c.supply;});
+  const order=new Map(types.map((t,i)=>[t.id,i]));
+  const out=[...groups.values()].sort((a,b)=>(order.get(a.roomTypeId)??999)-(order.get(b.roomTypeId)??999)).map(g=>{
+    const rows=[...g.rows.values()].sort((a,b)=>String(a.label).localeCompare(String(b.label),undefined,{numeric:true}));
+    const total=blank();rows.forEach(r=>add(total,r.cells));add(total,g.unassigned);
+    return {roomTypeId:g.roomTypeId,rows,unassigned:g.unassigned,total};
+  });
+  const total=blank();out.forEach(g=>add(total,g.total));
+  return {dates,groups:out,total};
+}
 export function roomBusinessSummary(state,q){
   const orders=scope(state,q),dimension=q.dimension||'date';
   if(!['date','roomType','product','source','room'].includes(dimension))throw Error('report_input');

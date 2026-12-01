@@ -1,6 +1,8 @@
 import {staffReportValue} from './workspace-ui.js';
 import {commissionPeriod} from '../src/demo-store.js';
 import {receivableReports} from '../src/financial-reports.js';
+import {roomDailyMatrix} from '../src/financial-reports.js';
+import {typeName as catalogTypeName} from '../src/catalog.js';
 import {accommodationReport,accommodationBreakdown,cashflowReport,financialComparison,managerDailyReport,guestLedger,roomChargeDetail,roomBusinessSummary,roomMovementLog,extraChargeDetail,cancellationPenaltyDetail,roomOccupantDetail,registrationRecord,commissionDetail} from '../src/financial-reports.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const financialWords={
@@ -131,10 +133,33 @@ export function roomBusinessPage(state,{propertyId,from,to,source='all',sources=
   const summary=`<h3>${esc(t('reportTotals'))}</h3><div class="table-wrap"><table><thead>${head}</thead><tbody>${report.rows.map(r=>`<tr><th>${esc(t(r.key)||esc(String(r.key)))}</th><td>${esc(currency(r.revenue))}</td><td>${esc(r.totalSold)}</td><td>${esc(currency(r.adr||0))}</td><td>${esc(percentOf(r.occ))}</td><td>${esc(currency(r.revpar||0))}</td><td>${esc(r.supplyNights)}</td></tr>`).join('')}</tbody>${totals}</table></div>`;
   const byProduct=`<h3>${esc(t('byProduct'))}</h3><div class="table-wrap"><table><thead><tr><th>${esc(t('compareMetricLabel'))}</th><th>${esc(t('stayType'))}</th><th>${esc(t('roomRevenue'))}</th><th>${esc(t('nightsSold'))}</th><th>${esc(t('adr'))}</th><th>${esc(t('occ'))}</th><th>${esc(t('revpar'))}</th><th>${esc(t('sellableNights'))}</th></tr></thead><tbody>${report.rows.flatMap(r=>r.byProduct.filter(p=>p.revenue||p.sold||p.unassigned||p.supplyNights).map(p=>`<tr><th>${esc(t(r.key)||esc(String(r.key)))}</th><td>${esc(t(p.productId))}</td><td>${esc(currency(p.revenue))}</td><td>${esc(p.sold+p.unassigned)}</td><td>${esc(currency(p.adr||0))}</td><td>${esc(percentOf(p.occ))}</td><td>${esc(currency(p.revpar||0))}</td><td>${esc(p.supplyNights)}</td></tr>`)).join('')}</tbody></table></div>`;
   return shell(`<div class="order-filters">${rangeFilter(from,to,sources,source,t).replace('<div class="order-filters">','').replace('</div>','')}${picker}</div>
-   <p>${esc(t('roomBusinessNote'))}</p>${unavailable}${report.unassignedNights?`<p role="status">${esc(t('unassignedNights'))}: ${esc(report.unassignedNights)}</p>`:''}${summary}${byProduct}`);
+   <p>${esc(t('roomBusinessNote'))}</p>${unavailable}${report.unassignedNights?`<p role="status">${esc(t('unassignedNights'))}: ${esc(report.unassignedNights)}</p>`:''}${summary}${byProduct}${dailyMatrix(state,{propertyId,from,to,t,currency})}`);
  }catch(error){return shell(`<div class="order-filters">${rangeFilter(from,to,sources,source,t).replace('<div class="order-filters">','').replace('</div>','')}${picker}</div><p role="alert">${esc(t(error.message))}</p>`);}
 }
 
+// 按房间按日明细 + 趋势 (reference: 数据中心 → 住宿): four views of the same cells.
+function dailyMatrix(state,{propertyId,from,to,t,currency}){
+ const zh=t('roomRevenue')==='房费',L=(a,b)=>zh?a:b;
+ let m;try{m=roomDailyMatrix(state,{propertyId,from,to});}catch(e){return `<h3>${esc(L('按房间按日明细','Daily detail by room'))}</h3><p class="muted">${esc(L('日期范围超过 62 天，请缩短后查看按日明细。','Choose 62 days or fewer to see the daily detail.'))}</p>`;}
+ if(!m.groups.length)return '';
+ const typeName=id=>{const rt=(state.roomTypes||[]).find(x=>x.id===id);return rt?catalogTypeName(rt,zh?'zh':'en',t(rt.productId)+' · '+t(rt.gender)):L('未指定房型','Unspecified');};
+ const sum=cells=>cells.reduce((a,c)=>({revenue:a.revenue+c.revenue,sold:a.sold+c.sold,supply:a.supply+c.supply}),{revenue:0,sold:0,supply:0});
+ const views=[['revenue',L('房费明细','Room revenue'),c=>currency(c.revenue)],['sold',L('间夜明细','Room-nights'),c=>String(c.sold)],['occ',L('入住率明细','Occupancy'),c=>c.supply?(c.sold/c.supply*100).toFixed(1)+'%':'—'],['revpar',L('RevPAR明细','RevPAR'),c=>c.supply?currency(Math.round(c.revenue/c.supply)):'—']];
+ const head=`<tr><th>${esc(L('房型','Room type'))}</th><th>${esc(L('房间','Room'))}</th><th>${esc(L('合计','Total'))}</th>${m.dates.map(d=>`<th>${esc(d.slice(5))}</th>`).join('')}</tr>`;
+ const table=fmt=>`<div class="table-wrap"><table class="daily-matrix"><thead>${head}</thead><tbody>${m.groups.map(g=>{
+   const lines=[...g.rows.map(r=>[r.label,r.cells]),...(g.unassigned.some(c=>c.sold)?[[L('未排房','Unassigned'),g.unassigned]]:[]),[L('小计','Subtotal'),g.total]];
+   return lines.map(([label,cells],i)=>`<tr${i===lines.length-1?' class="subtotal"':''}>${i===0?`<th rowspan="${lines.length}">${esc(typeName(g.roomTypeId))}</th>`:''}<td class="room-label">${esc(label)}</td><td>${esc(fmt(sum(cells)))}</td>${cells.map(c=>`<td>${esc(fmt(c))}</td>`).join('')}</tr>`).join('');}).join('')}
+   <tr class="total"><th colspan="2">${esc(L('合计','Total'))}</th><td>${esc(fmt(sum(m.total)))}</td>${m.total.map(c=>`<td>${esc(fmt(c))}</td>`).join('')}</tr></tbody></table></div>`;
+ // Trend: occupancy as bars against a 0–100% scale, room revenue as a line on its own scale.
+ const n=m.dates.length,W=1000,H=200,top=24,bottom=36,left=8,step=(W-2*left)/n,maxRev=Math.max(1,...m.total.map(c=>c.revenue)),plot=H-top-bottom;
+ const cx=i=>left+step*(i+.5),bw=Math.min(36,step*.6),every=Math.ceil(n/16);
+ const bars=m.total.map((c,i)=>{const occ=c.supply?c.sold/c.supply:0,h=occ*plot;return `<rect x="${(cx(i)-bw/2).toFixed(1)}" y="${(top+plot-h).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(h,1).toFixed(1)}" fill="#9fbbe6"><title>${esc(m.dates[i])} · ${esc(L('入住率','Occ'))} ${(occ*100).toFixed(1)}% · ${esc(L('房费','Revenue'))} ${esc(currency(c.revenue))}</title></rect>${i%every===0?`<text x="${cx(i).toFixed(1)}" y="${H-12}" text-anchor="middle" font-size="12" fill="#667">${esc(m.dates[i].slice(5))}</text>`:''}`;}).join('');
+ const pts=m.total.map((c,i)=>[cx(i),top+plot-(c.revenue/maxRev)*plot]);
+ const line=`<polyline points="${pts.map(([x,y])=>x.toFixed(1)+','+y.toFixed(1)).join(' ')}" fill="none" stroke="#1d4f9c" stroke-width="2.5"/>${pts.map(([x,y])=>`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.5" fill="#1d4f9c"/>`).join('')}`;
+ const axis=`<line x1="${left}" y1="${top+plot}" x2="${W-left}" y2="${top+plot}" stroke="#ccd"/><text x="${left}" y="14" font-size="12" fill="#667">${esc(L('最高房费','Peak revenue'))} ${esc(currency(maxRev))} · ${esc(L('入住率刻度 0–100%','occupancy scale 0–100%'))}</text>`;
+ const trend=`<h3>${esc(L('经营指标趋势','Trend'))}</h3><p class="muted">${esc(L('柱 = 入住率，线 = 房费；鼠标停在柱上看当天数字。','Bars = occupancy, line = room revenue; hover a bar for the day’s figures.'))}</p><svg class="daily-trend" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" width="100%" height="${H}" role="img" aria-label="${esc(L('经营指标趋势','Trend'))}">${axis}${bars}${line}</svg>`;
+ return `${trend}<h3>${esc(L('按房间按日明细','Daily detail by room'))}</h3>${views.map(([id,label,fmt],i)=>`<details class="daily-view" data-daily-view="${id}" ${i===0?'open':''}><summary>${esc(label)}</summary>${table(fmt)}</details>`).join('')}`;
+}
 export function roomMovementPage(state,{propertyId,from,to,source='all',sources=[],movement='all',t,currency}={}){
  const shell=crash(t('roomMovementLog'));
  try{

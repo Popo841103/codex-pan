@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {seed,apply} from '../src/demo-store.js';
+import {roomDailyMatrix,roomBusinessSummary} from '../src/financial-reports.js';
+const propertyId='TEST-KL';let seq=0;
+const send=(s,type,extra={})=>apply(s,{propertyId,id:'dm-'+(++seq),at:'2027-04-02T03:00:00Z',date:'2027-04-02',type,...extra});
+test('按房间按日明细：每格房费 / 间夜 / 可售间夜，合计与客房营业汇总一致，未排房单列',()=>{
+ let s=send(seed(),'business_date_init',{date:'2027-04-02'});
+ s=send(s,'create',{id:'a',guest:'A',productId:'room',gender:'any',resourceId:'TEST-KL-R1',start:'2027-04-02',end:'2027-04-04',nightly:10000});
+ s=send(s,'create',{id:'b',guest:'B',productId:'room',gender:'any',roomTypeId:s.resources.find(r=>r.id==='TEST-KL-R1').roomTypeId,start:'2027-04-03',end:'2027-04-04',nightly:7000});
+ const m=roomDailyMatrix(s,{propertyId,from:'2027-04-02',to:'2027-04-04'});
+ assert.deepEqual(m.dates,['2027-04-02','2027-04-03','2027-04-04']);
+ const g=m.groups.find(x=>x.rows.some(r=>r.resourceId==='TEST-KL-R1'));
+ const r1=g.rows.find(r=>r.resourceId==='TEST-KL-R1');
+ assert.deepEqual(r1.cells.map(c=>c.revenue),[10000,10000,0]);
+ assert.equal(g.unassigned[1].sold,1);assert.equal(g.unassigned[1].revenue,7000);
+ const rev=m.total.reduce((n,c)=>n+c.revenue,0),sold=m.total.reduce((n,c)=>n+c.sold,0),supply=m.total.reduce((n,c)=>n+c.supply,0);
+ const sum=roomBusinessSummary(s,{propertyId,from:'2027-04-02',to:'2027-04-04',dimension:'date'}).totals;
+ assert.equal(rev,sum.revenue);assert.equal(sold,sum.sold);assert.equal(supply,sum.supplyNights);
+ assert.throws(()=>roomDailyMatrix(s,{propertyId,from:'2027-01-01',to:'2027-04-01'}),/report_range/);
+});
