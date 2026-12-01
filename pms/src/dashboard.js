@@ -1,5 +1,5 @@
 import { isBoxed, occupiesInventory, excludesCapacity } from './inventory-actions.js';
-import { preview, folio } from './demo-store.js';
+import { preview, folio, frontDeskRules } from './demo-store.js';
 import { saleResources } from './catalog.js';
 export const addDays=(d,n)=>new Date(Date.parse(d+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
 export function localDay(value) {
@@ -30,13 +30,14 @@ export function dashboard(state,propertyId,date) {
   const allocations=new Map(preview(state,propertyId).map(p=>[p.demandId,p.resourceId]));
   const base=sales.filter(r=>r.productId!=='suite');
   const shares=(a,b)=>a.atoms.some(atom=>b.atoms.includes(atom));
+  const rules=frontDeskRules(state,propertyId);
   const daily=day=>{
-    const current=valid.filter(o=>o.start<=day&&o.end>day),blocked=state.blocks.filter(b=>b.propertyId===propertyId&&b.start<=day&&b.end>day);
+    const current=valid.filter(o=>o.start<=day&&o.end>day),sold=rules.hourlyAsNight?current:current.filter(o=>!o.hourly),blocked=state.blocks.filter(b=>b.propertyId===propertyId&&b.start<=day&&b.end>day);
     const units=Object.fromEntries(['room','bed'].map(product=>[product,base.filter(r=>r.productId===product)]));
     const result={date:day,roomFee:0,room:{available:0,sold:0,fee:0},bed:{available:0,sold:0,fee:0}};
     for(const product of ['room','bed']) {
-      result[product].available=units[product].filter(r=>!blocked.some(b=>excludesCapacity(b)&&shares(r,b))).length;
-      result[product].sold=units[product].filter(r=>current.some(o=>{const assigned=resources.find(r=>r.id===(o.resourceId||allocations.get(o.id)));return assigned&&shares(assigned,r);})).length;
+      result[product].available=units[product].filter(r=>rules.closedInMetrics||!blocked.some(b=>excludesCapacity(b)&&shares(r,b))).length;
+      result[product].sold=units[product].filter(r=>sold.some(o=>{const assigned=resources.find(r=>r.id===(o.resourceId||allocations.get(o.id)));return assigned&&shares(assigned,r);})).length;
     }
     for(const order of current){
       const fee=order.nightlyRates?.find(r=>r.date===day)?.amount??order.nightly??0;result.roomFee+=fee;

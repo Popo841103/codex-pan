@@ -12,6 +12,20 @@ import { upgradeCatalog, saleResources } from '../src/catalog.js';
 import { rateAvailability } from '../src/rate-availability.js';
 import { localDay } from '../src/dashboard.js';
 import { isBoxed } from '../src/inventory-actions.js';
+// Room types a command changed: stays added, removed or edited (their room type before and
+// after), rooms whose state changed, holds added or removed, and room types edited.
+function touchedRoomTypes(before,next,propertyId){
+  const out=new Set(),key=o=>JSON.stringify(o);
+  const typeOfResource=(body,id)=>body.resources.find(r=>r.id===id)?.roomTypeId;
+  const orderTypes=(body,o)=>[o.roomTypeId,typeOfResource(body,o.resourceId),...(o.roomSegments||[]).map(p=>typeOfResource(body,p.resourceId))];
+  const byId=list=>new Map((list||[]).filter(x=>x.propertyId===propertyId).map(x=>[x.id,x]));
+  const diff=(a,b,each)=>{const A=byId(a),B=byId(b);for(const [id,x] of A){const y=B.get(id);if(!y||key(x)!==key(y)){each(before,x);if(y)each(next,y);}}for(const [id,y] of B)if(!A.has(id))each(next,y);};
+  diff(before.orders,next.orders,(body,o)=>orderTypes(body,o).forEach(t=>t&&out.add(t)));
+  diff(before.resources,next.resources,(body,r)=>r.roomTypeId&&out.add(r.roomTypeId));
+  diff(before.roomTypes,next.roomTypes,(body,t)=>out.add(t.id));
+  diff(before.blocks,next.blocks,(body,b)=>body.resources.filter(r=>r.propertyId===propertyId&&r.atoms?.some(a=>b.atoms?.includes(a))).forEach(r=>out.add(r.roomTypeId)));
+  return [...out];
+}
 export class ServiceError extends Error {
   constructor(status, code) { super(code); this.status = status; }
 }
@@ -168,6 +182,9 @@ export class Store {
     // and are widened here rather than being recreated.
     if(!this.db.prepare('PRAGMA table_info(user_properties)').all().some(c=>c.name==='role'))
       this.db.exec('ALTER TABLE user_properties ADD COLUMN role TEXT');
+    // 角色房型范围: a custom role may be limited to some room types ('' = every room type).
+    if(!this.db.prepare('PRAGMA table_info(role_definitions)').all().some(c=>c.name==='room_types'))
+      this.db.exec("ALTER TABLE role_definitions ADD COLUMN room_types TEXT NOT NULL DEFAULT ''");
     // Requests gained a room count and a guest-side withdrawal marker after the first
     // release. Older databases are widened here; the status column keeps its original
     // three values, so a withdrawal is a declined request with its own marker rather
@@ -274,6 +291,16 @@ export class Store {
     const granted=this.db.prepare('SELECT action FROM member_permissions WHERE user_id=? AND property_id=?').all(user.id,propertyId).map(r=>r.action);
     return [...new Set([...this.actionsForRole(this.propertyRole(user,propertyId),propertyId),...granted])];
   }
+  // The room types this account may work on here, or null for all of them. Only a custom
+  // role can be limited; built-in roles and administrators always cover every room type.
+  roomTypeScope(user,propertyId){
+    if(!user||user.role==='admin')return null;
+    const role=this.propertyRole(user,propertyId);
+    if(typeof role!=='string'||!role.startsWith(rolePrefix))return null;
+    const row=this.db.prepare('SELECT room_types FROM role_definitions WHERE property_id=? AND id=?').get(propertyId,role);
+    if(!row||!row.room_types)return null;
+    try{const list=JSON.parse(row.room_types);return Array.isArray(list)&&list.length?new Set(list):null;}catch{return null;}
+  }
   roleExists(propertyId,roleId){
     if(Object.hasOwn(roleTypes,roleId))return true;
     return !!this.db.prepare('SELECT 1 FROM role_definitions WHERE property_id=? AND id=?').get(propertyId,roleId);
@@ -286,6 +313,7 @@ export class Store {
     const keep=ids.map(()=>'?').join(',');
     return this.db.prepare(`SELECT * FROM role_definitions WHERE property_id IN (${keep}) ORDER BY property_id,name`).all(...ids)
       .map(row=>({propertyId:row.property_id,id:row.id,name:row.name,actions:this.actionsForRole(row.id,row.property_id),
+        roomTypeIds:(()=>{try{return row.room_types?JSON.parse(row.room_types):[];}catch{return [];}})(),
         createdAt:row.created_at,updatedAt:row.updated_at}));
   }
   // A property override wins over the account role; with no override the account
@@ -511,6 +539,13 @@ export class Store {
       new Set(command.actions).size!==command.actions.length||
       !command.actions.every(action=>typeof action==='string'&&allActions.includes(action)))error(400,'role_input');
     const actions=[...command.actions].sort();
+    // Room-type scope: omitted or empty means every room type; otherwise each id must be a room type of this property.
+    let roomTypes='';
+    if(command.roomTypeIds!==undefined&&command.roomTypeIds!==null){
+      const ids=command.roomTypeIds,body=JSON.parse(this.db.prepare('SELECT body FROM properties WHERE id=?').get(propertyId)?.body||'{}');
+      if(!Array.isArray(ids)||ids.length>200||new Set(ids).size!==ids.length||!ids.every(id=>(body.roomTypes||[]).some(t=>t.id===id&&t.propertyId===propertyId)))error(400,'role_input');
+      roomTypes=ids.length?JSON.stringify([...ids].sort()):'';
+    }
     const roleId=command.roleId===undefined||command.roleId===null?null:String(command.roleId);
     const existing=roleId===null?null:this.db.prepare('SELECT * FROM role_definitions WHERE property_id=? AND id=?').get(propertyId,roleId);
     if(roleId!==null&&!existing)error(404,'not_found');
@@ -522,12 +557,12 @@ export class Store {
     if(prior){if(prior.fingerprint!==fingerprint)error(409,'idempotency_mismatch');return {...JSON.parse(prior.response),replayed:true};}
     const at=new Date().toISOString(),id=existing?existing.id:`${rolePrefix}${randomUUID()}`;
     const before=existing?{name:existing.name,actions:this.actionsForRole(existing.id,propertyId)}:null;
-    if(existing)this.db.prepare('UPDATE role_definitions SET name=?,actions=?,updated_at=?,updated_by=? WHERE property_id=? AND id=?')
-      .run(name,JSON.stringify(actions),at,actor.id,propertyId,id);
-    else this.db.prepare('INSERT INTO role_definitions VALUES(?,?,?,?,?,?,?)').run(propertyId,id,name,JSON.stringify(actions),at,at,actor.id);
+    if(existing)this.db.prepare('UPDATE role_definitions SET name=?,actions=?,room_types=?,updated_at=?,updated_by=? WHERE property_id=? AND id=?')
+      .run(name,JSON.stringify(actions),roomTypes,at,actor.id,propertyId,id);
+    else this.db.prepare('INSERT INTO role_definitions (property_id,id,name,actions,created_at,updated_at,updated_by,room_types) VALUES(?,?,?,?,?,?,?,?)').run(propertyId,id,name,JSON.stringify(actions),at,at,actor.id,roomTypes);
     this.db.prepare('INSERT INTO member_audit VALUES(?,?,?,?,?,?)').run(randomUUID(),actor.id,actor.id,'role_save',at,
-      JSON.stringify({propertyIds:[propertyId],roleId:id,name,actions,previous:before}));
-    const response={id,name,actions,created:!existing};
+      JSON.stringify({propertyIds:[propertyId],roleId:id,name,actions,roomTypeIds:roomTypes?JSON.parse(roomTypes):[],previous:before}));
+    const response={id,name,actions,roomTypeIds:roomTypes?JSON.parse(roomTypes):[],created:!existing};
     this.db.prepare('INSERT INTO receipts VALUES(?,?,?,?)').run(actor.id,key,fingerprint,JSON.stringify(response));
     return response;
   }
@@ -1166,7 +1201,16 @@ export class Store {
         result[field]??=[];result[field].push(...(body[field]||[]).filter(r=>r.propertyId===id&&
           (field!=='staffNotices'||visibleNotice(r))&&(field!=='noticeWithdrawals'||(body.staffNotices||[]).some(n=>n.id===r.noticeId&&visibleNotice(n)))));
       }
-      for(const field of ['ratePlans','rateCells','rateChanges','properties','resources','roomTypes','physicalRooms','reservations','orders','blocks'])result[field].push(...body[field].filter(item=>(field==='properties'?item.id:item.propertyId)===id));
+      // A role limited to some room types sees only those room types, their rooms and their stays.
+      const scope=this.roomTypeScope(fresh,id),inScope=(field,item)=>{
+        if(!scope)return true;
+        if(field==='roomTypes')return scope.has(item.id);
+        if(field==='resources')return scope.has(item.roomTypeId);
+        if(field==='orders'){const r=body.resources.find(x=>x.id===item.resourceId);return scope.has(item.roomTypeId||r?.roomTypeId);}
+        return true;
+      };
+      for(const field of ['ratePlans','rateCells','rateChanges','properties','resources','roomTypes','physicalRooms','reservations','orders','blocks'])result[field].push(...body[field].filter(item=>(field==='properties'?item.id:item.propertyId)===id&&inScope(field,item)));
+      result.imports??=[];result.imports.push(...(body.imports||[]).filter(r=>r.propertyId===id).map(r=>({...r,undoable:body.importUndo?.importId===r.id&&!r.rolledBack})));
       result.revisions[id]=row.revision;
     }
     result.audit=this.db.prepare(`SELECT a.*,u.username actor FROM audit a JOIN users u ON u.id=a.actor_id
@@ -1253,7 +1297,7 @@ export class Store {
       if(command.type==='create_reservation'&&command.mode==='checkin'&&!allowed.includes('checkin'))error(403,'forbidden');
       // Rewriting nights already closed by a night audit stays an administrator-only override.
       if(command.auditOverride===true&&rowUser.role!=='admin')error(403,'forbidden');
-      if(!allowed.includes(({channel_source_save:'display_preferences_save',message_draft_save:'room_type_save',desk_setting_save:'room_type_save',ical_import:'block',ical_revoke:'unblock',corporate_link:'room_type_save',desk_task_save:'memo_save',create_hourly:'create',customer_link:'room_type_save',quick_entry:'payment',cash_note:'payment',cash_note_void:'payment',invoice_issue:'payment',invoice_void:'settle_undo',corporate_topup:'payment',corporate_topup_refund:'payment',tourism_tax_set:'payment',item_charge:'edit',housekeeping_task:'clean',reservation_failure_record:'create',meal_grant:'room_type_save',meal_redeem:'checkin',meal_reverse:'room_type_save',inspection_record:'clean',directory_entry_save:'room_type_save',customer_tag_set:'room_type_save',notice_scope_save:'notice_rule_save',commission_rate_save:'commission_close_month',listing_draft_save:'room_type_save',booking_content_save:'site_save',notice_send:'memo_save',notice_withdraw:'memo_save',undo_checkin:'checkin',undo_checkout:'checkout',restore_cancel:'cancel'})[command.type]||command.type)||command.type.startsWith('ar_')&&!allowed.includes('ar_report_view'))error(403,'forbidden');
+      if(!allowed.includes(({channel_source_save:'display_preferences_save',message_draft_save:'room_type_save',desk_setting_save:'room_type_save',ical_import:'block',ical_revoke:'unblock',corporate_link:'room_type_save',desk_task_save:'memo_save',create_hourly:'create',customer_link:'room_type_save',quick_entry:'payment',cash_note:'payment',cash_note_void:'payment',invoice_issue:'payment',invoice_void:'settle_undo',night_audit_undo:'business_date_init',night_audit_batch:'night_audit',import_batch:'business_date_init',import_rollback:'business_date_init',corporate_topup:'payment',corporate_topup_refund:'payment',tourism_tax_set:'payment',item_charge:'edit',housekeeping_task:'clean',reservation_failure_record:'create',meal_grant:'room_type_save',meal_redeem:'checkin',meal_reverse:'room_type_save',inspection_record:'clean',directory_entry_save:'room_type_save',customer_tag_set:'room_type_save',notice_scope_save:'notice_rule_save',commission_rate_save:'commission_close_month',listing_draft_save:'room_type_save',booking_content_save:'site_save',notice_send:'memo_save',notice_withdraw:'memo_save',undo_checkin:'checkin',undo_checkout:'checkout',restore_cancel:'cancel'})[command.type]||command.type)||command.type.startsWith('ar_')&&!allowed.includes('ar_report_view'))error(403,'forbidden');
       const prior=this.db.prepare('SELECT * FROM receipts WHERE user_id=? AND request_key=?').get(user.id,key);
       if(prior){if(prior.fingerprint!==fingerprint)error(409,'idempotency_mismatch');return {...JSON.parse(prior.response),replayed:true};}
       // A request is decided once. Replaying the same key answers from the receipt above;
@@ -1268,6 +1312,15 @@ export class Store {
       if(beforeApply)beforeApply(before);
       try{ next=apply(before,cmd); }
       catch(e){ if(e instanceof InventoryConflict)error(409,'inventory_conflict');error(400,e.message||'input'); }
+      // 角色房型范围: a limited role may only change stays, rooms, holds and room types of its own room types.
+      const scope=this.roomTypeScope(rowUser,propertyId);
+      if(scope){
+        const target=new Set(touchedRoomTypes(before,next,propertyId)),res=id=>before.resources.find(r=>r.id===id&&r.propertyId===propertyId);
+        for(const id of [cmd.resourceId,...(Array.isArray(cmd.resourceIds)?cmd.resourceIds:[])])if(res(id)?.roomTypeId)target.add(res(id).roomTypeId);
+        const o=before.orders.find(x=>x.id===cmd.orderId&&x.propertyId===propertyId);if(o){target.add(o.roomTypeId||res(o.resourceId)?.roomTypeId);}
+        if(cmd.roomTypeId)target.add(cmd.roomTypeId);
+        if([...target].some(id=>id&&!scope.has(id)))error(403,'room_type_scope');
+      }
       this.checkin.onOrderChange(before,next);
       // Database occupancy constraints include internal, unassigned reservations.
       this.db.prepare('DELETE FROM claims WHERE property_id=?').run(propertyId);

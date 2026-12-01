@@ -164,6 +164,33 @@ export function applyBusinessDay(next, command, reject, { isBoxed } = {}) {
       exceptions, blocking: blocking.length });
     return state;
   }
+  // 一键撤销夜审: only the most recent audit, only while nothing has moved the business date since,
+  // with a reason. The audit stays in the history marked as undone; rooms already turned dirty stay dirty.
+  if (type === 'night_audit_undo') {
+    const last=[...state.nightAudits].reverse().find(a=>!a.undone);
+    if (!last || state.businessDate !== last.nextDate) reject('state');
+    const reason = typeof command.reason === 'string' ? command.reason.trim() : '';
+    if (!reason || reason.length > 500) reject('reason');
+    last.undone={at:command.at,actor:command.actor||'local',reason};
+    state.businessDate=last.businessDate;
+    return state;
+  }
+  // 历史批量夜审: close every day from the current business date through `through`, one audit
+  // per day in order. Any day with blocking exceptions stops the whole batch unless forced with a reason.
+  if (type === 'night_audit_batch') {
+    if (!state.businessDate) reject('business_date');
+    if (!isDate(command.through) || command.through < state.businessDate) reject('date');
+    const days=Math.round((Date.parse(command.through)-Date.parse(state.businessDate))/86400000)+1;
+    if (days > 31) reject('date_range');
+    const batchId=command.id;let n=0,cur=state;
+    while (cur.businessDate <= command.through && n < 31) {
+      const exceptions=nightAuditExceptions(cur,cur.businessDate,isBoxed).filter(e=>e.severity==='required');
+      if (exceptions.length && !command.force) reject('night_audit_exceptions');
+      cur=applyBusinessDay(cur,{...command,type:'night_audit',id:batchId+'#'+(++n),mode:'manual'},reject,{isBoxed});
+      cur.nightAudits.at(-1).batchId=batchId;
+    }
+    return cur;
+  }
   if (type === 'shift_save') {
     const name = typeof command.name === 'string' ? command.name.trim() : '';
     if (!name || name.length > 20) reject('input');
@@ -248,7 +275,7 @@ export function applyBusinessDay(next, command, reject, { isBoxed } = {}) {
 
 // Folded in above: a release install only refreshes files that already exist,
 // so the business-day rules live here rather than in a new module.
-const businessDayActions = ['business_date_init','night_audit','shift_save','shift_delete','shift_handover','shift_mode_save','cash_variance_approve'];
+const businessDayActions = ['business_date_init','night_audit','night_audit_undo','night_audit_batch','shift_save','shift_delete','shift_handover','shift_mode_save','cash_variance_approve'];
 import { planInventory, InventoryConflict } from './inventory.js';
 import { upgradeCatalog, configureCatalog, saleResources, overlapsAtoms, isClean, setCleaning } from './catalog.js';
 import { createReservation, stayDays, prepareStay } from './reservations.js';
@@ -389,7 +416,10 @@ function applySmartLock(state,c){
 }
 
 export function apply(state, command) {
+  if (command.type === 'import_batch' || command.type === 'import_rollback') return applyImport(state, command);
   let next = upgradeBusinessDay(upgradeCatalog(state));
+  // Any other change ends the chance to undo the last import as a whole.
+  if (next.importUndo) delete next.importUndo;
   for (const o of next.orders) { o.nightly ??= 0; o.transactions ??= []; o.notes ??= ''; o.source ??= 'direct'; o.locked ??= false; }
   const { type, propertyId } = command;
   const lastClosed=lastAudit(next)?.businessDate;
@@ -563,7 +593,14 @@ export function apply(state, command) {
     const roomType = command.roomTypeId ? next.roomTypes.find(t => t.id === command.roomTypeId && t.propertyId === propertyId && t.productId === command.productId) : null;
     if (command.roomTypeId && !roomType) reject('scope');
     if (typeof command.group !== 'undefined' && (typeof command.group !== 'string' || command.group.length > 60)) reject('input');
-    next.orders.push({ id: command.id, propertyId, guest: command.guest.trim(), productId: command.productId, roomTypeId:roomType?.id || null, gender: command.gender, start: command.start, end: command.end, group: command.group || '', status: 'confirmed', resourceId: command.resourceId || null, history: [], nightly: money(command.nightly ?? 0), source: validSource(command.source || 'direct'), notes: text(command.notes || '',2048), transactions: [], locked:false, ...guestFields(command), createdAt:command.at, createdBy:command.actor||'local' });
+    // Per-night amounts (used when an imported total does not split evenly across the nights).
+    let nightlyRates=null;
+    if(command.nightlyRates!==undefined){
+      const days=stayDays(command.start,command.end);
+      if(!Array.isArray(command.nightlyRates)||command.nightlyRates.length!==days.length||command.nightlyRates.some((r,i)=>!r||r.date!==days[i]||!Number.isSafeInteger(r.amount)||r.amount<0||r.amount>100000000))reject('input');
+      nightlyRates=command.nightlyRates.map(r=>({date:r.date,amount:r.amount}));
+    }
+    next.orders.push({ id: command.id, propertyId, guest: command.guest.trim(), productId: command.productId, roomTypeId:roomType?.id || null, gender: command.gender, start: command.start, end: command.end, group: command.group || '', status: 'confirmed', resourceId: command.resourceId || null, history: [], nightly: money(command.nightly ?? 0), source: validSource(command.source || 'direct'), notes: text(command.notes || '',2048), transactions: [], locked:false, ...guestFields(command), createdAt:command.at, createdBy:command.actor||'local', ...(nightlyRates?{nightlyRates}:{}) });
   } else if (type === 'assign') {
     if (!resource || ['checked_out','cancelled'].includes(order.status)) reject('state');
     if (order.locked) reject('locked');
@@ -711,6 +748,11 @@ export function apply(state, command) {
       if(!corp||!['payment','refund'].includes(command.kind))reject('input');
       if(command.kind==='payment'&&amount>corporateBalance(next,propertyId,corp.entryId))reject('corporate_balance');
     } else if (command.corporateId) reject('input');
+    let named=null;
+    if(command.methodId!==undefined){
+      named=directoryEntries(next,propertyId,'paymentMethod').find(r=>r.entryId===command.methodId&&r.active);
+      if(!named||named.base!==command.method)reject('input');
+    }
     const balance = folio(order);
     if (command.kind === 'refund' && amount > balance.paid+Math.min(balance.folioCredit||0,0)) reject('refund');
     if (command.kind === 'deposit_out' && amount > balance.deposit) reject('refund');
@@ -723,7 +765,7 @@ export function apply(state, command) {
         bill.paid += command.kind === 'payment' ? amount : -amount;
       } else if (command.billId) reject('bill_state');
     }
-    order.transactions.push({ ...(bill ? {billId:bill.id} : {}), ...(command.method==='corporate'?{corporateId:command.corporateId}:{}), ...(foreign||{}), id:command.id, actor:command.actor||'local', kind:command.kind, businessDate:next.businessDate||null, amount, method:command.method, reference:text(command.reference||'',100),note:text(command.note||'',500), at:command.at });
+    order.transactions.push({ ...(bill ? {billId:bill.id} : {}), ...(command.method==='corporate'?{corporateId:command.corporateId}:{}), ...(foreign||{}), id:command.id, actor:command.actor||'local', kind:command.kind, businessDate:next.businessDate||null, amount, method:command.method, ...(named?{methodId:named.entryId,methodName:named.name}:{}), reference:text(command.reference||'',100),note:text(command.note||'',500), at:command.at });
   } else if (type === 'commission_save') {
     // A channel commission is the amount the channel actually billed, entered by
     // finance from that invoice. No rate is configured and none is ever inferred.
@@ -833,6 +875,7 @@ export function apply(state, command) {
     const balance = folio(order);
     if (balance.due !== 0 || balance.deposit !== 0 || order.splitBills?.some(b=>b.charge!==b.paid+(b.arAmount||0))) reject('balance');
     order.status = 'checked_out';order.completedAt=command.at;
+    const late=lateCheckoutMinutes(next,propertyId,order,command.at,command.date);if(late)order.lateCheckout={minutes:late,at:command.at};
     if(order.roomSegments)order.resourceId=order.roomSegments.at(-1).resourceId;
     setCleaning(next, next.resources.find(r => r.id === order.resourceId), 'dirty');
   } else if (['bulk_clean','bulk_block','bulk_unblock'].includes(type)) {
@@ -973,8 +1016,8 @@ function saveDisplayPreferences(state, {propertyId, preferences}) {
   }
   // 前台设置 · 功能开关 (reference): each switch is a plain boolean.
   if (Object.hasOwn(preferences,'frontDeskRules')) {
-    const rules=preferences.frontDeskRules,keys=['blockDirtyCheckin','stayoverDirty','channelOrderNo','cleaningNote'];
-    if (!record(rules) || Object.keys(rules).some(k=>!keys.includes(k)) || Object.values(rules).some(v=>typeof v!=='boolean')) reject('input');
+    const rules=preferences.frontDeskRules,keys=['blockDirtyCheckin','stayoverDirty','channelOrderNo','cleaningNote','closedInMetrics','hourlyAsNight','lateCheckoutMinutes'];
+    if (!record(rules) || Object.keys(rules).some(k=>!keys.includes(k)) || Object.entries(rules).some(([k,v])=>k==='lateCheckoutMinutes'?!Number.isInteger(v)||v<0||v>720:typeof v!=='boolean')) reject('input');
     next.frontDeskRules = {...(next.frontDeskRules||{}),...rules};
   }
   // 税费设置: service tax (SST) and Malaysia tourism tax. Rates are configurable so the
@@ -1018,6 +1061,51 @@ export function nextInvoiceNumber(state,propertyId,date){
  const seq=Math.max(cfg.startNumber,used.length?Math.max(...used)+1:cfg.startNumber);
  return {seq,year,number:invoiceNumberFor(cfg,seq,year)};
 }
+// 导入中心: one part of an import runs its rows as ordinary commands, all or nothing.
+// The state before the first part is kept so the whole import can be undone, but only
+// until any other change happens.
+function applyImport(state, c) {
+  const propertyId = c.propertyId;
+  if (!state.properties?.some(p => p.id === propertyId)) reject('scope');
+  if (c.type === 'import_rollback') {
+    const undo = state.importUndo;
+    if (!undo || undo.importId !== c.importId || undo.propertyId !== propertyId) reject('import_undo_unavailable');
+    const reason = typeof c.reason === 'string' ? c.reason.trim() : '';
+    if (!reason || reason.length > 500) reject('reason');
+    const restored = JSON.parse(undo.snapshot);
+    restored.imports = (state.imports || []).map(r => r.id === c.importId ? { ...r, rolledBack: { at: c.at, actor: c.actor || 'local', reason } } : r);
+    restored.audit = [{ id: c.id, propertyId, type: c.type, importId: c.importId, actor: c.actor || 'local', at: c.at, reason }, ...(state.audit || [])];
+    delete restored.importUndo;
+    return restored;
+  }
+  if (typeof c.importId !== 'string' || !/^[A-Za-z0-9-]{6,64}$/.test(c.importId) || !importKindList.includes(c.kind)) reject('input');
+  if (!Number.isInteger(c.part) || !Number.isInteger(c.parts) || c.part < 1 || c.part > c.parts || c.parts > 200) reject('input');
+  if (typeof c.fileName !== 'string' || c.fileName.length > 120 || !Array.isArray(c.rows) || !c.rows.length || c.rows.length > 500) reject('input');
+  const prior = state.importUndo && state.importUndo.importId === c.importId ? state.importUndo : null;
+  if (c.part > 1 && (!prior || prior.part !== c.part - 1)) reject('import_sequence');
+  if (c.part === 1 && (state.imports || []).some(r => r.id === c.importId)) reject('duplicate');
+  const clean = { ...state }; delete clean.importUndo;
+  const snapshot = prior ? prior.snapshot : JSON.stringify(clean);
+  let cur = clean, commands = 0;
+  for (const item of c.rows) {
+    if (!item || typeof item !== 'object' || !Number.isInteger(item.row) || !Array.isArray(item.commands) || !item.commands.length || item.commands.length > 5) reject('input');
+    for (const sub of item.commands) {
+      if (!sub || !importSubTypeList.includes(sub.type) || sub.auditOverride !== undefined || typeof sub.id !== 'string' || !sub.id.startsWith(c.importId)) reject('input');
+      try { cur = apply(cur, { ...sub, propertyId, at: c.at, actor: c.actor || 'local' }); }
+      catch (e) { const err = new Error(`import_row:${item.row}:${e.message || 'input'}`); err.code = 'import_row'; throw err; }
+      commands++;
+    }
+  }
+  const next = { ...cur }, entry = (state.imports || []).find(r => r.id === c.importId);
+  const row = entry ? { ...entry, partsDone: c.part, rows: entry.rows + c.rows.length, commands: entry.commands + commands } : { id: c.importId, propertyId, kind: c.kind, fileName: c.fileName, at: c.at, actor: c.actor || 'local', parts: c.parts, partsDone: c.part, rows: c.rows.length, commands };
+  next.imports = [...(state.imports || []).filter(r => r.id !== c.importId), row];
+  next.importUndo = { importId: c.importId, propertyId, part: c.part, snapshot };
+  next.audit = [{ id: c.id, propertyId, type: c.type, importId: c.importId, kind: c.kind, part: c.part, rows: c.rows.length, actor: c.actor || 'local', at: c.at }, ...(cur.audit || [])];
+  return next;
+}
+const importKindList = ['roomTypes', 'rooms', 'customers', 'corporates', 'bookings'];
+const importSubTypeList = ['room_type_save', 'physical_room_save', 'directory_entry_save', 'create', 'payment', 'checkin'];
+export function importLog(state, propertyId) { return (state.imports || []).filter(r => r.propertyId === propertyId).slice().reverse().map(r => ({ ...r, undoable: r.undoable ?? (state.importUndo?.importId === r.id && !r.rolledBack) })); }
 export function taxSettings(state,propertyId){const t=state.properties?.find(p=>p.id===propertyId)?.displayPreferences?.taxes||{};return {sst:{enabled:false,rateBp:800,mode:'added',registrationNo:'',...(t.sst||{})},tourism:{enabled:false,amount:1000,exemptCountries:['MY'],platformCollected:[],...(t.tourism||{})}};}
 // Who owes Malaysia tourism tax on a stay: 'hotel' (we collect), 'platform' (the booking
 // channel already collected it), 'exempt' (Malaysian / PR or exempted with a reason), or null when off.
@@ -1034,7 +1122,16 @@ function postTourismTax(state,order,command){
  if(!nights||!amount)return;
  (order.extraCharges??=[]).push({id:`${command.id}-ttx`,kind:'charge',name:'旅游税 Tourism tax',quantity:nights,unitAmount:amount,businessDate:state.businessDate,at:command.at,actor:command.actor||'local',taxType:'tourism',note:'RM'+(amount/100)+' × '+nights});
 }
-export function frontDeskRules(state,propertyId){const r=state.properties?.find(p=>p.id===propertyId)?.displayPreferences?.frontDeskRules||{};return {blockDirtyCheckin:r.blockDirtyCheckin===true,stayoverDirty:r.stayoverDirty===true,channelOrderNo:r.channelOrderNo!==false,cleaningNote:r.cleaningNote===true};}
+export function frontDeskRules(state,propertyId){const r=state.properties?.find(p=>p.id===propertyId)?.displayPreferences?.frontDeskRules||{};return {blockDirtyCheckin:r.blockDirtyCheckin===true,stayoverDirty:r.stayoverDirty===true,channelOrderNo:r.channelOrderNo!==false,cleaningNote:r.cleaningNote===true,closedInMetrics:r.closedInMetrics===true,hourlyAsNight:r.hourlyAsNight!==false,lateCheckoutMinutes:Number.isInteger(r.lateCheckoutMinutes)?r.lateCheckoutMinutes:0};}
+// 延迟退房判定: minutes past the default check-out time (front-desk settings) on the departure day,
+// counted only once the grace period set in the switches has passed. 0 = not late or rule off.
+export function lateCheckoutMinutes(state,propertyId,order,at,date){
+ const grace=frontDeskRules(state,propertyId).lateCheckoutMinutes;if(!grace||!order||order.hourly||date!==order.end)return 0;
+ const instant=Date.parse(at);if(!Number.isFinite(instant))return 0;
+ const local=new Date(instant+8*3600000),day=local.toISOString().slice(0,10);if(day!==date)return day>date?24*60:0;
+ const time=deskSettings(state,propertyId).frontdesk?.values?.checkoutTime||'12:00',due=Number(time.slice(0,2))*60+Number(time.slice(3,5));
+ const now=local.getUTCHours()*60+local.getUTCMinutes();return now>due+grace?now-due:0;
+}
 function settleFolio(order, command, batchId) {
   const totals=folio(order);
   if(order.folioClosed)reject('folio_closed');
@@ -1534,7 +1631,7 @@ export function reminderForAccount(state,notice,username,at=new Date().toISOStri
 
 // Append-only internal directories. These definitions never price an existing
 // stay or create meal entitlements, hourly bookings, charges or AR postings.
-export const directoryKinds=['tagGroup','tag','corporate','meal','item','hourly','holiday','inspectionItem','mealCategory','customer','quickCategory','invoiceTemplate','noteItem','promoCode','cashierCurrency','consumable'];
+export const directoryKinds=['tagGroup','tag','corporate','meal','item','hourly','holiday','inspectionItem','mealCategory','customer','quickCategory','invoiceTemplate','noteItem','promoCode','cashierCurrency','consumable','paymentMethod'];
 export function directoryEntries(state,propertyId,kind){
  const latest=new Map();for(const row of state.directoryHistory||[])if(row.propertyId===propertyId&&(!kind||row.kind===kind))latest.set(row.entryId,row);return [...latest.values()];
 }
@@ -1582,6 +1679,9 @@ function changeDirectory(state,c){
  if(c.kind==='tag'){
   if(c.groupId&&!rows.some(r=>r.entryId===c.groupId&&r.kind==='tagGroup'))reject('scope');row.groupId=c.groupId||'';
  }
+ // 收款方式 (reference: 财务设置 → 收款方式设置): a named method such as “Airbnb代收” or “DuitNow QR”,
+ // booked as one of the four base methods so cash counts, banking and OTA reconciliation stay intact.
+ if(c.kind==='paymentMethod'){if(c.name.trim().length>40||!['cash','bank','card','ota'].includes(c.base)||typeof c.active!=='boolean')reject('input');Object.assign(row,{base:c.base,active:c.active});}
  if(c.kind==='corporate'){
   for(const key of ['contact','phone']){if(c[key]!==undefined&&(typeof c[key]!=='string'||c[key].length>100))reject('input');row[key]=c[key]||'';}
   // 企业客户 profile (reference: 客户 → 企业客户). All optional so older saves stay valid.

@@ -1,0 +1,65 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {seed,apply,frontDeskRules,lateCheckoutMinutes,isAudited} from '../src/demo-store.js';
+import {dashboard} from '../src/dashboard.js';
+const propertyId='TEST-KL';let seq=0;
+const send=(s,type,extra={})=>apply(s,{propertyId,id:'na-'+(++seq),at:'2027-04-02T03:00:'+String(seq%60).padStart(2,'0')+'Z',date:'2027-04-02',type,...extra});
+const stay=(s,id,resourceId,start,end,extra={})=>send(s,'create',{id,guest:'Synthetic '+id,productId:'room',gender:'any',resourceId,start,end,nightly:10000,country:'MY',...extra});
+test('撤销夜审：只能撤销最近一次、必须写原因，营业日退回，历史保留标记；撤销后可重新夜审',()=>{
+ let s=send(seed(),'business_date_init',{date:'2027-04-02'});
+ assert.throws(()=>send(s,'night_audit_undo',{reason:'x'}),/state/);
+ s=send(s,'night_audit');s=send(s,'night_audit');
+ assert.equal(s.businessDate,'2027-04-04');assert.equal(isAudited(s,'2027-04-03'),true);
+ assert.throws(()=>send(s,'night_audit_undo',{reason:''}),/reason/);
+ s=send(s,'night_audit_undo',{reason:'4/3 漏录一笔消费'});
+ assert.equal(s.businessDate,'2027-04-03');assert.equal(isAudited(s,'2027-04-03'),false);
+ assert.equal(s.nightAudits.length,2);assert.equal(s.nightAudits[1].undone.reason,'4/3 漏录一笔消费');
+ s=send(s,'night_audit_undo',{reason:'再退一天'});assert.equal(s.businessDate,'2027-04-02');
+ assert.throws(()=>send(s,'night_audit_undo',{reason:'no more'}),/state/);
+ s=send(s,'night_audit');assert.equal(s.businessDate,'2027-04-03');assert.equal(s.nightAudits.length,3);
+});
+test('历史批量夜审：逐天关账到指定日期，有异常整批不执行，强制需原因，最多 31 天',()=>{
+ let s=send(seed(),'business_date_init',{date:'2027-04-02'});
+ s=send(s,'night_audit_batch',{through:'2027-04-05'});
+ assert.equal(s.businessDate,'2027-04-06');assert.equal(s.nightAudits.length,4);
+ assert.deepEqual(s.nightAudits.map(a=>a.businessDate),['2027-04-02','2027-04-03','2027-04-04','2027-04-05']);
+ assert.ok(s.nightAudits.every(a=>a.batchId===s.nightAudits[0].batchId));
+ assert.throws(()=>send(s,'night_audit_batch',{through:'2027-04-01'}),/date/);
+ assert.throws(()=>send(s,'night_audit_batch',{through:'2027-06-01'}),/date_range/);
+ s=stay(s,'noshow','TEST-KL-R1','2027-04-06','2027-04-08');
+ assert.throws(()=>send(s,'night_audit_batch',{through:'2027-04-07'}),/night_audit_exceptions/);
+ assert.equal(s.businessDate,'2027-04-06');
+ assert.throws(()=>send(s,'night_audit_batch',{through:'2027-04-07',force:true,reason:''}),/reason/);
+ s=send(s,'night_audit_batch',{through:'2027-04-07',force:true,reason:'客人未到，次日处理'});
+ assert.equal(s.businessDate,'2027-04-08');assert.equal(s.nightAudits.at(-1).forced,true);
+});
+test('延迟退房判定：超过默认退房时间加宽限才记录；关闭时不判定',()=>{
+ let s=send(seed(),'business_date_init',{date:'2027-04-01'});
+ s=stay(s,'late','TEST-KL-R2','2027-04-01','2027-04-02');
+ const o=()=>s.orders.find(x=>x.id==='late');
+ assert.equal(lateCheckoutMinutes(s,propertyId,o(),'2027-04-02T06:00:00Z','2027-04-02'),0);
+ s=send(s,'display_preferences_save',{preferences:{frontDeskRules:{lateCheckoutMinutes:30}}});
+ assert.equal(frontDeskRules(s,propertyId).lateCheckoutMinutes,30);
+ // 12:00 default; 12:20 inside grace, 13:05 late by 65 min (Kuala Lumpur = UTC+8)
+ assert.equal(lateCheckoutMinutes(s,propertyId,o(),'2027-04-02T04:20:00Z','2027-04-02'),0);
+ assert.equal(lateCheckoutMinutes(s,propertyId,o(),'2027-04-02T05:05:00Z','2027-04-02'),65);
+ s=send(s,'checkin',{orderId:'late',date:'2027-04-01'});s=send(s,'payment',{orderId:'late',kind:'payment',amount:10000,method:'cash'});
+ s=apply(s,{propertyId,id:'na-co',at:'2027-04-02T05:05:00Z',date:'2027-04-02',type:'checkout',orderId:'late'});
+ assert.equal(o().lateCheckout.minutes,65);
+ assert.throws(()=>send(s,'display_preferences_save',{preferences:{frontDeskRules:{lateCheckoutMinutes:-5}}}),/input/);
+});
+test('经营指标：关房是否计入可售房数、钟点房是否计入间夜',()=>{
+ let s=send(seed(),'business_date_init',{date:'2027-04-02'});
+ const room=()=>dashboard(s,propertyId,'2027-04-02').today.room;
+ assert.equal(room().available,10);
+ s=send(s,'block',{resourceId:'TEST-KL-R3',start:'2027-04-02',end:'2027-04-03',reason:'维修',kind:'out_of_service'});
+ const closed=room().available;assert.ok(closed<10);
+ s=send(s,'display_preferences_save',{preferences:{frontDeskRules:{closedInMetrics:true}}});
+ assert.equal(room().available,10);
+ s=stay(s,'night','TEST-KL-R1','2027-04-02','2027-04-03');
+ assert.equal(room().sold,1);
+ const hourly=s.orders.find(o=>o.id==='night');hourly.hourly={hours:3};
+ assert.equal(room().sold,1);
+ s=send(s,'display_preferences_save',{preferences:{frontDeskRules:{hourlyAsNight:false}}});
+ assert.equal(room().sold,0);
+});
