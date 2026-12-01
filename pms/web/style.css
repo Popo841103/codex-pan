@@ -67,6 +67,6 @@ main{max-width:none}.calendar-panel{padding:16px}.calendar-actions{display:flex;
 /* 按房间按日明细 */
 .daily-matrix th,.daily-matrix td{white-space:nowrap;text-align:right}
 .daily-matrix th[rowspan],.daily-matrix td.room-label{text-align:left;vertical-align:top}
-.daily-matrix tr.subtotal td,.daily-matrix tr.total td,.daily-matrix tr.total th{font-weight:600;background:#f4f6fa}
+.daily-matrix tr.subtotal td,.daily-matrix tr.total td,.daily-matrix tr.total th{font-weight:600;background:var(--brand-soft)}
 .daily-view>summary{cursor:pointer;font-weight:600;margin:.5rem 0}
-.daily-trend{max-width:100%;border:1px solid #e3e7ee;border-radius:6px;background:#fff}
+.daily-trend{max-width:100%;border:1px solid var(--brand-border);border-radius:6px;background:#fff}

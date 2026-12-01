@@ -64,7 +64,7 @@ let displayPrice=(()=>{try{return localStorage.getItem('jovian.calendarPrice')==
 let calendarScheme=(()=>{try{const v=localStorage.getItem('jovian.calendarScheme');return calendarSchemes.includes(v)?v:'status';}catch{return 'status';}})();
 let calendarSpan=30, calendarProduct='all', calendarGender='all', calendarRoomType='all', calendarRoomGroup='all', calendarQuery='', calendarGroup='product';
 const $ = s => document.querySelector(s);
-const t = k => words[lang][k] || k;
+const t = k => words[lang][k] || (typeof k==='string'&&/^c-[a-z0-9]{3,24}$/.test(k)&&typeof state!=='undefined'&&state?channelSources(state,propertyId).find(r=>r.sourceId===k)?.name||k:k);
 const escape = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 function displayPreferences(){return state.properties.find(p=>p.id===propertyId)?.displayPreferences||{};}
@@ -77,13 +77,14 @@ function paymentOptions(defaults=paymentMethodIds){
  return opts(base)+named.map(r=>`<option value="pm:${escape(r.entryId)}">${escape(r.name)}（${escape(t(r.base))}）</option>`).join('');
 }
 function paymentMethodValue(value){if(!String(value).startsWith('pm:'))return {method:value};const r=directoryEntries(state,propertyId,'paymentMethod').find(x=>x.entryId===value.slice(3));return r?{method:r.base,methodId:r.entryId}:{method:value};}
-function channelChoices(keep){const rows=channelSources(state,propertyId);return configuredIds('channels',sourceValues,{keep}).filter(id=>id===keep||!rows.some(r=>r.sourceId===id&&!r.active));}
+function allSources(){return [...sourceValues,...channelSources(state,propertyId).filter(r=>/^c-/.test(r.sourceId)).map(r=>r.sourceId)];}
+function channelChoices(keep){const rows=channelSources(state,propertyId);return configuredIds('channels',allSources(),{keep}).filter(id=>id===keep||!rows.some(r=>r.sourceId===id&&!r.active));}
 function showOperationsDisplay(){
   $('#content').innerHTML='<div id="operations-display-root"></div>';
   const rooms=state.physicalRooms.filter(room=>room.propertyId===propertyId&&!room.archived);
   const types=state.roomTypes.filter(type=>type.propertyId===propertyId&&!type.archived)
     .sort((a,b)=>a.sortOrder-b.sortOrder).map(type=>({id:type.id,label:typeName(type,lang,type.id)}));
-  bindOperationsDisplay($('#operations-display-root'),{preferences:displayPreferences(),rooms,types,payments:paymentMethodIds,channels:sourceValues,t,
+  bindOperationsDisplay($('#operations-display-root'),{preferences:displayPreferences(),rooms,types,payments:paymentMethodIds,channels:allSources(),t,
     editable:can('display_preferences_save'),errorText,save:preferences=>commit({type:'display_preferences_save',preferences})});
   renderFrontDeskRules();
 }
@@ -824,7 +825,7 @@ function render() {
   if(view==='parityWorkspace')runParityQuery();
   if(['home','nightAudit','nightAuditSettings'].includes(view))$('#content').insertAdjacentHTML('beforeend',auditReadPanel({state:nightAuditState(),propertyId,lang,escape,compact:view==='home'}));
   if(view==='channels')$('#content').insertAdjacentHTML('beforeend',bookingPreparationPanel({state,propertyId,from:businessDate(),to:businessDate(),lang,escape}));
-  if(['channels','resourcesSettings'].includes(view))$('#content').insertAdjacentHTML('beforeend',internalSourcePanel({state,propertyId,lang,admin:!backend.shared||backend.user?.role==='admin'&&can('display_preferences_save')&&can('room_type_save'),sources:sourceValues,escape}));
+  if(['channels','resourcesSettings'].includes(view))$('#content').insertAdjacentHTML('beforeend',internalSourcePanel({state,propertyId,lang,admin:!backend.shared||backend.user?.role==='admin'&&can('display_preferences_save')&&can('room_type_save'),sources:allSources(),escape}));
   if(['home','channels'].includes(view))$('#content').insertAdjacentHTML('beforeend',deskPanel({state,propertyId,lang,admin:backend.shared?backend.user?.role==='admin':true,escape,compact:view==='home'}));
   if(['customers','resourcesSettings','parityWorkspace'].includes(view)){const admin=backend.shared?backend.user?.role==='admin':true;$('#content').insertAdjacentHTML('beforeend',directoryPanel({state,propertyId,lang,admin,escape})+operationsPanel({state,propertyId,lang,admin,escape})+completionPanel({state,propertyId,lang,admin,escape})+deskPanel({state,propertyId,lang,admin,escape}));updateInspectionItems();}
   loadInternalContent(document.querySelector('[data-internal-command="booking_content_save"]'));

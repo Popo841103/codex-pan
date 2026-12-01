@@ -432,6 +432,7 @@ export function apply(state, command) {
   if(['create','create_reservation','edit'].includes(type)){
    const source=command.source||'direct';
    if((type!=='edit'||source!==order?.source)&&channelSources(next,propertyId).some(r=>r.sourceId===source&&!r.active))reject('source_disabled');
+   if((type!=='edit'||source!==order?.source)&&customSourcePattern.test(source)&&!channelSources(next,propertyId).some(r=>r.sourceId===source&&r.active))reject('source_disabled');
   }
 
   // Keep the previous commission so the local reducer's audit tells the same
@@ -961,7 +962,9 @@ export function apply(state, command) {
 
 const text = (value, max) => { if(typeof value !== 'string' || value.length > max) reject('input'); return value; };
 const money = value => { if (!Number.isSafeInteger(value) || value < 0 || value > 100000000) reject('amount'); return value; };
-const validSource = value => { if (!['direct','walkin','booking','airbnb','agoda','tripcom','expedia','traveloka','tiket','bookingengine','chinesesite','rednote','neppan','hostelworld','tujia','vrbo','xiaozhu','temairazu','rakuten','klook','other'].includes(value)) reject('input'); return value; };
+// 自定义渠道 (reference: 渠道设置 → 新增渠道): ids of the form c-xxxx, created through channel_source_save.
+export const customSourcePattern=/^c-[a-z0-9]{3,24}$/;
+const validSource = value => { if (customSourcePattern.test(value)) return value; if (!['direct','walkin','booking','airbnb','agoda','tripcom','expedia','traveloka','tiket','bookingengine','chinesesite','rednote','neppan','hostelworld','tujia','vrbo','xiaozhu','temairazu','rakuten','klook','other'].includes(value)) reject('input'); return value; };
 function saveDisplayPreferences(state, {propertyId, preferences}) {
   const property = state.properties.find(row => row.id === propertyId);
   const fields = ['groups','roomTypeOrder','roomOrder','groupOrder','payments','channels','advanceCard','frontDeskRules','taxes','printing','invoicing'];
