@@ -416,7 +416,10 @@ function applySmartLock(state,c){
 }
 
 export function apply(state, command) {
+  if (command.type === 'import_batch' || command.type === 'import_rollback') return applyImport(state, command);
   let next = upgradeBusinessDay(upgradeCatalog(state));
+  // Any other change ends the chance to undo the last import as a whole.
+  if (next.importUndo) delete next.importUndo;
   for (const o of next.orders) { o.nightly ??= 0; o.transactions ??= []; o.notes ??= ''; o.source ??= 'direct'; o.locked ??= false; }
   const { type, propertyId } = command;
   const lastClosed=lastAudit(next)?.businessDate;
@@ -1046,6 +1049,51 @@ export function nextInvoiceNumber(state,propertyId,date){
  const seq=Math.max(cfg.startNumber,used.length?Math.max(...used)+1:cfg.startNumber);
  return {seq,year,number:invoiceNumberFor(cfg,seq,year)};
 }
+// 导入中心: one part of an import runs its rows as ordinary commands, all or nothing.
+// The state before the first part is kept so the whole import can be undone, but only
+// until any other change happens.
+function applyImport(state, c) {
+  const propertyId = c.propertyId;
+  if (!state.properties?.some(p => p.id === propertyId)) reject('scope');
+  if (c.type === 'import_rollback') {
+    const undo = state.importUndo;
+    if (!undo || undo.importId !== c.importId || undo.propertyId !== propertyId) reject('import_undo_unavailable');
+    const reason = typeof c.reason === 'string' ? c.reason.trim() : '';
+    if (!reason || reason.length > 500) reject('reason');
+    const restored = JSON.parse(undo.snapshot);
+    restored.imports = (state.imports || []).map(r => r.id === c.importId ? { ...r, rolledBack: { at: c.at, actor: c.actor || 'local', reason } } : r);
+    restored.audit = [{ id: c.id, propertyId, type: c.type, importId: c.importId, actor: c.actor || 'local', at: c.at, reason }, ...(state.audit || [])];
+    delete restored.importUndo;
+    return restored;
+  }
+  if (typeof c.importId !== 'string' || !/^[A-Za-z0-9-]{6,64}$/.test(c.importId) || !importKindList.includes(c.kind)) reject('input');
+  if (!Number.isInteger(c.part) || !Number.isInteger(c.parts) || c.part < 1 || c.part > c.parts || c.parts > 200) reject('input');
+  if (typeof c.fileName !== 'string' || c.fileName.length > 120 || !Array.isArray(c.rows) || !c.rows.length || c.rows.length > 500) reject('input');
+  const prior = state.importUndo && state.importUndo.importId === c.importId ? state.importUndo : null;
+  if (c.part > 1 && (!prior || prior.part !== c.part - 1)) reject('import_sequence');
+  if (c.part === 1 && (state.imports || []).some(r => r.id === c.importId)) reject('duplicate');
+  const clean = { ...state }; delete clean.importUndo;
+  const snapshot = prior ? prior.snapshot : JSON.stringify(clean);
+  let cur = clean, commands = 0;
+  for (const item of c.rows) {
+    if (!item || typeof item !== 'object' || !Number.isInteger(item.row) || !Array.isArray(item.commands) || !item.commands.length || item.commands.length > 5) reject('input');
+    for (const sub of item.commands) {
+      if (!sub || !importSubTypeList.includes(sub.type) || sub.auditOverride !== undefined || typeof sub.id !== 'string' || !sub.id.startsWith(c.importId)) reject('input');
+      try { cur = apply(cur, { ...sub, propertyId, at: c.at, actor: c.actor || 'local' }); }
+      catch (e) { const err = new Error(`import_row:${item.row}:${e.message || 'input'}`); err.code = 'import_row'; throw err; }
+      commands++;
+    }
+  }
+  const next = { ...cur }, entry = (state.imports || []).find(r => r.id === c.importId);
+  const row = entry ? { ...entry, partsDone: c.part, rows: entry.rows + c.rows.length, commands: entry.commands + commands } : { id: c.importId, propertyId, kind: c.kind, fileName: c.fileName, at: c.at, actor: c.actor || 'local', parts: c.parts, partsDone: c.part, rows: c.rows.length, commands };
+  next.imports = [...(state.imports || []).filter(r => r.id !== c.importId), row];
+  next.importUndo = { importId: c.importId, propertyId, part: c.part, snapshot };
+  next.audit = [{ id: c.id, propertyId, type: c.type, importId: c.importId, kind: c.kind, part: c.part, rows: c.rows.length, actor: c.actor || 'local', at: c.at }, ...(cur.audit || [])];
+  return next;
+}
+const importKindList = ['roomTypes', 'rooms', 'customers', 'corporates', 'bookings'];
+const importSubTypeList = ['room_type_save', 'physical_room_save', 'directory_entry_save', 'create', 'payment', 'checkin'];
+export function importLog(state, propertyId) { return (state.imports || []).filter(r => r.propertyId === propertyId).slice().reverse().map(r => ({ ...r, undoable: r.undoable ?? (state.importUndo?.importId === r.id && !r.rolledBack) })); }
 export function taxSettings(state,propertyId){const t=state.properties?.find(p=>p.id===propertyId)?.displayPreferences?.taxes||{};return {sst:{enabled:false,rateBp:800,mode:'added',registrationNo:'',...(t.sst||{})},tourism:{enabled:false,amount:1000,exemptCountries:['MY'],platformCollected:[],...(t.tourism||{})}};}
 // Who owes Malaysia tourism tax on a stay: 'hotel' (we collect), 'platform' (the booking
 // channel already collected it), 'exempt' (Malaysian / PR or exempted with a reason), or null when off.
