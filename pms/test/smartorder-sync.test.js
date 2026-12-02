@@ -126,3 +126,17 @@ test('网页配置：只有管理员能存；密钥加密存库、永不返回�
  assert.equal(status.lastReport.created,1);assert.equal(status.enabled,true);assert.ok(!JSON.stringify(status).includes('TEST-SECRET'));
  assert.throws(()=>smartOrderStatus(store,staff,propertyId),/forbidden/);
 });
+
+test('按 31 天一段分段查询（SmartOrder 限制跨度）',async t=>{
+ const store=new Store(':memory:');store.seedTestProperties();t.after(()=>store.close());
+ store.createUser({username:'sync-win',password:'TEST sync password 123',role:'admin',propertyIds:[propertyId]});
+ const spans=[];const fetch=async(url,init)=>{const ok=b=>({ok:true,status:200,json:async()=>b});
+  if(url.endsWith('/auth/token'))return ok({access_token:'t',expires_in:1800});
+  const b=JSON.parse(init.body);
+  if(url.includes('/order/search')){const d=(Date.parse(b.endDate)-Date.parse(b.beginDate))/864e5;spans.push(d);if(d>30)return ok({code:'2',msg:'跨度不能超过31天'});
+   return ok({code:'1',data:{list:url.endsWith('history')?[]:(b.beginDate==='2026-11-01'?['SO1001']:[]),boolLastPage:true,pages:1}});}
+  return ok({code:'1',data:order()});};
+ const client=new SmartOrderClient({clientId:'a',clientSecret:'b',fetch});
+ const r=await runSmartOrderSync({store,client,username:'sync-win',propertyId,hotelNum:'1',dryRun:true,now:Date.parse('2026-12-01T00:00:00Z')});
+ assert.equal(r.orders,1);assert.deepEqual(r.errors,[]);assert.ok(spans.length>10&&spans.every(d=>d<=30));
+});

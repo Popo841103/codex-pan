@@ -59,17 +59,22 @@ const key = (...parts) => 'so-' + createHash('sha256').update(parts.join('|')).d
 // 一次同步：取退房日 ≥ since 的所有订单（近 90 天创建 + 更早创建的历史单），逐单写成镜像。
 // dryRun 时只读取并翻译，不写 JOVIAN。
 export async function runSmartOrderSync({ store, client, username, propertyId, hotelNum, since = SYNC_START, dryRun = false, now = Date.now(), until }) {
-  const endDate = until || addDays(todayMy(now), 400);
+  const endDate = until || addDays(todayMy(now), 365);
   const runId = 'run-' + new Date(now).toISOString().replace(/[^0-9]/g, '').slice(0, 14);
   const report = { runId, since, endDate, dryRun, orders: 0, created: 0, updated: 0, unchanged: 0, stays: 0, problems: [], errors: [] };
   const user = store.db.prepare('SELECT * FROM users WHERE username=? AND active=1').get(username);
   if (!user) throw new SmartOrderError('config', `同步账号 ${username} 不存在或已停用`);
   if (!store.db.prepare('SELECT 1 FROM properties WHERE id=?').get(propertyId)) throw new SmartOrderError('config', `门店 ${propertyId} 不存在`);
-  const recent = await client.orderNums({ hotelNum, beginDate: since, endDate });
-  let older = [];
-  try { older = await client.orderNums({ hotelNum, beginDate: since, endDate, history: true }); }
-  catch (e) { report.errors.push({ orderNum: null, error: 'history: ' + e.message }); }
-  const nums = [...new Set([...recent, ...older])];
+  // SmartOrder 每次查询的日期跨度最多 31 天，所以按 31 天一段分段查。
+  const windows = [];
+  for (let b = since; b <= endDate; b = addDays(b, 31)) { const e = addDays(b, 30); windows.push([b, e < endDate ? e : endDate]); }
+  const found = [];
+  for (const [beginDate, end] of windows) {
+    found.push(...await client.orderNums({ hotelNum, beginDate, endDate: end }));
+    try { found.push(...await client.orderNums({ hotelNum, beginDate, endDate: end, history: true })); }
+    catch (e) { if (!report.errors.some(x => x.orderNum === null)) report.errors.push({ orderNum: null, error: 'history: ' + e.message }); }
+  }
+  const nums = [...new Set(found)];
   report.orders = nums.length;
   for (const orderNum of nums) {
     let detail;
