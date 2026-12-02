@@ -1,0 +1,114 @@
+// SmartOrder Open API → JOVIAN 镜像同步（服务端）。
+// 只调用 SmartOrder 的查询接口（token / order search / order detail），从不调用任何写接口。
+// 凭证只从环境变量读取：SMARTORDER_CLIENT_ID / SMARTORDER_CLIENT_SECRET，绝不写进代码、日志或数据库。
+import { createHash } from 'node:crypto';
+import { syncCommand, SYNC_START } from '../src/smartorder-sync.js';
+
+export const SMARTORDER_BASE = 'https://openapi.smartorder.ai';
+const SEARCH = '/pms/api/v3/order/search', HISTORY = '/pms/api/v3/order/search/history', DETAIL = '/pms/api/v3/order/detail';
+
+export class SmartOrderError extends Error {
+  constructor(code, message) { super(message); this.code = code; }
+}
+
+export class SmartOrderClient {
+  #secret;
+  constructor({ clientId, clientSecret, base = SMARTORDER_BASE, fetch = globalThis.fetch, now = () => Date.now() }) {
+    if (!clientId || !clientSecret) throw new SmartOrderError('config', '缺少 SMARTORDER_CLIENT_ID / SMARTORDER_CLIENT_SECRET');
+    this.clientId = clientId; this.#secret = clientSecret; this.base = base; this.fetch = fetch; this.now = now; this.token = null; this.calls = 0;
+  }
+  async accessToken() {
+    if (this.token && this.token.expires > this.now() + 60000) return this.token.value;
+    const res = await this.fetch(this.base + '/auth/token', {
+      method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: this.clientId, client_secret: this.#secret, grant_type: 'client_credentials' }).toString(),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok || !body.access_token) throw new SmartOrderError('auth', `取 token 失败（HTTP ${res.status}${body.error ? ' ' + body.error : ''}）`);
+    this.token = { value: body.access_token, expires: this.now() + (Number(body.expires_in) || 1800) * 1000 };
+    return this.token.value;
+  }
+  async post(path, payload, retry = true) {
+    const token = await this.accessToken();
+    this.calls++;
+    const res = await this.fetch(this.base + path, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify(payload) });
+    if (res.status === 401 && retry) { this.token = null; return this.post(path, payload, false); }
+    if (res.status === 403) throw new SmartOrderError('forbidden', '应用没有这家酒店的访问权限（HTTP 403）');
+    const body = await res.json().catch(() => null);
+    if (!res.ok || !body) throw new SmartOrderError('http', `${path} HTTP ${res.status}`);
+    if (String(body.code) !== '1') throw new SmartOrderError('api', `${path} 返回 ${body.code} ${body.msg || ''}`.trim());
+    return body.data;
+  }
+  // 翻页取订单号；history 为 true 时查 90 天前创建的订单。
+  async orderNums({ hotelNum, beginDate, endDate, history = false, maxPages = 200 }) {
+    const nums = [];
+    for (let pageNum = 1; pageNum <= maxPages; pageNum++) {
+      const page = await this.post(history ? HISTORY : SEARCH, { hotelNum: Number(hotelNum), dateType: 3, beginDate, endDate, pageNum });
+      nums.push(...(page?.list || []).filter(n => typeof n === 'string' && n));
+      if (!page || page.boolLastPage || page.empty || pageNum >= (page.pages || 1)) break;
+    }
+    return nums;
+  }
+  detail(hotelNum, orderNum) { return this.post(DETAIL, { hotelNum: Number(hotelNum), orderNum }); }
+}
+
+const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+const todayMy = now => new Date(now + 8 * 3600000).toISOString().slice(0, 10);
+const key = (...parts) => 'so-' + createHash('sha256').update(parts.join('|')).digest('hex').slice(0, 40);
+
+// 一次同步：取退房日 ≥ since 的所有订单（近 90 天创建 + 更早创建的历史单），逐单写成镜像。
+// dryRun 时只读取并翻译，不写 JOVIAN。
+export async function runSmartOrderSync({ store, client, username, propertyId, hotelNum, since = SYNC_START, dryRun = false, now = Date.now(), until }) {
+  const endDate = until || addDays(todayMy(now), 400);
+  const runId = 'run-' + new Date(now).toISOString().replace(/[^0-9]/g, '').slice(0, 14);
+  const report = { runId, since, endDate, dryRun, orders: 0, created: 0, updated: 0, unchanged: 0, stays: 0, problems: [], errors: [] };
+  const user = store.db.prepare('SELECT * FROM users WHERE username=? AND active=1').get(username);
+  if (!user) throw new SmartOrderError('config', `同步账号 ${username} 不存在或已停用`);
+  if (!store.db.prepare('SELECT 1 FROM properties WHERE id=?').get(propertyId)) throw new SmartOrderError('config', `门店 ${propertyId} 不存在`);
+  const recent = await client.orderNums({ hotelNum, beginDate: since, endDate });
+  let older = [];
+  try { older = await client.orderNums({ hotelNum, beginDate: since, endDate, history: true }); }
+  catch (e) { report.errors.push({ orderNum: null, error: 'history: ' + e.message }); }
+  const nums = [...new Set([...recent, ...older])];
+  report.orders = nums.length;
+  for (const orderNum of nums) {
+    let detail;
+    try { detail = await client.detail(hotelNum, orderNum); }
+    catch (e) { report.errors.push({ orderNum, error: e.message }); continue; }
+    const row = store.db.prepare('SELECT revision, body FROM properties WHERE id=?').get(propertyId);
+    const { command, problems } = syncCommand(JSON.parse(row.body), propertyId, detail, runId);
+    report.problems.push(...problems.map(p => ({ orderNum, ...p })));
+    if (!command) continue;
+    report.stays += command.stays.length;
+    if (dryRun) continue;
+    try {
+      store.command(user, { key: key(runId, propertyId, orderNum), expectedRevision: row.revision, command });
+      const entry = JSON.parse(store.db.prepare('SELECT body FROM properties WHERE id=?').get(propertyId).body).externalSyncs?.[0] || {};
+      report.created += entry.created || 0; report.updated += entry.updated || 0; report.unchanged += entry.unchanged || 0;
+    } catch (e) {
+      if (e.message === 'external_unchanged') { report.unchanged += command.stays.length; continue; }
+      report.errors.push({ orderNum, error: e.message || String(e) });
+    }
+  }
+  return report;
+}
+
+// 在 PMS 服务进程里定时同步（避免第二个进程同时写 SQLite）。只有环境变量齐全时才启动。
+export function startSmartOrderSync(store, env = process.env, { log = console.log, setTimer = setInterval } = {}) {
+  const { SMARTORDER_CLIENT_ID: clientId, SMARTORDER_CLIENT_SECRET: clientSecret, SMARTORDER_HOTEL_ID: hotelNum, SMARTORDER_PROPERTY_ID: propertyId, SMARTORDER_SYNC_USER: username } = env;
+  if (!clientId || !clientSecret || !hotelNum || !propertyId || !username) return null;
+  const minutes = Math.max(5, Number(env.SMARTORDER_SYNC_MINUTES) || 10);
+  const client = new SmartOrderClient({ clientId, clientSecret });
+  let running = false;
+  const tick = async () => {
+    if (running) return; running = true;
+    try {
+      const r = await runSmartOrderSync({ store, client, username, propertyId, hotelNum, since: env.SMARTORDER_SYNC_SINCE || SYNC_START });
+      log(`[smartorder] ${r.runId} 订单 ${r.orders}，新增 ${r.created}，更新 ${r.updated}，无变化 ${r.unchanged}，未映射 ${r.problems.length}，错误 ${r.errors.length}`);
+      for (const e of r.errors.slice(0, 5)) log(`[smartorder] 错误 ${e.orderNum || ''} ${e.error}`);
+    } catch (e) { log(`[smartorder] 同步失败：${e.message}`); }
+    finally { running = false; }
+  };
+  tick();
+  return setTimer(tick, minutes * 60000);
+}
