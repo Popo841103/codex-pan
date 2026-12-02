@@ -4,6 +4,7 @@ import {request as httpsRequest} from 'node:https';
 import {isIP} from 'node:net';
 import {CheckinError} from './self-checkin.js';
 import {MessagingError} from './nobeds-messages.js';
+import {smartOrderStatus,saveSmartOrderConfig,runSmartOrderFromWeb,SmartOrderConfigError} from './smartorder-sync.js';
 import {SupportError} from './support.js';
 import {createHash} from 'node:crypto';
 import { createServer } from 'node:http';
@@ -505,6 +506,14 @@ export function makeServer(store, { publicOrigin, recovery = null, listingReader
           if(!Array.isArray(input.urls)||input.urls.length<1||input.urls.length>10)throw new ServiceError(400,'input');
           const rows=[];for(const url of input.urls){try{rows.push(await listingReader(url));}catch{rows.push({url:String(url).slice(0,2048),status:'unreadable',title:'',description:'',capacity:null,photos:[]});}}
           return json(res,200,{rows});
+        }
+        // SmartOrder 只读同步：管理员在设置页配置、试运行、启用；密钥只进不出。
+        if(path.startsWith('/api/smartorder')){
+          try{
+            if(path==='/api/smartorder'&&req.method==='GET')return json(res,200,smartOrderStatus(store,session.user,url.searchParams.get('propertyId')));
+            if(path==='/api/smartorder/config'&&req.method==='POST')return json(res,200,saveSmartOrderConfig(store,session.user,await body(req)));
+            if(path==='/api/smartorder/run'&&req.method==='POST')return json(res,200,await runSmartOrderFromWeb(store,session.user,await body(req)));
+          }catch(e){if(e instanceof SmartOrderConfigError)throw new ServiceError(e.status,e.code);throw e;}
         }
         if(path==='/api/state'&&req.method==='GET')return json(res,200,store.read(session.user));
         if(path==='/api/commands'&&req.method==='POST')return json(res,200,store.command(session.user,await body(req)));

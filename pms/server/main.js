@@ -3,7 +3,7 @@ import {NobedsMessages,loadMessagingConfig} from './nobeds-messages.js';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { dirname,resolve } from 'node:path';
 import { Store } from './store.js';
-import { startSmartOrderSync } from './smartorder-sync.js';
+import { startSmartOrderSync, startConfiguredSync, ensureSmartOrderTable } from './smartorder-sync.js';
 import { makeServer,validatePublicOrigin } from './http.js';
 const publicOrigin=validatePublicOrigin(process.env.PMS_PUBLIC_ORIGIN);
 const path=resolve(process.env.PMS_DB || '.data/jovian.sqlite');
@@ -16,7 +16,11 @@ try{recovery=JSON.parse(readFileSync(new URL('./account-recovery.json',import.me
 const server=makeServer(store,{publicOrigin,recovery});
 // SmartOrder 只读镜像：只有 SMARTORDER_* 环境变量齐全时才启动，否则什么都不做。
 const syncTimer=startSmartOrderSync(store);
+// 管理员在网页里配置的 SmartOrder 同步：密钥用单独的本机密钥文件加密后存库。
+ensureSmartOrderTable(store.db);
+store.integrationKey=loadOrCreateGuestKey(resolve(dirname(path),'integrations.key'),{allowCreate:true});
+const webSyncTimer=startConfiguredSync(store,{minutes:Number(process.env.SMARTORDER_SYNC_MINUTES)||10});
 const port=Number(process.env.PMS_PORT||8010);
 server.listen(port,'127.0.0.1',()=>console.log(`JOVIAN PMS test service: ${publicOrigin||'http://127.0.0.1:'+server.address().port}/web/`));
-const stop=()=>{if(syncTimer)clearInterval(syncTimer);server.close(()=>{store.close();process.exit(0);});};
+const stop=()=>{if(syncTimer)clearInterval(syncTimer);clearInterval(webSyncTimer);server.close(()=>{store.close();process.exit(0);});};
 process.on('SIGINT',stop);process.on('SIGTERM',stop);
