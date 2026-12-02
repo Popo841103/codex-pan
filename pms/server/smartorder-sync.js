@@ -92,7 +92,7 @@ export async function runSmartOrderSync({ store, client, username, propertyId, h
       report.created += entry.created || 0; report.updated += entry.updated || 0; report.unchanged += entry.unchanged || 0;
     } catch (e) {
       if (e.message === 'external_unchanged') { report.unchanged += command.stays.length; continue; }
-      report.errors.push({ orderNum, error: e.message || String(e) });
+      report.errors.push({ orderNum, error: e.message || String(e), stays: command.stays.map(x => `${x.externalRoom || x.resourceId || '?'} ${x.start}~${x.end} ${x.status}`) });
     }
   }
   return report;
