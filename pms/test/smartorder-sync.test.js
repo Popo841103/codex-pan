@@ -99,3 +99,30 @@ test('服务端同步：401 自动换 token 重试一次；缺凭证直接报错
  assert.throws(()=>new SmartOrderClient({clientId:'a'}),/SMARTORDER_CLIENT_SECRET/);
  void randomUUID;
 });
+
+test('网页配置：只有管理员能存；密钥加密存库、永不返回；试运行不写入，正式同步写入',async t=>{
+ const {saveSmartOrderConfig,smartOrderStatus,runConfiguredSync}=await import('../server/smartorder-sync.js');
+ const store=new Store(':memory:');store.seedTestProperties();t.after(()=>store.close());
+ store.integrationKey=Buffer.alloc(32,7);
+ store.createUser({username:'so-admin',password:'TEST so admin pass 123',role:'admin',propertyIds:[propertyId]});
+ store.createUser({username:'so-staff',password:'TEST so staff pass 123',role:'operations',propertyIds:[propertyId]});
+ const admin={id:store.db.prepare("SELECT id FROM users WHERE username='so-admin'").get().id};
+ const staff={id:store.db.prepare("SELECT id FROM users WHERE username='so-staff'").get().id};
+ assert.throws(()=>saveSmartOrderConfig(store,staff,{propertyId,clientId:'client-1',clientSecret:'TEST-SECRET-NOT-REAL',hotelNum:'1'}),/forbidden/);
+ assert.throws(()=>saveSmartOrderConfig(store,admin,{propertyId,clientId:'client-1',hotelNum:'1'}),/secret_required/);
+ const st=saveSmartOrderConfig(store,admin,{propertyId,clientId:'client-123456',clientSecret:'TEST-SECRET-NOT-REAL',hotelNum:'1',enabled:false});
+ assert.equal(st.configured,true);assert.equal(st.clientId,'cli***456');
+ const raw=JSON.stringify(store.db.prepare('SELECT * FROM smartorder_config').all());
+ assert.ok(!raw.includes('TEST-SECRET-NOT-REAL'));assert.ok(!JSON.stringify(smartOrderStatus(store,admin,propertyId)).includes('TEST-SECRET'));
+ // 不改密钥再次保存：保留原密钥
+ saveSmartOrderConfig(store,admin,{propertyId,clientId:'',hotelNum:'1',enabled:true});
+ const seen=[];const api=fakeApi({SO1001:order()},{secretSeen:seen});
+ const dry=await runConfiguredSync(store,propertyId,{dryRun:true,fetchImpl:api.fetch,now:Date.parse('2026-12-01T00:00:00Z')});
+ assert.equal(dry.stays,1);assert.equal(store.db.prepare('SELECT revision FROM properties WHERE id=?').get(propertyId).revision,0);
+ assert.ok(seen[0].includes('client_secret=TEST-SECRET-NOT-REAL')&&seen[0].includes('client_id=client-123456'));
+ const live=await runConfiguredSync(store,propertyId,{fetchImpl:api.fetch,now:Date.parse('2026-12-01T00:00:00Z')});
+ assert.equal(live.created,1);
+ const status=smartOrderStatus(store,admin,propertyId);
+ assert.equal(status.lastReport.created,1);assert.equal(status.enabled,true);assert.ok(!JSON.stringify(status).includes('TEST-SECRET'));
+ assert.throws(()=>smartOrderStatus(store,staff,propertyId),/forbidden/);
+});
