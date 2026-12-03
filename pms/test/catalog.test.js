@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { seed, apply, preview } from '../src/demo-store.js';
+import { seed, apply, preview, folio } from '../src/demo-store.js';
 import { upgradeCatalog, saleResources } from '../src/catalog.js';
 import { Store } from '../server/store.js';
 import { makeServer } from '../server/http.js';
@@ -77,6 +77,47 @@ test('resource edits preserve occupancy and cannot remove the room type of a pen
   const updated=apply(state,command('resource_update',{resourceId:'test-dorm-unit-1',roomTypeId:'test-bed',label:'TEST renamed',sortOrder:8}));
   assert.equal(updated.resources.find(r=>r.id==='test-dorm-unit-1').sortOrder,8);
   assert.deepEqual(updated.resources.find(r=>r.id==='test-dorm-unit-1').atoms,state.resources.find(r=>r.id==='test-dorm-unit-1').atoms);
+});
+for (const status of ['confirmed', 'checked_in']) {
+  test(`retyping a sales unit preserves its assigned ${status} stay and folio`,()=>{
+    const resourceId='test-dorm-unit-1', roomTypeId='second-bed';
+    let state=addType(fixture(),roomTypeId,'bed','female');
+    state=book(state,{resourceId,nightly:12000,nightlyRates:[
+      {date:'2027-01-10',amount:12000},{date:'2027-01-11',amount:15000}
+    ]});
+    state=apply(state,command('payment',{orderId:'test-booking',kind:'payment',amount:8000,method:'cash'}));
+    if(status==='checked_in') state=apply(state,command('checkin',{orderId:'test-booking'}));
+    const [before]=state.orders;
+    assert.equal(before.status,status);
+    const updated=apply(state,command('resource_update',{resourceId,roomTypeId,label:'TEST reclassified'}));
+    const [after]=updated.orders;
+    assert.equal(updated.resources.find(r=>r.id===resourceId).roomTypeId,roomTypeId);
+    assert.equal(updated.resources.find(r=>r.id==='test-dorm-unit-2').roomTypeId,'test-bed');
+    assert.deepEqual(after,{...before,roomTypeId});
+    assert.deepEqual(folio(after),folio(before));
+    assert.deepEqual(preview(updated,pid),preview(state,pid));
+    assert.throws(()=>apply(updated,command('resource_archive',{resourceId,archived:true})),/catalog_in_use/);
+  });
+}
+test('retyping one room in a split stay keeps each segment on its assigned unit',()=>{
+  const resourceId='test-dorm-unit-2', roomTypeId='second-bed';
+  let state=addType(fixture(),roomTypeId,'bed','female');
+  state=book(state,{resourceId:'test-dorm-unit-1'});
+  state=apply(state,command('assign',{orderId:'test-booking',resourceId,fromDate:'2027-01-11',reason:'TEST move'}));
+  const [before]=state.orders;
+  const updated=apply(state,command('resource_update',{resourceId,roomTypeId,label:'TEST reclassified'}));
+  assert.deepEqual(updated.orders[0],{...before,roomTypeId,roomSegments:[
+    {...before.roomSegments[0],roomTypeId:'test-bed'},
+    {...before.roomSegments[1],roomTypeId}
+  ]});
+  assert.deepEqual(preview(updated,pid),preview(state,pid));
+});
+test('retyping an assigned sales unit rejects a missing type, another product, or another gender',()=>{
+  const resourceId='test-dorm-unit-1';
+  const state=book(addType(fixture(),'male-bed','bed','male'),{resourceId});
+  for(const roomTypeId of ['missing','test-suite','male-bed']){
+    assert.throws(()=>apply(state,command('resource_update',{resourceId,roomTypeId,label:'TEST reclassified'})),/scope/);
+  }
 });
 test('archiving revalidates unassigned capacity, protects fixed orders and keeps history',()=>{
   let state=fixture();state=book(state,{id:'one'});state=book(state,{id:'two'});
