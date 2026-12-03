@@ -350,7 +350,16 @@ export function seed() {
 export function preview(state, propertyId) {
   state = upgradeCatalog(state);
   const owners=new Map();
-  const demands = state.orders.filter(o => o.propertyId === propertyId && occupiesInventory(o)).flatMap(o => (o.roomSegments||[{start:o.start,end:o.end,resourceId:o.resourceId}]).map((part,i)=>{const id=o.roomSegments?o.id+'#segment-'+i:o.id;owners.set(id,o.id);return {id,propertyId,productId:o.productId,roomTypeId:o.roomTypeId,gender:o.gender,start:part.start,end:part.end,fixedResourceId:part.resourceId||undefined,hourly:o.hourly,sameRoomGroup:o.group||undefined};}));
+  const demands = state.orders.filter(o => o.propertyId === propertyId && occupiesInventory(o)).flatMap(o => {
+    const segments = o.roomSegments || [{start:o.start,end:o.end,resourceId:o.resourceId}];
+    return segments.map((part, i) => {
+      const id = o.roomSegments ? o.id+'#segment-'+i : o.id;
+      const {roomTypeId = o.roomTypeId} = part;
+      owners.set(id, o.id);
+      return {id,propertyId,productId:o.productId,roomTypeId,gender:o.gender,start:part.start,end:part.end,
+        fixedResourceId:part.resourceId||undefined,hourly:o.hourly,sameRoomGroup:o.group||undefined};
+    });
+  });
   const available = new Set(saleResources(state, propertyId).map(r => r.id));
   return planInventory({ propertyId, resources: state.resources.filter(r => r.propertyId === propertyId).map(r => ({ ...r, archived: !available.has(r.id) })), demands, blocks: state.blocks.filter(b => b.propertyId === propertyId) }).map(p=>({...p,demandId:owners.get(p.demandId)}));
 }

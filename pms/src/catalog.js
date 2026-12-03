@@ -137,7 +137,17 @@ export function configureCatalog(state, command) {
     unique(state.resources, name, resource.id);
     const roomType = localType(command.roomTypeId);
     if (!roomType || roomType.productId !== resource.productId || roomType.gender !== resource.gender) fail('scope');
-    if (roomType.id !== resource.roomTypeId && active.some(o => o.resourceId === resource.id)) fail('catalog_in_use');
+    if (roomType.id !== resource.roomTypeId) {
+      for (const order of active) {
+        const assignedHere = order.resourceId === resource.id;
+        // A split stay may still occupy another room under its earlier type.
+        for (const segment of order.roomSegments || []) {
+          if (segment.resourceId === resource.id) segment.roomTypeId = roomType.id;
+          else if (assignedHere && segment.roomTypeId === undefined) segment.roomTypeId = order.roomTypeId ?? null;
+        }
+        if (assignedHere) order.roomTypeId = roomType.id;
+      }
+    }
     resource.label = name; resource.sortOrder = integer(command.sortOrder ?? 0, 100000); resource.roomTypeId = roomType.id;
   } else if (type === 'resource_archive') {
     const resource = localResource(command.resourceId);
