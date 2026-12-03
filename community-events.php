@@ -9,6 +9,7 @@ header('X-Content-Type-Options: nosniff');
 
 const POSTER_LIMIT = 2000000;
 const POSTER_TYPES = ['webp' => 'image/webp', 'png' => 'image/png', 'jpg' => 'image/jpeg'];
+const PUBLISHED_EVENTS_ORIGIN = 'https://hub.jovianhome.com';
 
 const SLOTS = ['10-12', '14-17', '18-20', '20-2230'];
 const LIMITS = ['name' => 80, 'phone' => 40, 'email' => 120, 'title' => 80,
@@ -310,6 +311,43 @@ function guestBooking(array $body, bool $cancel): array
     });
 }
 
+function activeGuest(): mixed
+{
+    return ($_SESSION['expires'] ?? 0) > time() ? ($_SESSION['guest'] ?? null) : null;
+}
+
+function hasActiveGuestSession(): bool
+{
+    $id = $_COOKIE['COHUB_EVENTS'] ?? '';
+    if (!is_string($id) || !preg_match('/\A[a-zA-Z0-9,-]{1,256}\z/', $id)) {
+        return false;
+    }
+    $directory = privateDirectory();
+    if (!is_file($directory . '/sess_' . $id)) {
+        return false;
+    }
+    session_save_path($directory);
+    session_name('COHUB_EVENTS');
+    session_id($id);
+    if (!session_start([
+        'use_cookies' => '0',
+        'use_strict_mode' => '1',
+        'use_trans_sid' => '0',
+        'cache_limiter' => '',
+        'gc_probability' => '0',
+        'read_and_close' => true,
+    ])) {
+        throw new RuntimeException('Cannot read guest session');
+    }
+    return activeGuest() !== null;
+}
+
+function allowPublishedEventsOrigin(): void
+{
+    header('Access-Control-Allow-Origin: ' . PUBLISHED_EVENTS_ORIGIN);
+    header('Vary: Origin', false);
+}
+
 function accountAction(string $action, array $body): array
 {
     if (!in_array($action, ['register', 'sign-in'], true) && !isset($_COOKIE['COHUB_EVENTS'])) {
@@ -381,7 +419,7 @@ function accountAction(string $action, array $body): array
             'expires' => time() + 86400];
     }
 
-    $guest = ($_SESSION['expires'] ?? 0) > time() ? ($_SESSION['guest'] ?? null) : null;
+    $guest = activeGuest();
     if (!session_write_close()) {
         throw new RuntimeException('Cannot save guest session');
     }
@@ -789,7 +827,21 @@ function handle(): array
 }
 
 try {
-    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'GET' && array_key_exists('poster', $_GET)) {
+    $method = $_SERVER['REQUEST_METHOD'] ?? '';
+    if (($_SERVER['HTTP_ORIGIN'] ?? '') === PUBLISHED_EVENTS_ORIGIN
+        && explode('?', $_SERVER['REQUEST_URI'] ?? '', 2)[0] === '/community-events.php'
+        && $_GET === ['published' => '1']) {
+        if ($method === 'OPTIONS') {
+            allowPublishedEventsOrigin();
+            header('Access-Control-Allow-Methods: GET');
+            http_response_code(204);
+            return;
+        }
+        if ($method === 'GET' && !hasActiveGuestSession()) {
+            allowPublishedEventsOrigin();
+        }
+    }
+    if ($method === 'GET' && array_key_exists('poster', $_GET)) {
         servePoster($_GET['poster']);
     } else {
         [$status, $body] = handle();
