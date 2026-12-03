@@ -1,7 +1,7 @@
 import {staffReportValue} from './workspace-ui.js';
 import {commissionPeriod} from '../src/demo-store.js';
 import {receivableReports} from '../src/financial-reports.js';
-import {accommodationReport,accommodationBreakdown,cashflowReport,financialComparison,managerDailyReport,guestLedger,roomChargeDetail,roomBusinessSummary,roomMovementLog,extraChargeDetail,cancellationPenaltyDetail,roomOccupantDetail,registrationRecord,commissionDetail} from '../src/financial-reports.js';
+import {accommodationReport,accommodationBreakdown,cashflowReport,financialComparison,managerDailyReport,guestLedger,roomChargeDetail,roomBusinessSummary,roomMovementLog,extraChargeDetail,cancellationPenaltyDetail,roomOccupantDetail,registrationRecord,commissionDetail,turnoverOverview,cashflowOverview,channelOverview,salesOverview,overviewPresetRange,matchOverviewPreset} from '../src/financial-reports.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const financialWords={
 zh:{reportFrom:'开始日期',reportTo:'结束日期',reportDaily:'每日汇总',reportMethods:'支付方式汇总',reportDetails:'逐笔明细',reportUnallocated:'未确定营业日的费用（不计入期间汇总）',reportBusinessNote:'按住宿营业日统计收费，押金不计收入。缺少营业日的最终费用另列，不推定归属。',reportCashNote:'按马来西亚自然交易日统计手工收付记录；不代表银行到账。押金独立核算。',report_input:'请检查门店与日期范围。',report_amount:'账目金额无效，报表已停止计算。',reportTotal:'期间合计',reportNetRoom:'住宿净收款',reportNetDeposit:'押金净收款'},
@@ -608,4 +608,203 @@ function cashierGroupTables(rows,{esc,t,money,table}){
  const byActor=actors.map(a=>({a,...Object.fromEntries(kinds.map(k=>[k,rows.filter(r=>(r.actor||'—')===a&&r.kind===k).reduce((n,r)=>n+r.amount,0)]))}));
  const zh=/[\u4e00-\u9fff]/.test(t('payment'));
  return `<h3>${esc(zh?'按收银类型':'By cashier type')}</h3>${table(['kind','amount'],byKind.map(r=>`<tr><td>${esc(t(r.k))}</td><td>${money(r.amount)}<small>${r.count} ${esc(t('reportEntries'))}</small></td></tr>`))}<h3>${esc(zh?'按操作人':'By operator')}</h3>${table(['createdBy',...kinds],byActor.map(r=>`<tr><td>${esc(r.a)}</td>${kinds.map(k=>`<td>${money(r[k])}</td>`).join('')}</tr>`))}`;
+}
+
+Object.assign(financialWords.zh,{
+  dataCenter:'总览',dataCenterGroup:'数据中心',reportCenterGroup:'报表中心',dataCenterStay:'住宿',
+  revenueOverviewTab:'营业额汇总',cashflowOverviewTab:'流水汇总',channelOverviewTab:'渠道汇总',salesOverviewTab:'销售汇总',
+  revenueOverviewTitle:'营业额概况',stayTurnover:'住宿总营业额',overviewRoomFee:'房费',overviewCommission:'佣金',overviewPenalty:'违约金',overviewConsumption:'餐食/客房消费',
+  consumptionMix:'消费分类分布',consumptionTotal:'消费总计',excludingDiscount:'不含优惠',stayConsumptionTrend:'住宿消费趋势',
+  overviewToday:'今天',overviewYesterday:'昨天',overviewLast7:'近7天',overviewMonth:'本月',overviewCustom:'自定义',
+  overviewRangeTo:'至',overviewNoteTitle:'统计说明',
+  revenueOverviewNote:'住宿总营业额按住宿营业日汇总房费、违约金和餐食/客房消费；押金不是收入。优惠另列，不计入消费总计。佣金只统计已录入的渠道账单，未录入的不会估一个数字。所选日期为单日时，趋势图显示截至结束日的近7天；更长区间最多显示31天。',
+  cashflowOverviewNote:'流水按马来西亚自然交易日统计。总收款含住宿收款和记一笔收入；总支出含退款和记一笔支出；押金单独列示，不并入住宿营业额。总流水是收款、支出与押金收退的合计发生额，不是净利润。此处不估算应收核销或企业储值。',
+  channelOverviewNote:'渠道消费与间夜按住宿营业日、订单来源汇总；与下单日销售额分开。趋势窗口规则与营业额汇总相同。',
+  salesOverviewNote:'销售汇总按订单创建日（马来西亚日期，或已记录的创建营业日）统计已入账费用，与当日住宿营业额分开。暂存箱订单不计。缺少创建日的订单不推定日期。',
+  overviewTurnover:'总流水',overviewReceipts:'总收款',overviewOutflows:'总支出',overviewNetDeposit:'押金净收款',
+  cashflowCategory:'款项分类',categoryRegular:'常规流水',categoryDeposit:'押金',categoryCashNote:'记一笔',
+  channelSpend:'渠道消费',channelNights:'间夜',channelMix:'渠道消费分布',channelTrend:'渠道消费趋势',
+  salesBooked:'下单销售额',salesOrders:'订单数',salesSearch:'搜索客人 / 订单 / 渠道单号',createdAt:'创建时间',createdBy:'创建人',
+  overviewUnverified:'该页签依据现有对照记录的字段排布，图表细节未经原页截图像素核对。',
+  overviewDiscountNote:'期间优惠'
+});
+Object.assign(financialWords.en,{
+  dataCenter:'Overview',dataCenterGroup:'Data centre',reportCenterGroup:'Reports',dataCenterStay:'Stays',
+  revenueOverviewTab:'Turnover',cashflowOverviewTab:'Cashflow',channelOverviewTab:'Channels',salesOverviewTab:'Sales',
+  revenueOverviewTitle:'Turnover overview',stayTurnover:'Stay turnover',overviewRoomFee:'Room charges',overviewCommission:'Commission',overviewPenalty:'Cancellation fees',overviewConsumption:'F&B / other stay charges',
+  consumptionMix:'Spend by category',consumptionTotal:'Spend total',excludingDiscount:'Excluding discounts',stayConsumptionTrend:'Stay spend trend',
+  overviewToday:'Today',overviewYesterday:'Yesterday',overviewLast7:'Last 7 days',overviewMonth:'This month',overviewCustom:'Custom',
+  overviewRangeTo:'to',overviewNoteTitle:'Notes',
+  revenueOverviewNote:'Stay turnover sums room charges, cancellation fees and other stay consumption by accommodation business date. Deposits are not revenue. Discounts are listed separately and excluded from the spend total. Commission counts only recorded channel invoices; nothing is estimated. For a single-day range the trend shows the seven days ending on the end date; longer ranges show up to 31 days.',
+  cashflowOverviewNote:'Cash movement uses Malaysian transaction dates. Receipts include stay payments and bookkeeping income; outflows include refunds and bookkeeping expenses. Deposits are listed separately and are not stay revenue. Turnover is the gross of receipts, outflows and deposit movements, not profit. AR settlement and corporate stored value are not estimated here.',
+  channelOverviewNote:'Channel spend and unit nights follow accommodation business dates and the booking source, not created-date sales. The trend window follows the same rule as the turnover tab.',
+  salesOverviewNote:'Sales use the booking created date (Malaysia calendar, or a recorded created business date) and the order’s posted charges, not same-day stay revenue. Boxed bookings are excluded. Bookings without a created date are not assigned one.',
+  overviewTurnover:'Gross movement',overviewReceipts:'Receipts',overviewOutflows:'Outflows',overviewNetDeposit:'Net deposits',
+  cashflowCategory:'Category',categoryRegular:'Stay receipts',categoryDeposit:'Deposits',categoryCashNote:'Bookkeeping',
+  channelSpend:'Channel spend',channelNights:'Unit nights',channelMix:'Spend by channel',channelTrend:'Channel spend trend',
+  salesBooked:'Booked sales',salesOrders:'Bookings',salesSearch:'Search guest / booking / channel id',createdAt:'Created at',createdBy:'Created by',
+  overviewUnverified:'This tab follows documented fields in a consistent layout; its chart details were not pixel-verified from a screenshot.',
+  overviewDiscountNote:'Discounts in period'
+});
+Object.assign(financialWords.ms,{
+  dataCenter:'Ringkasan',dataCenterGroup:'Pusat data',reportCenterGroup:'Laporan',dataCenterStay:'Penginapan',
+  revenueOverviewTab:'Hasil',cashflowOverviewTab:'Aliran tunai',channelOverviewTab:'Saluran',salesOverviewTab:'Jualan',
+  revenueOverviewTitle:'Gambaran hasil',stayTurnover:'Jumlah hasil penginapan',overviewRoomFee:'Caj bilik',overviewCommission:'Komisen',overviewPenalty:'Fi pembatalan',overviewConsumption:'Makanan / caj lain',
+  consumptionMix:'Agihan perbelanjaan',consumptionTotal:'Jumlah perbelanjaan',excludingDiscount:'Tidak termasuk diskaun',stayConsumptionTrend:'Trend perbelanjaan penginapan',
+  overviewToday:'Hari ini',overviewYesterday:'Semalam',overviewLast7:'7 hari lalu',overviewMonth:'Bulan ini',overviewCustom:'Tersuai',
+  overviewRangeTo:'hingga',overviewNoteTitle:'Nota statistik',
+  revenueOverviewNote:'Jumlah hasil penginapan merangkumi caj bilik, fi pembatalan dan perbelanjaan lain mengikut tarikh operasi. Deposit bukan hasil. Diskaun disenaraikan berasingan dan tidak termasuk dalam jumlah perbelanjaan. Komisen hanya daripada invois saluran yang direkod, tanpa anggaran. Julat sehari menunjukkan trend 7 hari hingga tarikh akhir; julat lebih panjang sehingga 31 hari.',
+  cashflowOverviewNote:'Aliran tunai mengikut tarikh transaksi Malaysia. Terima termasuk bayaran penginapan dan pendapatan catatan; keluar termasuk pulangan dan perbelanjaan catatan. Deposit disenaraikan berasingan. Jumlah aliran ialah jumlah kasar, bukan untung. Penyelesaian AR dan nilai simpanan korporat tidak dianggarkan di sini.',
+  channelOverviewNote:'Perbelanjaan dan malam unit saluran mengikut tarikh operasi dan sumber tempahan, bukan jualan tarikh cipta. Tetingkap trend sama seperti tab hasil.',
+  salesOverviewNote:'Jualan mengikut tarikh tempahan dicipta (kalendar Malaysia atau tarikh operasi cipta yang direkod) dan caj yang telah diakaun, bukan hasil penginapan hari yang sama. Tempahan dalam kotak dikecualikan. Tempahan tanpa tarikh cipta tidak diberi tarikh.',
+  overviewTurnover:'Jumlah aliran',overviewReceipts:'Terimaan',overviewOutflows:'Keluar',overviewNetDeposit:'Deposit bersih',
+  cashflowCategory:'Kategori',categoryRegular:'Aliran biasa',categoryDeposit:'Deposit',categoryCashNote:'Catatan kewangan',
+  channelSpend:'Perbelanjaan saluran',channelNights:'Malam unit',channelMix:'Agihan mengikut saluran',channelTrend:'Trend saluran',
+  salesBooked:'Jualan tempahan',salesOrders:'Tempahan',salesSearch:'Cari tetamu / tempahan / id saluran',createdAt:'Dicipta pada',createdBy:'Dicipta oleh',
+  overviewUnverified:'Tab ini mengikuti medan yang didokumenkan; butiran carta tidak disahkan piksel daripada tangkapan skrin.',
+  overviewDiscountNote:'Diskaun dalam tempoh'
+});
+
+
+const OVERVIEW_TABS=['revenue','cashflow','channel','sales'];
+const OVERVIEW_COLORS={roomFee:'#3f6a58',penalty:'#a6843a',consumption:'#6b7f4f',commission:'#52685f'};
+const OVERVIEW_CHANNEL_COLORS=['#3f6a58','#6b7f4f','#a6843a','#2c4a3e','#52685f','#335c4c','#7a8f6a','#8a6d3b'];
+function polar(cx,cy,r,angle){return [cx+Math.cos(angle)*r,cy+Math.sin(angle)*r];}
+function donutSlice(cx,cy,outer,inner,start,end){
+  const large=end-start>Math.PI?1:0;
+  const [sx,sy]=polar(cx,cy,outer,start),[ex,ey]=polar(cx,cy,outer,end);
+  const [isx,isy]=polar(cx,cy,inner,end),[iex,iey]=polar(cx,cy,inner,start);
+  return `M${sx} ${sy} A${outer} ${outer} 0 ${large} 1 ${ex} ${ey} L${isx} ${isy} A${inner} ${inner} 0 ${large} 0 ${iex} ${iey} Z`;
+}
+function doughnutSvg(slices,title,center,sub,totalLabel){
+  const cx=80,cy=80,outer=68,inner=44;
+  const positive=slices.filter(s=>s.amount>0);
+  const sum=positive.reduce((n,s)=>n+s.amount,0);
+  let paths='';
+  if(!sum){
+    paths=`<circle cx="${cx}" cy="${cy}" r="${(outer+inner)/2}" fill="none" stroke="#c5d6ce" stroke-width="${outer-inner}"/>`;
+  }else if(positive.length===1){
+    paths=`<circle cx="${cx}" cy="${cy}" r="${(outer+inner)/2}" fill="none" stroke="${positive[0].color}" stroke-width="${outer-inner}"/>`;
+  }else{
+    let angle=-Math.PI/2;
+    paths=positive.map(s=>{
+      const sweep=s.amount/sum*Math.PI*2,start=angle,end=angle+sweep;angle=end;
+      return `<path d="${donutSlice(cx,cy,outer,inner,start,end)}" fill="${s.color}"><title>${esc(s.label)} ${esc(s.money)}</title></path>`;
+    }).join('');
+  }
+  const legend=slices.map(s=>{
+    const pct=sum?`${(s.amount/sum*100).toFixed(0)}%`:(s.amount===0?'0%':'—');
+    return `<li><span class="overview-swatch" style="background:${s.color}"></span><span>${esc(s.label)}</span><strong>${esc(pct)}</strong></li>`;
+  }).join('');
+  return `<div class="overview-doughnut" data-chart="consumptionMix"><h3>${esc(title)}</h3><div class="overview-doughnut-body"><svg viewBox="0 0 160 160" role="img" aria-label="${esc(title)}">${paths}<text x="80" y="70" text-anchor="middle" class="overview-donut-k">${esc(center)}</text><text x="80" y="86" text-anchor="middle" class="overview-donut-s">${esc(sub)}</text><text x="80" y="106" text-anchor="middle" class="overview-donut-v">${esc(totalLabel)}</text></svg><ul class="overview-legend">${legend}</ul></div></div>`;
+}
+function formatAxisDate(date,lang){
+  const m=Number(date.slice(5,7)),d=Number(date.slice(8,10));
+  if(lang==='zh')return `${m}月${d}日`;
+  const months=lang==='ms'?['Jan','Feb','Mac','Apr','Mei','Jun','Jul','Ogo','Sep','Okt','Nov','Dis']:['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  return `${d} ${months[m-1]}`;
+}
+function niceMax(value){if(value<=0)return 1;const exp=10**Math.floor(Math.log10(value));const n=value/exp;return Math.ceil(n<=1?1:n<=2?2:n<=5?5:10)*exp;}
+function stackedBars(days,keys,colors,labels,title,money,lang){
+  const width=Math.max(420,days.length*56+90),height=220,left=78,right=16,top=16,bottom=36;
+  const innerW=width-left-right,innerH=height-top-bottom;
+  const peak=Math.max(0,...days.map(day=>keys.reduce((n,k)=>n+Math.max(0,day[k]||0),0)));
+  const max=niceMax(peak||1),barW=Math.max(10,innerW/days.length*0.62);
+  const yTicks=4;
+  const axis=Array.from({length:yTicks+1},(_,i)=>{
+    const value=max*(1-i/yTicks),y=top+innerH*i/yTicks;
+    return `<line x1="${left}" y1="${y}" x2="${width-right}" y2="${y}" class="overview-grid"/><text x="${left-8}" y="${y+4}" text-anchor="end" class="overview-axis">${esc(money(Math.round(value)))}</text>`;
+  }).join('');
+  const bars=days.map((day,i)=>{
+    const x=left+(i+0.5)*innerW/days.length-barW/2;
+    let y=top+innerH,parts='';
+    for(const key of keys){
+      const amount=Math.max(0,day[key]||0),h=max?amount/max*innerH:0;
+      y-=h;
+      if(h>0)parts+=`<rect x="${x}" y="${y}" width="${barW}" height="${h}" fill="${colors[key]}"><title>${esc(labels[key]||key)} ${esc(day.date)} ${esc(money(amount))}</title></rect>`;
+    }
+    const label=formatAxisDate(day.date,lang);
+    return `${parts}<text x="${x+barW/2}" y="${height-12}" text-anchor="middle" class="overview-axis">${esc(label)}</text>`;
+  }).join('');
+  return `<div class="overview-trend" data-chart="stayTrend"><h3>${esc(title)}</h3><svg class="overview-bars" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(title)}">${axis}${bars}</svg></div>`;
+}
+function overviewShell({tab,from,to,preset,today,t,filters,body}){
+  const presets=['today','yesterday','last7','month','custom'];
+  const current=presets.includes(preset)?preset:'custom';
+  const tabs=OVERVIEW_TABS.map(id=>`<button type="button" role="tab" data-overview-tab="${id}" aria-selected="${tab===id?'true':'false'}" class="${tab===id?'active':''}">${esc(t({revenue:'revenueOverviewTab',cashflow:'cashflowOverviewTab',channel:'channelOverviewTab',sales:'salesOverviewTab'}[id]))}</button>`).join('');
+  const presetOptions=presets.map(id=>`<option value="${id}" ${current===id?'selected':''}>${esc(t({today:'overviewToday',yesterday:'overviewYesterday',last7:'overviewLast7',month:'overviewMonth',custom:'overviewCustom'}[id]))}</option>`).join('');
+  return `<section class="panel data-center-overview" data-data-center data-overview-current="${esc(tab)}">
+    <div class="overview-tabs" role="tablist">${tabs}</div>
+    <div class="overview-toolbar">${filters||''}<label>${esc(t('date'))}<select data-finance-filter="preset" aria-label="${esc(t('date'))}">${presetOptions}</select></label><label class="overview-range"><input data-finance-filter="from" type="date" value="${esc(from)}"> <span>${esc(t('overviewRangeTo'))}</span> <input data-finance-filter="to" type="date" value="${esc(to)}"></label></div>
+    ${body}
+  </section>`;
+}
+
+export function dataCenterPage(state,{propertyId,from,to,tab='revenue',preset,source='all',sources=[],query='',creator='all',today,lang='zh',t,currency}={}){
+  const money=n=>esc(currency(n));
+  const resolvedPreset=(()=>{try{return preset&&preset!=='custom'?preset:matchOverviewPreset(from,to,today);}catch{return preset||'custom';}})();
+  const sourceFilter=`<label>${esc(t('source'))}<select data-finance-filter="source">${['all',...sources].map(id=>`<option value="${esc(id)}" ${source===id?'selected':''}>${esc(t(id))}</option>`).join('')}</select></label>`;
+  const note=key=>`<details class="overview-note"><summary title="${esc(t('overviewNoteTitle'))}">${esc(t('overviewNoteTitle'))}</summary><p>${esc(t(key))}</p></details>`;
+  const kpi=(key,label,value,kind='plain')=>`<div class="overview-kpi overview-kpi-${kind}" data-kpi="${esc(key)}"><span>${esc(label)}</span><strong>${money(value)}</strong></div>`;
+  const filtersFor=extra=>`${sourceFilter}${extra||''}`;
+  try{
+    if(tab==='cashflow'){
+      const report=cashflowOverview(state,{propertyId,from,to,source});
+      const table=(headers,rows)=>`<div class="table-wrap"><table><thead><tr>${headers.map(h=>`<th>${esc(t(h))}</th>`).join('')}</tr></thead><tbody>${rows.join('')||`<tr><td colspan="${headers.length}">${esc(t('noData'))}</td></tr>`}</tbody></table></div>`;
+      const body=`<div class="overview-heading"><h2>${esc(t('cashflowOverviewTab'))}</h2>${note('cashflowOverviewNote')}</div>
+        <p class="muted">${esc(t('overviewUnverified'))}</p>
+        <div class="overview-kpis overview-kpis-four">${kpi('turnover',t('overviewTurnover'),report.turnover,'hero')}${kpi('receipts',t('overviewReceipts'),report.receipts)}${kpi('outflows',t('overviewOutflows'),report.outflows)}${kpi('netDeposit',t('overviewNetDeposit'),report.netDeposit)}</div>
+        <h3>${esc(t('cashflowCategory'))}</h3>
+        ${table(['cashflowCategory','overviewReceipts','overviewOutflows','reportEntries'],report.categories.map(c=>`<tr><td>${esc(t({regular:'categoryRegular',deposit:'categoryDeposit',cashNote:'categoryCashNote'}[c.key]))}</td><td>${money(c.receipts)}</td><td>${money(c.outflows)}</td><td>${c.count}</td></tr>`))}
+        <h3>${esc(t('reportMethods'))}</h3>
+        ${table(['method','payment','refund','deposit_in','deposit_out'],report.methods.map(r=>`<tr><td>${esc(t(r.method))}</td><td>${money(r.payment)}</td><td>${money(r.refund)}</td><td>${money(r.deposit_in)}</td><td>${money(r.deposit_out)}</td></tr>`))}
+        <h3>${esc(t('reportDetails'))}</h3>
+        ${table(['date','guest','kind','method','amount','createdBy'],report.rows.map(r=>`<tr><td>${esc(r.date)}</td><td><button data-open-stay="${esc(r.orderId)}">${esc(r.guest||r.orderId)}</button></td><td>${esc(t(r.kind))}</td><td>${esc(t(r.method))}</td><td>${money(r.amount)}</td><td>${esc(r.actor||'—')}</td></tr>`))}`;
+      return overviewShell({tab,from,to,preset:resolvedPreset,today,t,filters:filtersFor(),body});
+    }
+    if(tab==='channel'){
+      const report=channelOverview(state,{propertyId,from,to,source});
+      const table=(headers,rows)=>`<div class="table-wrap"><table><thead><tr>${headers.map(h=>`<th>${esc(t(h))}</th>`).join('')}</tr></thead><tbody>${rows.join('')||`<tr><td colspan="${headers.length}">${esc(t('noData'))}</td></tr>`}</tbody></table></div>`;
+      const slices=report.groups.map((g,i)=>({label:t(g.key)||g.key,amount:g.total,color:OVERVIEW_CHANNEL_COLORS[i%OVERVIEW_CHANNEL_COLORS.length],money:currency(g.total)}));
+      const trendDays=report.daily.map(d=>({date:d.date,total:d.total}));
+      const body=`<div class="overview-heading"><h2>${esc(t('channelOverviewTab'))}</h2>${note('channelOverviewNote')}</div>
+        <p class="muted">${esc(t('overviewUnverified'))}</p>
+        <div class="overview-kpis overview-kpis-four">${kpi('channelSpend',t('channelSpend'),report.total,'hero')}<div class="overview-kpi" data-kpi="channelNights"><span>${esc(t('channelNights'))}</span><strong>${report.unitNights}</strong></div>${kpi('stayTurnover',t('stayTurnover'),report.total)}</div>
+        <div class="overview-charts">${doughnutSvg(slices,t('channelMix'),t('consumptionTotal'),t('excludingDiscount'),currency(report.total))}${stackedBars(trendDays,['total'],{total:OVERVIEW_COLORS.roomFee},{total:t('channelSpend')},t('channelTrend'),currency,lang)}</div>
+        ${table(['source','amount','unitNights'],report.groups.map(g=>`<tr><td>${esc(t(g.key)||g.key)}</td><td>${money(g.total)}</td><td>${g.unitNights}</td></tr>`))}`;
+      return overviewShell({tab,from,to,preset:resolvedPreset,today,t,filters:filtersFor(),body});
+    }
+    if(tab==='sales'){
+      const report=salesOverview(state,{propertyId,from,to,source,query,creator});
+      const creatorOptions=[['all',t('all')],...report.creators.map(name=>[name,name])];
+      const extra=`<label>${esc(t('salesSearch'))}<input data-finance-filter="query" value="${esc(query)}" maxlength="200"></label><label>${esc(t('createdBy'))}<select data-finance-filter="creator">${creatorOptions.map(([value,label])=>`<option value="${esc(value)}" ${creator===value?'selected':''}>${esc(label)}</option>`).join('')}</select></label>`;
+      const table=`<div class="table-wrap"><table><thead><tr>${['createdAt','createdBy','channelOrderId','guest','source','amount'].map(h=>`<th>${esc(t(h))}</th>`).join('')}</tr></thead><tbody>${report.rows.map(r=>`<tr><td>${esc(r.createdAt||r.createdDate)}</td><td>${esc(r.createdBy||'—')}</td><td>${esc(r.channelOrderId||r.orderId)}</td><td><button data-open-stay="${esc(r.orderId)}">${esc(r.guest||r.orderId)}</button></td><td>${esc(t(r.source))}</td><td>${money(r.amount)}</td></tr>`).join('')||`<tr><td colspan="6">${esc(t('noData'))}</td></tr>`}</tbody></table></div>`;
+      const missing=report.missingCreated?`<p class="muted">${esc(t('reportUnallocated'))}: ${report.missingCreated}</p>`:'';
+      const body=`<div class="overview-heading"><h2>${esc(t('salesOverviewTab'))}</h2>${note('salesOverviewNote')}</div>
+        <p class="muted">${esc(t('overviewUnverified'))}</p>
+        <div class="overview-kpis overview-kpis-four">${kpi('salesBooked',t('salesBooked'),report.total,'hero')}<div class="overview-kpi" data-kpi="salesOrders"><span>${esc(t('salesOrders'))}</span><strong>${report.count}</strong></div></div>
+        ${table}${missing}`;
+      return overviewShell({tab,from,to,preset:resolvedPreset,today,t,filters:filtersFor(extra),body});
+    }
+    const report=turnoverOverview(state,{propertyId,from,to,source});
+    const slices=[
+      {key:'roomFee',label:t('overviewRoomFee'),amount:report.roomFee,color:OVERVIEW_COLORS.roomFee,money:currency(report.roomFee)},
+      {key:'penalty',label:t('overviewPenalty'),amount:report.penalty,color:OVERVIEW_COLORS.penalty,money:currency(report.penalty)},
+      {key:'consumption',label:t('overviewConsumption'),amount:report.consumption,color:OVERVIEW_COLORS.consumption,money:currency(report.consumption)},
+      {key:'commission',label:t('overviewCommission'),amount:report.commission,color:OVERVIEW_COLORS.commission,money:currency(report.commission)}
+    ];
+    const discount=report.discount?`<p class="muted" data-overview-discount>${esc(t('overviewDiscountNote'))}: ${money(report.discount)}</p>`:'';
+    const unalloc=[
+      report.unallocatedCharges.length?`${t('reportUnallocated')}: ${report.unallocatedCharges.length}`:'',
+      report.unallocatedCommission?`${t('overviewCommission')}: ${currency(report.unallocatedCommission)}`:'']
+      .filter(Boolean);
+    const body=`<div class="overview-heading"><h2>${esc(t('revenueOverviewTitle'))}</h2>${note('revenueOverviewNote')}</div>
+      <div class="overview-kpis">${kpi('stayTurnover',t('stayTurnover'),report.stayTurnover,'hero')}${kpi('roomFee',t('overviewRoomFee'),report.roomFee)}${kpi('commission',t('overviewCommission'),report.commission)}${kpi('penalty',t('overviewPenalty'),report.penalty)}${kpi('consumption',t('overviewConsumption'),report.consumption)}</div>
+      ${discount}
+      <div class="overview-charts">${doughnutSvg(slices,t('consumptionMix'),t('consumptionTotal'),t('excludingDiscount'),currency(report.consumptionTotal))}${stackedBars(report.daily,['roomFee','penalty','consumption','commission'],OVERVIEW_COLORS,{roomFee:t('overviewRoomFee'),penalty:t('overviewPenalty'),consumption:t('overviewConsumption'),commission:t('overviewCommission')},t('stayConsumptionTrend'),currency,lang)}</div>
+      ${unalloc.length?`<p class="muted">${esc(unalloc.join(' · '))}</p>`:''}`;
+    return overviewShell({tab:'revenue',from,to,preset:resolvedPreset,today,t,filters:filtersFor(),body});
+  }catch(error){
+    return overviewShell({tab,from,to,preset:resolvedPreset,today,t,filters:filtersFor(tab==='sales'?`<label>${esc(t('salesSearch'))}<input data-finance-filter="query" value="${esc(query)}" maxlength="200"></label>`:''),body:`<p role="alert">${esc(t(error.message))}</p>`});
+  }
 }
