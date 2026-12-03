@@ -1,3 +1,4 @@
+import {distributionWords,mountDistribution} from './distribution-ui.js';
 import {planDefaultAmount} from '../src/rates.js';
 import {smartLockBrands,ttLockBrand,smartLockConfig,stayLocks,smartLockName} from '../src/demo-store.js';
 import {bookingPreparationPanel,stayMorePanel} from './workspace-ui.js';
@@ -21,7 +22,7 @@ import {countryOptions,languageOptions} from './guest-locales.js';
 import {financialPage,financialWords,renderFolioHistory,comparisonPage,managerReportPage,guestLedgerPage,roomChargePage,roomBusinessPage,roomMovementPage,extraChargePage,cancellationPenaltyPage,roomOccupantPage,registrationRecordPage,commissionPage,arLedgerPage,arPostForm,arReportsPage,commissionPeriodPanel,dataCenterPage} from './financial-ui.js';
 import {filterOrders,orderTabs} from '../src/order-filters.js';
 import {settlementStatus,columns,columnsWords,defaultColumns,loadColumns,saveColumns,columnLabel,renderOrderTable} from './order-columns.js';
-import {icon,shellWords,navigation,customersPage,channelsPage,channelWords,nightAuditWords,nightAuditPage,handoverWindow,teamAccessPage,teamWords,bookingEngineSetupPage,operationsDisplayWords,bindOperationsDisplay,preferenceOptions,propertySitePage,siteWords,bookingRequestsPage,requestWords,notificationsPage,noticeWords,dataMaintenancePage,cleanupWords} from './workspace-ui.js';
+import {icon,shellWords,navigation,customersPage,channelsPage,channelWords,nightAuditWords,nightAuditPage,handoverWindow,teamAccessPage,teamWords,operationsDisplayWords,bindOperationsDisplay,preferenceOptions,propertySitePage,siteWords,bookingRequestsPage,requestWords,notificationsPage,noticeWords,dataMaintenancePage,cleanupWords} from './workspace-ui.js';
 import {checkinWords,createCheckinAdmin} from './checkin-admin-ui.js';
 import {communicationWords,createCommunications} from './communication-ui.js';
 import { isBoxed, blockType, inventoryState } from '../src/inventory-actions.js';
@@ -66,6 +67,23 @@ let calendarScheme=(()=>{try{const v=localStorage.getItem('jovian.calendarScheme
 let calendarSpan=30, calendarProduct='all', calendarGender='all', calendarRoomType='all', calendarRoomGroup='all', calendarQuery='', calendarGroup='product';
 const $ = s => document.querySelector(s);
 const t = k => words[lang][k] || k;
+const distributionScreen = {};
+const distributionViews = ['bookingEngineSetup','bookingPayments','icalWorkspace'];
+for(const [locale, labels] of Object.entries(distributionWords)){
+  for(const key of distributionViews)words[locale][key]=labels[key];
+}
+function renderDistribution(){
+  $('#content').innerHTML='<div class="distribution-workspace"></div>';
+  mountDistribution($('.distribution-workspace'), {
+    view,state,propertyId,userId:backend.user?.id||'local',editable:can('site_save'),
+    storage:localStorage,lang,t,escape,currency,sources:channelSources(state,propertyId),
+    openUtility,dialog:$('#utility-dialog'),formError:$('#utility-error'),goView,
+    chooseProperty:id=>switchProperty(id,'bookingEngineSetup'),
+    screen:distributionScreen,origin:window.location.origin,
+    preparation:()=>bookingPreparationPanel({state,propertyId,from:businessDate(),to:businessDate(),lang,escape}),
+  });
+}
+
 const escape = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 function displayPreferences(){return state.properties.find(p=>p.id===propertyId)?.displayPreferences||{};}
@@ -927,7 +945,7 @@ function render() {
   else if(view==='propertyNew') { $('#content').innerHTML=catalogPage(state,propertyId,lang,t,can,'create'); }
   else if(view==='teamAccess') { $('#content').innerHTML=teamAccessPage({members:state.members||[],memberAudit:state.memberAudit||[],properties:state.properties,propertyId,user:backend.user,can,t,escape,roles:state.roles||[],roomTypes:(state.roomTypes||[]).filter(r=>r.propertyId===propertyId&&!r.archived).map(r=>({id:r.id,label:typeName(r,lang,t(r.productId)+' · '+t(r.gender))})),lang,effectiveActions:backend.user?.allowedActionsByProperty?.[propertyId]||backend.user?.allowedActions||[]}); }
   else if(view==='operationsDisplay') { showOperationsDisplay(); }
-  else if(view==='bookingEngineSetup') { $('#content').innerHTML=bookingPreparationPanel({state,propertyId,from:businessDate(),to:businessDate(),lang,escape})+bookingEngineSetupPage(t,escape); }
+  else if(distributionViews.includes(view)) { renderDistribution(); }
   else if(view==='propertySite') { $('#content').innerHTML=propertySitePage({sites:state.sites||[],siteAudit:state.siteAudit||[],roomTypes:state.roomTypes,ratePlans:state.ratePlans,propertyId,can,t,escape}); }
    else if(view==='notifications') { $('#content').innerHTML=notificationsPage({notifications:(state.notifications||[]).map(n=>reminderForAccount(state,n,backend.user?.username||'local')),noticeSettings:state.noticeSettings||[],noticeSettingsAudit:state.noticeSettingsAudit||[],noticeRules:state.noticeRules||[],noticeRulesAudit:state.noticeRulesAudit||[],properties:state.properties,propertyId,can,t,escape}); }
  else if(view==='bookingRequests') { $('#content').innerHTML=bookingRequestsPage({requests:state.bookingRequests||[],events:state.bookingRequestEvents||[],roomTypes:state.roomTypes,propertyId,can,t,escape,currency}); }
@@ -980,6 +998,7 @@ function goView(next){
   clearFlash();
   view=next;
   if(next==='channels')channelView={ propertyId };
+  if(next==='bookingEngineSetup')Object.assign(distributionScreen,{property:false,tab:'',site:'',preview:false});
   render();
   if(next==='channels')loadChannelStatus();
 }
@@ -1020,8 +1039,6 @@ async function loadChannelStatus(){
 }
 $('#content').addEventListener('click',async e=>{
   if(e.target.closest('[data-new-order]')){composer.open();return;}
-  const bookingMaintenance=e.target.closest('[data-booking-maintenance]')?.dataset.bookingMaintenance;
-  if(view==='bookingEngineSetup'&&['resourcesSettings','rates'].includes(bookingMaintenance)){goView(bookingMaintenance);return;}
   if(e.target.closest('#new-property-save')){
     const name=($('#new-property-name')?.value||'').trim();
     const code=($('#new-property-id')?.value||'').trim();
@@ -1112,7 +1129,7 @@ $('#content').addEventListener('click',e=>{
 });
 $('#content').addEventListener('change',e=>{if(e.target.id==='customer-query'){customerQuery=e.target.value;render();}});
 $('#language').onchange=e=>{if(!leaveDialogs()){e.target.value=lang;$('#message').textContent=t('busy');return;}lang=e.target.value;$('#message').textContent='';render();};
-function switchProperty(id){
+function switchProperty(id,next='home'){
   // Choosing a property in the picker is a plain choice, not a save: the picker is
   // closing on its own, so nothing in it can be lost by switching.
   $('#property-dialog').close();
@@ -1120,7 +1137,8 @@ function switchProperty(id){
   if(composer.isOpen()){$('#message').textContent=t('draftOpen');return false;}
   if(writing||pendingMutation){$('#message').textContent=t('uncertain');return false;}
   if(!state.properties.some(p=>p.id===id))return false;
-  propertyId=id;view='home';calendarQuery='';calendarProduct='all';calendarGender='all';calendarRoomType='all';calendarRoomGroup='all';calendarStatus='all';calendarSource='all';
+  Object.assign(distributionScreen,{property:next==='bookingEngineSetup',site:'',tab:'',preview:false,device:'desktop',calendar:'importCal'});
+  propertyId=id;view=next;calendarQuery='';calendarProduct='all';calendarGender='all';calendarRoomType='all';calendarRoomGroup='all';calendarStatus='all';calendarSource='all';
   $('#utility-dialog').close();$('#order-dialog').close();$('#detail-dialog').close();$('#message').textContent='';render();return true;
 }
 // The select itself is re-rendered on every render, so the listener has to survive it:
@@ -1237,9 +1255,6 @@ $('#content').addEventListener('click',e=>{
 Object.assign(words.zh,{handoverMethod:"交班方式",handoverByShift:"按班次",handoverByPerson:"按班次加人员",excludedFromAudit:"排除在夜审外",handleAuditAll:"处理全部",handleAuditNote:"仅更新住宿状态，无法分房的订单会跳过。",auditArrivalActions:"办理入住、取消或改到夜审日之后",auditDepartureActions:"办理退房或续住",nightAuditSettings:'夜审设置'});
 Object.assign(words.en,{handoverMethod:"Handover method",handoverByShift:"By Shift",handoverByPerson:"By Shift + Person",excludedFromAudit:"Excluded from Audit",handleAuditAll:"Handle All",handleAuditNote:"Updates stay status only. Stays without a viable allocation are skipped.",auditArrivalActions:"Check in, cancel or move arrival after the audit day",auditDepartureActions:"Check out or extend the stay",nightAuditSettings:'Night audit settings'});
 Object.assign(words.ms,{handoverMethod:"Kaedah serahan",handoverByShift:"Mengikut syif",handoverByPerson:"Mengikut syif dan orang",excludedFromAudit:"Dikecualikan daripada audit",handleAuditAll:"Kendalikan semua",handleAuditNote:"Kemas kini status sahaja. Langkau penginapan tanpa peruntukan yang tersedia.",auditArrivalActions:"Daftar masuk, batal atau pindah ketibaan selepas tarikh audit",auditDepartureActions:"Daftar keluar atau lanjutkan penginapan",nightAuditSettings:'Tetapan audit malam'});
-Object.assign(words.zh,{"bookingEngineSetup":"预订引擎 / 生成网页","bookingSiteSetup":"站点设置","bookingDisabled":"未启用","bookingNoData":"暂无数据","bookingRoomRates":"房型与价格计划","bookingTaxes":"税费","bookingSeo":"SEO 跟踪代码","bookingSeoUnset":"尚未设置","bookingSeoNote":"跟踪代码保存后会注入所有页面的 head。","bookingStrike":"划线价","bookingEnabled":"开启","bookingStrikeNote":"倍率 1.0，划线价未生效。","bookingVerify":"身份核验（预览）","bookingVerifyNote":"核验字段仅供对照。","bookingVerify_businessContact":"业务联系人","bookingVerify_companyName":"公司名","bookingVerify_phone":"电话","bookingVerify_address":"地址"});
-Object.assign(words.en,{"bookingEngineSetup":"Booking Engine / Generate Website","bookingSiteSetup":"Site Setup","bookingDisabled":"Not enabled","bookingNoData":"No Data","bookingRoomRates":"Room Types and Rate Plans","bookingTaxes":"Taxes","bookingSeo":"SEO Tracking Code","bookingSeoUnset":"Not set","bookingSeoNote":"Saved tracking code is injected into the head of all pages.","bookingStrike":"Strikethrough Price","bookingEnabled":"Enabled","bookingStrikeNote":"A multiplier of 1.0 has no effect.","bookingVerify":"Verify Now (preview)","bookingVerifyNote":"Verification fields for reference.","bookingVerify_businessContact":"Business Contact","bookingVerify_companyName":"Company Name","bookingVerify_phone":"Phone","bookingVerify_address":"Address"});
-Object.assign(words.ms,{"bookingEngineSetup":"Enjin Tempahan / Jana Laman Web","bookingSiteSetup":"Persediaan Laman","bookingDisabled":"Belum diaktifkan","bookingNoData":"Tiada data","bookingRoomRates":"Jenis Bilik dan Pelan Kadar","bookingTaxes":"Cukai","bookingSeo":"Kod Penjejakan SEO","bookingSeoUnset":"Belum ditetapkan","bookingSeoNote":"Kod penjejakan yang disimpan dimasukkan ke dalam head semua halaman.","bookingStrike":"Harga Coret","bookingEnabled":"Aktif","bookingStrikeNote":"Pengganda 1.0 tidak berkuat kuasa.","bookingVerify":"Sahkan Sekarang (pratonton)","bookingVerifyNote":"Medan pengesahan untuk rujukan.","bookingVerify_businessContact":"Kenalan Perniagaan","bookingVerify_companyName":"Nama Syarikat","bookingVerify_phone":"Telefon","bookingVerify_address":"Alamat"});
 let detailTab='details', detailId=null, settlePending=null;
 function openDetail(id) {
   clearFlash();

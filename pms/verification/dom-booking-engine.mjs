@@ -1,4 +1,4 @@
-// Optional in-process DOM verification of the trustworthy business day, night audit and shift handover.
+// Optional in-process DOM verification of the Booking Engine and iCal workspaces.
 // This drives the same UI modules a browser loads; it does not operate a real browser,
 // does not touch the user's logged-in sessions and does not execute SmartOrder.
 // Supply an installed jsdom module path as argv[2].
@@ -13,7 +13,7 @@ if(!process.argv[2])throw Error('Supply the jsdom module path for this optional 
 const {JSDOM,VirtualConsole}=await import(pathToFileURL(resolve(process.argv[2])).href);
 const store=new Store(':memory:');store.seedTestProperties();
 const username='test-dom-'+randomUUID().slice(0,8),password=randomUUID();
-const operator=store.createUser({username,password,role:'admin',propertyIds:['TEST-KL']});
+const operator=store.createUser({username,password,role:'admin',propertyIds:['TEST-KL','TEST-PG']});
 const server=makeServer(store);await new Promise(done=>server.listen(0,'127.0.0.1',done));
 const base=`http://127.0.0.1:${server.address().port}`,realFetch=fetch,errors=[];
 let cookie='';
@@ -30,29 +30,117 @@ const $=selector=>{const node=document.querySelector(selector);assert(node,`Miss
 const revision=()=>store.read(operator).revisions['TEST-KL'];
 
 try {
+  const send = command => store.command(operator,{key:randomUUID(),expectedRevision:revision(),command:{propertyId:'TEST-KL',...command}});
+  const type = store.read(operator).roomTypes.find(row => row.propertyId === 'TEST-KL');
+  send({type:'rate_plan_save',code:'TEST',name:'Synthetic Test Plan',roomTypeIds:[type.id]});
+  const change = (selector, value) => {
+    const control = $(selector);
+    control.value = value;
+    control.dispatchEvent(new dom.window.Event('change',{bubbles:true}));
+  };
+  const click = (command, key = '') => $(`[data-distribution="${command}"][data-key="${key}"]`).click();
+  const submit = selector => $(selector).dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));
+
   const login=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})});
   assert.equal(login.status,200);
+  assert.equal((await fetch('/web/distribution-ui.js')).status,200);
   await import(new URL('../web/app.js?booking-engine='+randomUUID(),import.meta.url).href);
   $('[data-property="TEST-KL"]').click();
-  $('#global-nav [data-view="resourcesSettings"]').click();
+  $('#global-nav [data-view="channels"]').click();
   $('#nav [data-view="bookingEngineSetup"]').click();
-  assert.equal(document.querySelectorAll('[data-booking-channel]').length,4);
-  assert.equal(document.querySelectorAll('[data-booking-empty]').length,2);
-  assert.equal($('[data-booking-strike]').dataset.effective,'false');
-  const preview=$('[data-booking-verify-preview]');
-  assert.deepEqual([...preview.querySelectorAll('input')].map(input=>input.name),['businessContact','companyName','phone','address']);
-  assert([...preview.querySelectorAll('input')].every(input=>input.readOnly));
-  assert.equal(document.querySelector('#content form:not([data-preparation-query])'),null);
-  assert.equal(document.querySelectorAll('[data-preparation-query]').length,1);
-  $('[data-preparation-query] button').click();
-  assert.equal(revision(),0,'the date coverage query must not write business state');
-  $('[data-booking-maintenance="resourcesSettings"]').click();
-  assert.equal(document.body.dataset.view,'resourcesSettings');
+  click('property','TEST-KL');
+  assert.equal(document.querySelectorAll('[data-distribution="site"]').length,4);
+  click('site','bookingEngineSetup');
+  $('[data-distribution-site] [name=enabled]').checked = true;
+  submit('[data-distribution-site]');
+  assert.equal($('[data-distribution-site] [name=enabled]').checked,true);
+  assert.ok($('[data-booking-preparation]'));
+  click('tab','seo');
+  click('seo','bookingEngineSetup');
+  $('[data-distribution-dialog] textarea').value = '<script>window.distributionFixture = true</script>';
+  submit('[data-distribution-dialog]');
+  assert.match($('.distribution-code').textContent,/<script>/);
+  assert.equal($('.distribution-code').querySelector('script'),null);
+  click('tab','settings');
+  click('compare');
+  $('[data-distribution-dialog] [name=enabled]').checked = true;
+  submit('[data-distribution-dialog]');
+  assert.match($('.distribution-panel').textContent,/1.3/);
+  click('tab','fees');
+  change('#language','en');
+  assert.match($('.distribution-panel').textContent,/No test taxes or fees yet/);
+  click('fee');
+  $('[data-distribution-dialog] [name=name]').value = 'Synthetic fee';
+  $('[data-distribution-dialog] [name=value]').value = '10';
+  submit('[data-distribution-dialog]');
+  assert.match($('.distribution-panel').textContent,/Synthetic fee/);
+  click('tab','roomRates');
+  click('price',type.id);
+  $('[data-distribution-dialog] [name=price]').value = '129.00';
+  submit('[data-distribution-dialog]');
+  assert.match($('.distribution-panel').textContent,/129.00/);
+  $('[data-listing]').click();
+  click('batchSites');
+  $('[data-distribution-dialog] [name=listed]').checked = true;
+  submit('[data-distribution-dialog]');
+  assert.match($('.distribution-panel tbody').textContent,/Booking Engine/);
+  click('tab','builder');
+  $('[data-distribution-builder] [name=title]').value = 'Synthetic preview';
+  click('device','mobile');
+  assert.equal($('[data-distribution-title]').textContent,'Synthetic preview');
+  submit('[data-distribution-builder]');
+  click('preview');
+  assert.equal($('[data-distribution-builder]').hidden,true);
+  $('#nav [data-view="bookingPayments"]').click();
+  assert.equal(document.querySelectorAll('.distribution-panel tbody tr').length,4);
+  assert.match($('.distribution-panel').textContent,/Not connected/);
+  assert.equal($('.distribution-panel').querySelector('form,button'),null);
+  $('#nav [data-view="icalWorkspace"]').click();
+  assert.match($('.distribution-empty').textContent,/No import links yet/);
+  assert.equal($('[data-distribution=addImport]').disabled,true);
+  const before = revision();
+  click('calendar','exportCal');
+  assert.match($('.distribution-empty').textContent,/No export links yet/);
+  click('generate');
+  $('[data-distribution-dialog] [name=rooms]').checked = true;
+  submit('[data-distribution-dialog]');
+  const link = $('.distribution-panel tbody code').textContent;
+  assert.match(link,/\/web\/test-ical\/TEST-KL\//);
+  assert.equal((await fetch(link)).status,404);
+  click('generate');
+  $('[data-distribution-dialog] [name=rooms]').checked = true;
+  submit('[data-distribution-dialog]');
+  assert.equal(document.querySelectorAll('.distribution-panel tbody tr').length,1);
+  change('#language','ms');
+  assert.match($('.distribution-panel').textContent,/Padam Draf/);
+  change('#language','zh');
+  assert.match($('.distribution-panel').textContent,/删除草稿/);
+  assert.equal(revision(),before,'distribution draft actions do not write to the PMS backend');
+  send({type:'channel_source_save',sourceId:'traveloka',name:'Traveloka Test Source',active:true,reason:'Synthetic fixture'});
+  click('calendar','importCal');
+  $('#refresh').click();
+  for (let attempt = 0; attempt < 40 && $('[data-distribution=addImport]').disabled; attempt++) {
+    await new Promise(resolve=>setTimeout(resolve,25));
+  }
+  click('addImport');
+  const importForm = $('[data-distribution-dialog]');
+  importForm.elements.roomId.selectedIndex = 1;
+  importForm.elements.sourceId.value = 'traveloka';
+  importForm.elements.url.value = 'http://calendar.test/room.ics';
+  submit('[data-distribution-dialog]');
+  assert.ok($('#utility-error').textContent);
+  importForm.elements.url.value = 'https://calendar.test/room.ics';
+  submit('[data-distribution-dialog]');
+  assert.match($('.distribution-panel tbody').textContent,/calendar.test/);
   $('#nav [data-view="bookingEngineSetup"]').click();
-  $('[data-booking-maintenance="rates"]').click();
-  assert.equal(document.body.dataset.view,'rates');
-  assert.equal(revision(),0);
-  console.log('Booking engine setup DOM passed');
+  click('property','TEST-PG');
+  click('tab','fees');
+  assert.doesNotMatch($('.distribution-panel').textContent,/Synthetic fee/);
+  $('#nav [data-view="icalWorkspace"]').click();
+  assert.doesNotMatch($('.distribution-panel').textContent,/calendar.test/);
+  assert.equal(errors.length,0);
+  console.log('Booking Engine and iCal DOM passed with synthetic fixtures');
+
 }finally {
   global.fetch=realFetch;server.closeAllConnections();await new Promise(resolve=>server.close(resolve));store.close();dom.window.close();
 }
