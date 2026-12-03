@@ -1,3 +1,4 @@
+import { propertyOpsStatus } from '../src/ops-status.js';
 import {smartLockActions} from '../src/demo-store.js';
 import {SelfCheckin,checkinPermissions} from './self-checkin.js';
 import {GuestMessages,guestPermissions} from './guest-messages.js';
@@ -207,6 +208,17 @@ export class Store {
     this.db.exec('BEGIN IMMEDIATE');
     try { const value = fn(); this.db.exec('COMMIT'); return value; }
     catch (e) { this.db.exec('ROLLBACK'); throw e; }
+  }
+  readonlyOps() {
+    const rows = this.db.prepare('SELECT body FROM properties ORDER BY id').all();
+    return {
+      data: 'test-only',
+      timezone: 'Asia/Shanghai',
+      properties: rows.map(({ body }) => {
+        const state = JSON.parse(body);
+        return propertyOpsStatus(state, state.properties[0]);
+      }),
+    };
   }
   seedTestProperties() {
     return this.transaction(() => {

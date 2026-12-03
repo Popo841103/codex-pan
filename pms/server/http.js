@@ -309,8 +309,15 @@ export function makeServer(store, { publicOrigin, recovery = null, listingReader
       }
       if(!allowed.includes(req.headers.host))throw new ServiceError(403,'host');
       const origin=publicOrigin||`http://${req.headers.host}`;
-      if(req.method!=='GET'&&(req.headers.origin!==origin||req.headers['sec-fetch-site']==='cross-site'))throw new ServiceError(403,'origin');
       const url=new URL(req.url,origin), path=url.pathname;
+      if(path==='/api/readonly/v1/ops'){
+        if(req.method!=='GET'){
+          res.setHeader('Allow','GET');
+          throw new ServiceError(405,'method');
+        }
+        return json(res,200,store.readonlyOps());
+      }
+      if(req.method!=='GET'&&(req.headers.origin!==origin||req.headers['sec-fetch-site']==='cross-site'))throw new ServiceError(403,'origin');
       if(path==='/api/mode'&&req.method==='GET')return json(res,200,{mode:'shared-development',version:'0.10.0'});
       // Open trial signup. The page is served from a template inside this module on
       // purpose: the release installer only refreshes existing files, so a new runtime
