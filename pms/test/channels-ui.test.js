@@ -18,17 +18,18 @@ test('channel grid shows six allowed OTA cards and a separate Nobeds card', () =
 });
 
 test('OTA details stay empty after a Nobeds read check and point to scoped settings', () => {
-  for (const detail of ['channelAccounts', 'channelMapping', 'channelHistory']) {
-    const page = render({
-      selected: 'airbnb', detail, canConfigure: true,
-      provider: { state: 'channelReadVerified', checkedAt: '2026-01-01T00:00:00.000Z' },
-    });
-    assert.match(page, /Airbnb 渠道设置/);
-    assert.match(page, new RegExp(`data-channel-detail="${detail}" aria-pressed="true"`));
-    assert.match(page, /未连接/);
-    assert.match(page, /暂无数据/);
-    assert.match(page, /data-channel-settings/);
-    assert.doesNotMatch(page, /上次只读检查通过|2026-01-01|<form|data-disconnect|data-authorize/);
+  for (const selected of ['tripcom','agoda','airbnb','booking','google','hostelworld']) {
+    for (const detail of ['channelAccounts', 'channelMapping', 'channelHistory']) {
+      const page = render({
+        selected, detail, canConfigure: true,
+        provider: { state: 'channelReadVerified', checkedAt: '2026-01-01T00:00:00.000Z' },
+      });
+      assert.match(page, new RegExp(`data-channel-detail="${detail}" aria-pressed="true"`));
+      assert.match(page, /未连接/);
+      assert.match(page, /暂无数据/);
+      assert.match(page, /data-channel-settings/);
+      assert.doesNotMatch(page, /上次只读检查通过|2026-01-01|<form|data-disconnect|data-authorize/);
+    }
   }
   const staffPage = render({ selected: 'agoda' }, 'ms');
   assert.match(staffPage, /Minta pentadbir premis/);
