@@ -21,7 +21,7 @@ import {countryOptions,languageOptions} from './guest-locales.js';
 import {financialPage,financialWords,renderFolioHistory,comparisonPage,managerReportPage,guestLedgerPage,roomChargePage,roomBusinessPage,roomMovementPage,extraChargePage,cancellationPenaltyPage,roomOccupantPage,registrationRecordPage,commissionPage,arLedgerPage,arPostForm,arReportsPage,commissionPeriodPanel,dataCenterPage} from './financial-ui.js';
 import {filterOrders,orderTabs} from '../src/order-filters.js';
 import {settlementStatus,columns,columnsWords,defaultColumns,loadColumns,saveColumns,columnLabel,renderOrderTable} from './order-columns.js';
-import {icon,shellWords,navigation,customersPage,channelsPage,nightAuditWords,nightAuditPage,handoverWindow,teamAccessPage,teamWords,bookingEngineSetupPage,operationsDisplayWords,bindOperationsDisplay,preferenceOptions,propertySitePage,siteWords,bookingRequestsPage,requestWords,notificationsPage,noticeWords,dataMaintenancePage,cleanupWords} from './workspace-ui.js';
+import {icon,shellWords,navigation,customersPage,channelsPage,channelWords,nightAuditWords,nightAuditPage,handoverWindow,teamAccessPage,teamWords,bookingEngineSetupPage,operationsDisplayWords,bindOperationsDisplay,preferenceOptions,propertySitePage,siteWords,bookingRequestsPage,requestWords,notificationsPage,noticeWords,dataMaintenancePage,cleanupWords} from './workspace-ui.js';
 import {checkinWords,createCheckinAdmin} from './checkin-admin-ui.js';
 import {communicationWords,createCommunications} from './communication-ui.js';
 import { isBoxed, blockType, inventoryState } from '../src/inventory-actions.js';
@@ -54,7 +54,8 @@ let state = seed(), lang = 'zh', propertyId = 'TEST-KL', view = 'home';
 
 const sourceValues=['direct','walkin','booking','airbnb','agoda','tripcom','expedia','traveloka','tiket','bookingengine','chinesesite','rednote','neppan','hostelworld','tujia','vrbo','xiaozhu','temairazu','rakuten','klook','other'];
 let calendarGroupsCollapsed=false;
-let customerQuery='',channelProvider=null,channelProperty='',navigationCollapsed=false;
+let customerQuery='',navigationCollapsed=false;
+let channelView = {};
 let calendarDate='2027-01-10', calendarStatus='all', calendarSource='all', dailyDate=null;
 const calendarLeadDays=2;
 const calendarStartFor=day=>new Date(Date.parse(day+'T00:00:00Z')-calendarLeadDays*86400000).toISOString().slice(0,10);
@@ -859,6 +860,7 @@ function openCheckout(orderId,{thenSettle=false}={}){
 function can(action){if(!backend.shared)return true;const scoped=backend.user?.allowedActionsByProperty?.[propertyId];return !!(scoped||backend.user?.allowedActions||[]).includes(action);}
 function button(action, id, label) { return `<button ${action!=='details'&&!can(action==='release-unit'?'bulk_unblock':action)?'disabled':''} data-action="${action}" data-id="${escape(id)}">${escape(t(label||action))}</button>`; }
 function render() {
+  const channelToolsOpen = view==='channels' && $('.channel-tools')?.open;
   state=upgradeCatalog(state);
   $('#session-label').textContent=backend.shared ? (backend.user ? backend.user.username+' · '+backend.user.role : t('login')) : t('local');
   $('#new').disabled=!can('create_reservation');
@@ -901,7 +903,7 @@ function render() {
   else if(['nightAudit','nightAuditSettings'].includes(view)) { $('#content').innerHTML=nightAuditPage(nightAuditState(),propertyId,{t,escape,currency,can,lang,settings:view==='nightAuditSettings'}); }
   else if(view==='parityWorkspace') { $('#content').innerHTML=parityWorkspacePage({state,propertyId,lang,date,escape}); decorateReportFavorites(); }
   else if(view==='customers') { $('#content').innerHTML=customersPage(state,propertyId,t,escape,customerQuery); }
-  else if(view==='channels') { $('#content').innerHTML=channelsPage(t,escape,channelProperty===propertyId?channelProvider:null,can)+`<p data-configured-channels>${channelChoices().map(id=>escape(t(id))).join(' · ')||escape(t('empty'))}</p><button data-rates-open>${rateLabel('房价管理','Rate management','Pengurusan kadar')}</button>`; }
+  else if(view==='channels') { $('#content').innerHTML=channelMarkup(); }
   else if(view==='integration') { $('#content').innerHTML=integrationPage();bindIntegration(); }
   else if(view==='resourcesSettings') { $('#content').innerHTML=catalogPage(state,propertyId,lang,t,can); }
   else if(view==='rateHistory') { renderRateHistory(); }
@@ -945,12 +947,14 @@ function render() {
   } else {
     $('#content').innerHTML = `<section class="panel"><h2>${t('audit')}</h2><div class="table-wrap"><table><thead><tr><th>${t('time')}</th><th>${t('action')}</th><th>ID</th></tr></thead><tbody>${state.audit.filter(a=>a.propertyId===propertyId).map(a=>`<tr><td>${escape(new Date(a.at).toLocaleString(lang==='zh'?'zh-CN':lang==='ms'?'ms-MY':'en-GB',{timeZone:'Asia/Kuala_Lumpur'}))}</td><td>${t(a.type==='clean'?'cleanAction':a.type==='block'?'blockAction':a.type)}</td><td>${escape((a.orderId||a.resourceId||a.id).slice(0,20))}<small>${escape(a.actor||'')}</small></td></tr>`).join('')}</tbody></table></div><p class="muted">${t('footer')}</p></section>`;
   }
-  $('#content').insertAdjacentHTML('beforeend',internalOperationsPanel({state,propertyId,lang,username:backend.user?.username||'local',admin:backend.shared?backend.user?.role==='admin':true,view,escape}));
+  if(view==='channels')$('#content').insertAdjacentHTML('beforeend',`<details class="channel-tools"${channelToolsOpen?' open':''}><summary>${t('channelTools')}</summary><div data-channel-tools></div></details>`);
+  const operationsTarget=view==='channels'?$('[data-channel-tools]'):$('#content');
+  operationsTarget.insertAdjacentHTML('beforeend',internalOperationsPanel({state,propertyId,lang,username:backend.user?.username||'local',admin:backend.shared?backend.user?.role==='admin':true,view,escape}));
   if(view==='parityWorkspace')runParityQuery();
   if(['home','nightAudit','nightAuditSettings'].includes(view))$('#content').insertAdjacentHTML('beforeend',auditReadPanel({state:nightAuditState(),propertyId,lang,escape,compact:view==='home'}));
-  if(view==='channels')$('#content').insertAdjacentHTML('beforeend',bookingPreparationPanel({state,propertyId,from:businessDate(),to:businessDate(),lang,escape}));
-  if(['channels','resourcesSettings'].includes(view))$('#content').insertAdjacentHTML('beforeend',internalSourcePanel({state,propertyId,lang,admin:!backend.shared||backend.user?.role==='admin'&&can('display_preferences_save')&&can('room_type_save'),sources:sourceValues,escape}));
-  if(['home','channels'].includes(view))$('#content').insertAdjacentHTML('beforeend',deskPanel({state,propertyId,lang,admin:backend.shared?backend.user?.role==='admin':true,escape,compact:view==='home'}));
+  if(view==='channels')operationsTarget.insertAdjacentHTML('beforeend',bookingPreparationPanel({state,propertyId,from:businessDate(),to:businessDate(),lang,escape}));
+  if(['channels','resourcesSettings'].includes(view))operationsTarget.insertAdjacentHTML('beforeend',internalSourcePanel({state,propertyId,lang,admin:!backend.shared||backend.user?.role==='admin'&&can('display_preferences_save')&&can('room_type_save'),sources:sourceValues,escape}));
+  if(['home','channels'].includes(view))operationsTarget.insertAdjacentHTML('beforeend',deskPanel({state,propertyId,lang,admin:backend.shared?backend.user?.role==='admin':true,escape,compact:view==='home'}));
   if(['customers','resourcesSettings','parityWorkspace'].includes(view)){const admin=backend.shared?backend.user?.role==='admin':true;$('#content').insertAdjacentHTML('beforeend',directoryPanel({state,propertyId,lang,admin,escape})+operationsPanel({state,propertyId,lang,admin,escape})+completionPanel({state,propertyId,lang,admin,escape})+deskPanel({state,propertyId,lang,admin,escape}));updateInspectionItems();}
   loadInternalContent(document.querySelector('[data-internal-command="booking_content_save"]'));
   updateBell();
@@ -971,11 +975,49 @@ function updateOrderTypes(selected){
 $('#product').onchange=()=>{delete $('#order-form').dataset.resourceId;updateOrderTypes();};
 $('#order-room-type').onchange=()=>{const resource=state.resources.find(r=>r.id===$('#order-form').dataset.resourceId);if(resource&&resource.roomTypeId!==$('#order-room-type').value)delete $('#order-form').dataset.resourceId;updateOrderTypes();};
 $('.header-brand').onclick=e=>{e.preventDefault();goView('home');};
-function goView(next){if(!leaveDialogs())return;clearFlash();view=next;render();if(view==='channels')loadChannelStatus();}
+function goView(next){
+  if(!leaveDialogs())return;
+  clearFlash();
+  view=next;
+  if(next==='channels')channelView={ propertyId };
+  render();
+  if(next==='channels')loadChannelStatus();
+}
 $('#global-nav').onclick=e=>{const b=e.target.closest('[data-view]');if(b)goView(b.dataset.view);};
 $('#nav').onclick=e=>{const b=e.target.closest('[data-view]');if(b)goView(b.dataset.view);};
 $('#collapse-navigation').onclick=()=>{navigationCollapsed=!navigationCollapsed;render();};
-async function loadChannelStatus(){const pid=propertyId;if(!backend.shared||!can('guest_read'))return;try{const data=await backend.communications('guest-messages',pid);if(propertyId!==pid)return;channelProvider=data.provider;channelProperty=pid;if(view==='channels')render();}catch(error){if(propertyId===pid)$('#message').textContent=errorText(error);}}
+function channelMarkup(){
+  const current=channelView.propertyId===propertyId?channelView:{};
+  return channelsPage({
+    t, esc:escape, ...current,
+    canConfigure:backend.user?.role==='admin'&&backend.user.propertyIds.includes(propertyId),
+    canRefresh:backend.shared, canReadMessages:backend.shared&&can('guest_read'),
+  });
+}
+
+function redrawChannels(focusSelector){
+  $('.channels-workspace').outerHTML=channelMarkup();
+  if(focusSelector)$(focusSelector)?.focus();
+}
+
+async function loadChannelStatus(){
+  const current=channelView;
+  if(!backend.shared||current.loading)return;
+  current.loading=true;
+  try{
+    current.provider=await backend.request('/api/nobeds/channel-status?'+new URLSearchParams({propertyId:current.propertyId}));
+  }catch{
+    current.provider={state:'channelReadError'};
+  }finally{
+    current.loading=false;
+  }
+  if(view!=='channels'||propertyId!==current.propertyId||channelView!==current||!$('.channels-workspace'))return;
+  const active=document.activeElement;
+  const selector=active.id?'#'+CSS.escape(active.id):
+    [...active.attributes].filter(attr=>['data-channel-open','data-channel-detail','data-channel-settings','data-rates-open'].includes(attr.name))
+      .map(attr=>`[${attr.name}="${CSS.escape(attr.value)}"]`)[0];
+  redrawChannels($('.channels-workspace').contains(active)?selector:undefined);
+}
 $('#content').addEventListener('click',async e=>{
   if(e.target.closest('[data-new-order]')){composer.open();return;}
   const bookingMaintenance=e.target.closest('[data-booking-maintenance]')?.dataset.bookingMaintenance;
@@ -1050,7 +1092,24 @@ $('#content').addEventListener('click',async e=>{
     catch(error){$('#message').textContent=errorText(error);}return;
   }
 });
-$('#content').addEventListener('click',e=>{if(e.target.closest('#channel-refresh'))loadChannelStatus();if(e.target.closest('#channel-messages'))$('#guest-messages').click();});
+$('#content').addEventListener('click',e=>{
+  if(view!=='channels')return;
+  const control=e.target.closest('button');
+  if(!control?.closest('.channels-workspace'))return;
+  if(control.id==='channel-refresh')loadChannelStatus();
+  if(control.id==='channel-messages')$('#guest-messages').click();
+  if(control.hasAttribute('data-channel-settings'))goView('nobedsSync');
+  if(control.hasAttribute('data-channel-open')){
+    const previous=channelView.selected;
+    channelView.selected=control.dataset.channelOpen;
+    channelView.detail=undefined;
+    redrawChannels(channelView.selected?'#channel-detail-title':`[data-channel-open="${CSS.escape(previous)}"]`);
+  }
+  if(control.hasAttribute('data-channel-detail')){
+    channelView.detail=control.dataset.channelDetail;
+    redrawChannels(`[data-channel-detail="${CSS.escape(channelView.detail)}"]`);
+  }
+});
 $('#content').addEventListener('change',e=>{if(e.target.id==='customer-query'){customerQuery=e.target.value;render();}});
 $('#language').onchange=e=>{if(!leaveDialogs()){e.target.value=lang;$('#message').textContent=t('busy');return;}lang=e.target.value;$('#message').textContent='';render();};
 function switchProperty(id){
@@ -2031,7 +2090,7 @@ const composer=createComposer({getState:()=>state,getProperty:()=>propertyId,get
 communications=createCommunications({backend,getProperty:()=>propertyId,getState:()=>state,getLanguage:()=>lang,getContext:()=>view,can,t,openUtility,closeUtility:()=>$('#utility-dialog').close(),errorText});
 selfCheckinUI=createCheckinAdmin({backend,getProperty:()=>propertyId,getState:()=>state,can,t,openUtility,closeUtility:()=>$('#utility-dialog').close(),errorText,toMinor});
 $('#technical-support').onclick=()=>{if(!selfCheckinUI.leave())return;communications.openSupport();};$('#guest-messages').onclick=()=>{if(!selfCheckinUI.leave())return;communications.openMessages();};$('#help-center').onclick=()=>{if(!selfCheckinUI.leave())return;communications.openHelp();};$('#self-checkin').onclick=()=>{if(leaveDialogs())selfCheckinUI.open();};
-for(const language of Object.keys(words))Object.assign(words[language],shellWords[language],teamWords[language],siteWords[language],requestWords[language],noticeWords[language],cleanupWords[language]);
+for(const language of Object.keys(words))Object.assign(words[language],shellWords[language],channelWords[language],teamWords[language],siteWords[language],requestWords[language],noticeWords[language],cleanupWords[language]);
 Object.assign(words.zh,{calendar:'日历',orders:'住宿订单',overview:'房情表',new:'新增订单',guest:'姓名',details:'详细信息',source:'渠道',guestLanguage:'偏好语言',channelOrderId:'渠道订单号',notes:'备注',propertySummary:'房情表',singleDay:'单日',businessSummary:'房费总览',memo:'备忘录',created:'今日新办',exceptions:'异常订单',pending:'待处理退款',print:'打印'});
 
 function openOrderColumns(){

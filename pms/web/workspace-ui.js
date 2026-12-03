@@ -6,7 +6,7 @@ import { isBoxed } from '../src/inventory-actions.js';
 // Visual shell shared by every workspace page. Business actions stay in app.js.
 const paths={home:'M3 11 12 3l9 8v10h-6v-7H9v7H3Z',calendar:'M4 5h16v16H4ZM7 2v6m10-6v6M4 10h16m-12 4h2m4 0h2m-8 4h2',channels:'M4 4h6v6H4Zm10 10h6v6h-6ZM7 10v7h7m3-3V7h-7',orders:'M7 4H4v18h16V4h-3M8 2h8v5H8Zm0 10h8m-8 5h8',customers:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m14-17a4 4 0 0 1 0 8m6 9v-2a4 4 0 0 0-3-4M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',stats:'M4 21V3m0 18h18M8 17v-5m5 5V6m5 11V9',settings:'m9 3-1 3-3 1 1 3-3 2 3 2-1 3 3 1 1 3h4l1-3 3-1-1-3 3-2-3-2 1-3-3-1-1-3Zm6 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0',clean:'m4 20 10-10m-3-4 4-4 7 7-4 4Zm-1 8 4 4m-8-1 4 4',audit:'M12 8v5l4 2M3 11a9 9 0 1 1 3 8M3 4v7h7',cash:'M3 6h18v14H3Zm0 4h18m-7 4h7v3h-7Z',message:'M3 3h18v14H9l-5 4v-4H3Zm4 5h10m-10 4h6',headset:'M3 14v-2a9 9 0 0 1 18 0v2M3 12h4v8H3Zm14 0h4v8h-4m2 0v2h-6',help:'M9 8a3 3 0 1 1 5 2c-2 1-2 2-2 3m0 4h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',lock:'M6 10V7a6 6 0 0 1 12 0v3M4 10h16v12H4Zm8 4v4',globe:'M2 12h20M12 2a19 19 0 0 1 0 20 19 19 0 0 1 0-20m10 10a10 10 0 1 1-20 0 10 10 0 0 1 20 0',bell:'M12 3a6 6 0 0 1 6 6c0 5 2 6 2 6H4s2-1 2-6a6 6 0 0 1 6-6Zm-2 14a2 2 0 0 0 4 0',grid:'M3 3h4v4H3Zm7 0h4v4h-4Zm7 0h4v4h-4ZM3 10h4v4H3Zm7 0h4v4h-4Zm7 0h4v4h-4ZM3 17h4v4H3Zm7 0h4v4h-4Zm7 0h4v4h-4ZM17 17h4v4h-4Z',collapse:'m14 5-7 7 7 7m7-14-7 7 7 7',refresh:'M20 7a9 9 0 1 0 1 8m-1-13v6h-6',logout:'M9 3H3v18h6m6-15 6 6-6 6m-9-6h15',pig:'M19 7h3v9h-3l-2 4h-3v-3H9v3H6l-2-5H2V9l3-4h10l4 2Zm-9-5h4m2 7h.01',single:'M3 10 12 3l9 7M5 9v12h14V9m-10 5 2 2 4-5',summary:'M5 3h14v18H5Zm3 5h8m-8 4h8m-8 4h8',moon:'M15 3a8 8 0 1 0 6 14 9 9 0 0 1-6-14'};
 export const icon=name=>`<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]||paths.summary}"/></svg>`;
-export const shellWords={zh:{channels:'渠道',customers:'客户',mainOrders:'订单',navCalendar:'日历',navSummary:'房情表',navOverview:'房态表',collapseNavigation:'收起导航',expandNavigation:'展开导航',batchCleaning:'批量置脏/净',batchRoomState:'批量开/关房',today:'今天',todayShort:'今',customerDirectory:'住客资料',customerDirectoryNote:'来自本店现有订单的联系人记录；尚无独立CRM合并和去重审核。',relatedOrders:'关联订单',notConnected:'未连接',readConnection:'刷新连接状态',connectionUnknown:'连接状态尚未读取',channelScope:'渠道连接与消息',channelScopeNote:'NOBEDS作为付费渠道服务；本页从当前门店安全配置读取连接状态，不代表已经完成供应商联调。',messageCapability:'消息能力',manualSource:'手工订单来源',manualSourceNote:'订单来源标签不表示已连接OTA；其他平台消息能力需供应商确认。',notVerified:'尚未完成真实账号验收',openMessages:'打开OTA客人聊天',filterCustomers:'搜索姓名、邮箱、手机号、订单号',noCustomers:'本店暂无住客联系人',customerCount:'联系人记录',closeGroups:'收起',openGroups:'展开',viewInstructions:'查看说明',nightAuditLabel:'夜审',nightAuditUnavailable:'未启用',collapseGroupNote:'点击展开可恢复房型下的全部房号。',settingsGroupStay:'住宿设置',enterpriseCustomers:'企业客户',bundleSettings:'包栋设置',cashierRates:'收银汇率',hkOverview:'任务概览',hkTaskList:'任务列表',settingsGroupHousekeeping:'保洁设置',consumables:'易耗品',taxSettings:'税费设置',printSettings:'打印设置',importCenter:'导入中心',smartorderSync:'SmartOrder 同步',nobedsSync:'Nobeds 同步',paymentMethods:'收款方式设置',invoiceSettings:'发票设置',promoCodes:'促销码',settingsGroupFinance:'财务设置',cashNoteSettings:'记一笔设置',cashNotes:'记一笔',settingsGroupAccounts:'账号管理',settingsGroupStore:'门店设置',settingsGroupGeneral:'通用设置',settingsGroupIntegrations:'第三方集成',roomSettings:'房间设置',rateHistory:'改价记录',ratePlanSettings:'价格计划',frontDeskSettings:'前台与排序设置',calendarTools:'工具',moreActions:'更多操作',editOrder:'修改订单'},en:{channels:'Channels',customers:'Guests',mainOrders:'Orders',navCalendar:'Calendar',navSummary:'Room summary',navOverview:'Room status',collapseNavigation:'Collapse navigation',expandNavigation:'Expand navigation',batchCleaning:'Bulk dirty / clean',batchRoomState:'Bulk open / close',today:'Today',todayShort:'Now',customerDirectory:'Guest contacts',customerDirectoryNote:'Contacts from existing property bookings; independent CRM merge and deduplication review are not implemented.',relatedOrders:'Related bookings',notConnected:'Not connected',readConnection:'Refresh connection',connectionUnknown:'Connection not read yet',channelScope:'Channel connection and messages',channelScopeNote:'NOBEDS is the paid channel service. Status comes from this property’s private configuration and does not establish a tested integration.',messageCapability:'Messaging capability',manualSource:'Manual booking source',manualSourceNote:'A source label does not connect an OTA. Other platform messaging needs supplier confirmation.',notVerified:'Live account verification incomplete',openMessages:'Open OTA guest inbox',filterCustomers:'Search name, email, phone or booking',noCustomers:'No guest contacts in this property',customerCount:'Contact records',closeGroups:'Collapse',openGroups:'Expand',viewInstructions:'View notes',nightAuditLabel:'Night audit',nightAuditUnavailable:'Not enabled',collapseGroupNote:'Expand to restore all unit rows.',settingsGroupStay:'Accommodation',enterpriseCustomers:'Corporate clients',bundleSettings:'Whole-property bundles',cashierRates:'Cashier currencies',hkOverview:'Task overview',hkTaskList:'Task list',settingsGroupHousekeeping:'Housekeeping',consumables:'Consumables',taxSettings:'Taxes',printSettings:'Printing',importCenter:'Import centre',smartorderSync:'SmartOrder sync',nobedsSync:'Nobeds sync',paymentMethods:'Payment methods',invoiceSettings:'Invoices',promoCodes:'Promo codes',settingsGroupFinance:'Finance',cashNoteSettings:'Bookkeeping items',cashNotes:'Bookkeeping',settingsGroupAccounts:'Accounts',settingsGroupStore:'Property',settingsGroupGeneral:'General',settingsGroupIntegrations:'Integrations',roomSettings:'Rooms',rateHistory:'Rate change log',ratePlanSettings:'Rate plans',frontDeskSettings:'Front desk & sorting',calendarTools:'Tools',moreActions:'More actions',editOrder:'Edit booking'},ms:{channels:'Saluran',customers:'Tetamu',mainOrders:'Pesanan',navCalendar:'Kalendar',navSummary:'Ringkasan bilik',navOverview:'Status bilik',collapseNavigation:'Tutup navigasi',expandNavigation:'Buka navigasi',batchCleaning:'Kotor / bersih pukal',batchRoomState:'Buka / tutup pukal',today:'Hari ini',todayShort:'Kini',customerDirectory:'Kenalan tetamu',customerDirectoryNote:'Kenalan daripada tempahan hartanah. Penggabungan CRM dan semakan pendua belum tersedia.',relatedOrders:'Tempahan berkaitan',notConnected:'Belum disambung',readConnection:'Muat semula sambungan',connectionUnknown:'Status belum dibaca',channelScope:'Sambungan dan mesej saluran',channelScopeNote:'NOBEDS ialah perkhidmatan saluran berbayar. Status konfigurasi bukan bukti integrasi sebenar telah diuji.',messageCapability:'Keupayaan mesej',manualSource:'Sumber manual',manualSourceNote:'Label sumber bukan sambungan OTA. Mesej platform lain perlu pengesahan pembekal.',notVerified:'Akaun sebenar belum disahkan',openMessages:'Buka peti masuk OTA',filterCustomers:'Cari nama, e-mel, telefon atau tempahan',noCustomers:'Tiada kenalan tetamu',customerCount:'Rekod kenalan',closeGroups:'Tutup',openGroups:'Buka',viewInstructions:'Lihat nota',nightAuditLabel:'Audit malam',nightAuditUnavailable:'Belum aktif',collapseGroupNote:'Buka untuk lihat semua unit.',settingsGroupStay:'Tetapan penginapan',enterpriseCustomers:'Pelanggan korporat',bundleSettings:'Pakej seluruh unit',cashierRates:'Mata wang juruwang',hkOverview:'Gambaran tugas',hkTaskList:'Senarai tugas',settingsGroupHousekeeping:'Pengemasan',consumables:'Bahan guna habis',taxSettings:'Cukai',printSettings:'Tetapan cetak',importCenter:'Pusat import',smartorderSync:'Segerak SmartOrder',nobedsSync:'Segerak Nobeds',paymentMethods:'Kaedah bayaran',invoiceSettings:'Tetapan invois',promoCodes:'Kod promosi',settingsGroupFinance:'Kewangan',cashNoteSettings:'Item catatan',cashNotes:'Catatan kewangan',settingsGroupAccounts:'Akaun',settingsGroupStore:'Hartanah',settingsGroupGeneral:'Umum',settingsGroupIntegrations:'Integrasi',roomSettings:'Bilik',rateHistory:'Log perubahan kadar',ratePlanSettings:'Pelan kadar',frontDeskSettings:'Kaunter & susunan',calendarTools:'Alat',moreActions:'Lagi tindakan',editOrder:'Ubah tempahan'}};
+export const shellWords={zh:{channels:'渠道',customers:'客户',mainOrders:'订单',navCalendar:'日历',navSummary:'房情表',navOverview:'房态表',collapseNavigation:'收起导航',expandNavigation:'展开导航',batchCleaning:'批量置脏/净',batchRoomState:'批量开/关房',today:'今天',todayShort:'今',customerDirectory:'住客资料',customerDirectoryNote:'来自本店现有订单的联系人记录；尚无独立CRM合并和去重审核。',relatedOrders:'关联订单',notConnected:'未连接',readConnection:'刷新连接状态',connectionUnknown:'连接状态尚未读取',openMessages:'打开OTA客人聊天',filterCustomers:'搜索姓名、邮箱、手机号、订单号',noCustomers:'本店暂无住客联系人',customerCount:'联系人记录',closeGroups:'收起',openGroups:'展开',viewInstructions:'查看说明',nightAuditLabel:'夜审',nightAuditUnavailable:'未启用',collapseGroupNote:'点击展开可恢复房型下的全部房号。',settingsGroupStay:'住宿设置',enterpriseCustomers:'企业客户',bundleSettings:'包栋设置',cashierRates:'收银汇率',hkOverview:'任务概览',hkTaskList:'任务列表',settingsGroupHousekeeping:'保洁设置',consumables:'易耗品',taxSettings:'税费设置',printSettings:'打印设置',importCenter:'导入中心',smartorderSync:'SmartOrder 同步',nobedsSync:'Nobeds 同步',paymentMethods:'收款方式设置',invoiceSettings:'发票设置',promoCodes:'促销码',settingsGroupFinance:'财务设置',cashNoteSettings:'记一笔设置',cashNotes:'记一笔',settingsGroupAccounts:'账号管理',settingsGroupStore:'门店设置',settingsGroupGeneral:'通用设置',settingsGroupIntegrations:'第三方集成',roomSettings:'房间设置',rateHistory:'改价记录',ratePlanSettings:'价格计划',frontDeskSettings:'前台与排序设置',calendarTools:'工具',moreActions:'更多操作',editOrder:'修改订单'},en:{channels:'Channels',customers:'Guests',mainOrders:'Orders',navCalendar:'Calendar',navSummary:'Room summary',navOverview:'Room status',collapseNavigation:'Collapse navigation',expandNavigation:'Expand navigation',batchCleaning:'Bulk dirty / clean',batchRoomState:'Bulk open / close',today:'Today',todayShort:'Now',customerDirectory:'Guest contacts',customerDirectoryNote:'Contacts from existing property bookings; independent CRM merge and deduplication review are not implemented.',relatedOrders:'Related bookings',notConnected:'Not connected',readConnection:'Refresh connection',connectionUnknown:'Connection not read yet',openMessages:'Open OTA guest inbox',filterCustomers:'Search name, email, phone or booking',noCustomers:'No guest contacts in this property',customerCount:'Contact records',closeGroups:'Collapse',openGroups:'Expand',viewInstructions:'View notes',nightAuditLabel:'Night audit',nightAuditUnavailable:'Not enabled',collapseGroupNote:'Expand to restore all unit rows.',settingsGroupStay:'Accommodation',enterpriseCustomers:'Corporate clients',bundleSettings:'Whole-property bundles',cashierRates:'Cashier currencies',hkOverview:'Task overview',hkTaskList:'Task list',settingsGroupHousekeeping:'Housekeeping',consumables:'Consumables',taxSettings:'Taxes',printSettings:'Printing',importCenter:'Import centre',smartorderSync:'SmartOrder sync',nobedsSync:'Nobeds sync',paymentMethods:'Payment methods',invoiceSettings:'Invoices',promoCodes:'Promo codes',settingsGroupFinance:'Finance',cashNoteSettings:'Bookkeeping items',cashNotes:'Bookkeeping',settingsGroupAccounts:'Accounts',settingsGroupStore:'Property',settingsGroupGeneral:'General',settingsGroupIntegrations:'Integrations',roomSettings:'Rooms',rateHistory:'Rate change log',ratePlanSettings:'Rate plans',frontDeskSettings:'Front desk & sorting',calendarTools:'Tools',moreActions:'More actions',editOrder:'Edit booking'},ms:{channels:'Saluran',customers:'Tetamu',mainOrders:'Pesanan',navCalendar:'Kalendar',navSummary:'Ringkasan bilik',navOverview:'Status bilik',collapseNavigation:'Tutup navigasi',expandNavigation:'Buka navigasi',batchCleaning:'Kotor / bersih pukal',batchRoomState:'Buka / tutup pukal',today:'Hari ini',todayShort:'Kini',customerDirectory:'Kenalan tetamu',customerDirectoryNote:'Kenalan daripada tempahan hartanah. Penggabungan CRM dan semakan pendua belum tersedia.',relatedOrders:'Tempahan berkaitan',notConnected:'Belum disambung',readConnection:'Muat semula sambungan',connectionUnknown:'Status belum dibaca',openMessages:'Buka peti masuk OTA',filterCustomers:'Cari nama, e-mel, telefon atau tempahan',noCustomers:'Tiada kenalan tetamu',customerCount:'Rekod kenalan',closeGroups:'Tutup',openGroups:'Buka',viewInstructions:'Lihat nota',nightAuditLabel:'Audit malam',nightAuditUnavailable:'Belum aktif',collapseGroupNote:'Buka untuk lihat semua unit.',settingsGroupStay:'Tetapan penginapan',enterpriseCustomers:'Pelanggan korporat',bundleSettings:'Pakej seluruh unit',cashierRates:'Mata wang juruwang',hkOverview:'Gambaran tugas',hkTaskList:'Senarai tugas',settingsGroupHousekeeping:'Pengemasan',consumables:'Bahan guna habis',taxSettings:'Cukai',printSettings:'Tetapan cetak',importCenter:'Pusat import',smartorderSync:'Segerak SmartOrder',nobedsSync:'Segerak Nobeds',paymentMethods:'Kaedah bayaran',invoiceSettings:'Tetapan invois',promoCodes:'Kod promosi',settingsGroupFinance:'Kewangan',cashNoteSettings:'Item catatan',cashNotes:'Catatan kewangan',settingsGroupAccounts:'Akaun',settingsGroupStore:'Hartanah',settingsGroupGeneral:'Umum',settingsGroupIntegrations:'Integrasi',roomSettings:'Bilik',rateHistory:'Log perubahan kadar',ratePlanSettings:'Pelan kadar',frontDeskSettings:'Kaunter & susunan',calendarTools:'Alat',moreActions:'Lagi tindakan',editOrder:'Ubah tempahan'}};
 export function navigation(view,t,showNobeds=false){
  const group=view==='enterprises'?'customers':view==='parityWorkspace'?'stats':['calendar','overview','tasks','rates','rateHistory','hkCalendar','hkList'].includes(view)?'rooms':['business','cashflow','comparison','audit','nightAudit','managerDaily','guestLedger','roomCharge','roomBusiness','roomMovement','extraCharge','cancellation','occupants','registration','commission','arLedger','arReports','cashNotes','dataCenter'].includes(view)?'stats':['integration','operationsDisplay','bookingEngineSetup','nightAuditSettings','notifications','resourcesSettings','teamAccess','propertySite','propertyNew','ratePlans','cashNoteSettings','promoCodes','bundles','cashierRates','consumables','taxSettings','printSettings','invoiceSettings','importCenter','paymentMethods','bookingRequests','dataCleanup','smartorderSync','nobedsSync'].includes(view)?'settings':view;
  const mains=[['home','home','home'],['calendar','roomState','home'],['channels','channels','channels'],['orders','mainOrders','orders'],['customers','customers','customers'],['dataCenter','operationalReports','stats'],['resourcesSettings','settings','settings']];
@@ -21,7 +21,128 @@ export function customersPage(state,pid,t,esc,query=''){
  const rows=[...seen.values()].filter(g=>[g.guest,g.email,g.phone,...g.orders.map(o=>o.id)].join(' ').toLocaleLowerCase().includes(query.toLocaleLowerCase()));
  return `<section class="panel directory-panel"><div class="panel-head"><h2>${t('customerDirectory')}</h2><span>${t('customerCount')}: ${rows.length}</span></div><input id="customer-query" class="directory-search" value="${esc(query)}" placeholder="${t('filterCustomers')}" aria-label="${t('filterCustomers')}"><p class="muted">${t('customerDirectoryNote')}</p><div class="table-wrap"><table><thead><tr>${['guest','phone','email','country','guestLanguage','relatedOrders'].map(k=>`<th>${t(k)}</th>`).join('')}</tr></thead><tbody>${rows.map(g=>`<tr><td><strong>${esc(g.guest)}</strong></td><td>${esc(g.phone||'—')}</td><td>${esc(g.email||'—')}</td><td>${esc(g.country||'—')}</td><td>${esc(g.guestLanguage||'—')}</td><td>${g.orders.map(o=>`<button data-open-stay="${esc(o.id)}">${esc(o.start)} · ${t(o.status)}</button>`).join(' ')}</td></tr>`).join('')}</tbody></table></div>${rows.length?'':`<p class="empty">${t('noCustomers')}</p>`}</section>`;
 }
-export function channelsPage(t,esc,provider,can){return `<section class="panel channel-panel"><div class="panel-head"><h2>${t('channelScope')}</h2><button id="channel-refresh" ${can('guest_read')?'':'disabled'}>${t('readConnection')}</button></div><p>${t('channelScopeNote')}</p><div class="channel-provider"><strong>NOBEDS</strong><span class="badge">${t(provider?provider.configured?'notVerified':'notConnected':'connectionUnknown')}</span><p>${t('messageCapability')}: ${esc(provider?.channels?.map(c=>c==='booking'?'Booking.com':'Airbnb').join(' / ')||'—')}</p><button id="channel-messages" class="primary" ${can('guest_read')?'':'disabled'}>${t('openMessages')}</button></div><h3>${t('manualSource')}</h3><p class="muted">${t('manualSourceNote')}</p></section>`;}
+const channelCards = [
+  { id: 'tripcom', name: 'Trip.com' },
+  { id: 'agoda', name: 'Agoda' },
+  { id: 'airbnb', name: 'Airbnb' },
+  { id: 'booking', name: 'Booking.com' },
+  { id: 'google', name: 'Google Hotels/Maps' },
+  { id: 'hostelworld', name: 'Hostelworld', bedsOnly: true },
+];
+const channelManager = { id: 'nobeds', name: 'Nobeds' };
+
+const channelStrings = {
+  channelConfigure: ['配置', 'Configure', 'Konfigurasi'],
+  channelSettings: ['渠道设置', 'channel settings', 'tetapan saluran'],
+  channelNotSetUp: ['未配置', 'Not set up', 'Belum dikonfigurasi'],
+  channelRoomsBeds: ['客房及床位', 'Rooms and beds', 'Bilik dan katil'],
+  channelBeds: ['仅床位', 'Beds only', 'Katil sahaja'],
+  channelManagerType: ['付费渠道管理器', 'Paid channel manager', 'Pengurus saluran berbayar'],
+  channelTrialPending: ['已保存配置 · 待试运行', 'Configuration saved · trial pending', 'Konfigurasi disimpan · menunggu semakan'],
+  channelTrialIncomplete: ['试运行未通过', 'Read check incomplete', 'Semakan bacaan belum lengkap'],
+  channelInactive: ['Nobeds 账号未启用', 'Nobeds account inactive', 'Akaun Nobeds tidak aktif'],
+  channelReadVerified: ['上次只读检查通过', 'Last read check passed', 'Semakan bacaan terakhir berjaya'],
+  channelReadError: ['无法读取连接状态', 'Unable to read connection status', 'Status sambungan gagal dibaca'],
+  channelAccounts: ['酒店 / 账号', 'Hotels / accounts', 'Hotel / akaun'],
+  channelMapping: ['房型与价格计划映射', 'Room and rate-plan mapping', 'Pemetaan bilik dan pelan kadar'],
+  channelHistory: ['连接历史', 'Connection history', 'Sejarah sambungan'],
+  channelLastCheck: ['最近一次试运行', 'Latest trial run', 'Semakan terakhir'],
+  channelHelp: [
+    '完成 Nobeds 连接及映射后，可通过 Nobeds 获取 OTA 预订，并同步库存、房价及销售限制。正式写入同步尚未启用。',
+    'Connecting and mapping through Nobeds enables OTA reservation retrieval and synchronization of inventory, rates and restrictions. Live write sync is currently disabled.',
+    'Sambungan dan pemetaan melalui Nobeds membolehkan pengambilan tempahan OTA serta penyegerakan inventori, kadar dan sekatan. Penyegerakan tulis langsung belum diaktifkan.',
+  ],
+  channelNoDataNote: [
+    '本门店暂无已验证的 OTA 连接数据。请在 Nobeds 同步中查看配置及只读试运行。',
+    'This property has no verified OTA connection data. Open Nobeds Sync for configuration and the read-only trial.',
+    'Tiada data sambungan OTA yang disahkan untuk premis ini. Buka Segerak Nobeds untuk konfigurasi dan semakan baca sahaja.',
+  ],
+  channelAskAdmin: [
+    '请联系本门店管理员，在设置 → 第三方集成 → Nobeds 同步查看配置及试运行。',
+    'Ask your property administrator to open Settings → Integrations → Nobeds Sync for configuration and the trial.',
+    'Minta pentadbir premis membuka Tetapan → Integrasi → Segerak Nobeds untuk konfigurasi dan semakan.',
+  ],
+  channelEmpty: ['暂无数据', 'No data', 'Tiada data'],
+  channelTools: ['运营工具', 'Operations tools', 'Alat operasi'],
+};
+export const channelWords = Object.fromEntries(['zh', 'en', 'ms'].map((lang, index) => [
+  lang, Object.fromEntries(Object.entries(channelStrings).map(([key, labels]) => [key, labels[index]])),
+]));
+
+export function channelManagerStatus(t, provider) {
+  const state = provider?.state || 'connectionUnknown';
+  const tone = state === 'channelReadVerified' ? 'positive' : state === 'notConnected' ? 'negative' : 'neutral';
+  return `<span class="channel-status ${tone}">${t(state)}</span>`;
+}
+
+export function channelsPage({ t, esc, provider, selected, detail, canConfigure, canRefresh, canReadMessages }) {
+  const channel = [...channelCards, channelManager].find(card => card.id === selected);
+  const mark = card => `<img class="channel-mark" src="/web/channel-logos/${card.id}.png" alt="" width="52" height="48">`;
+  const scope = card => t(card === channelManager ? 'channelManagerType' : card.bedsOnly ? 'channelBeds' : 'channelRoomsBeds');
+  const configure = card => `<button type="button" class="primary" data-channel-open="${card.id}"
+    aria-label="${esc(t('channelConfigure') + ' ' + card.name)}">${t('channelConfigure')}</button>`;
+  const status = `<span data-channel-manager-status role="status">${channelManagerStatus(t, provider)}</span>`;
+  const refresh = canRefresh ? `<button type="button" id="channel-refresh">${t('readConnection')}</button>` : '';
+  const card = entry => `<article class="channel-card">
+    <div class="channel-card-head"><div><h3>${entry.name}</h3>
+    ${entry === channelManager ? status : `<span class="channel-status neutral">${t('channelNotSetUp')}</span>`}
+    </div>${mark(entry)}</div>
+    <p>${scope(entry)}</p>
+    ${configure(entry)}
+  </article>`;
+  if (!channel) return `<section class="channels-workspace" aria-labelledby="channels-title">
+    <div class="channel-heading"><h2 id="channels-title">${t('channels')}</h2>${refresh}</div>
+    <section aria-labelledby="ota-channel-title"><h3 id="ota-channel-title">OTA Channel</h3>
+      <div class="channel-grid">${channelCards.map(card).join('')}</div>
+    </section>
+    <section aria-labelledby="cm-title"><h3 id="cm-title">CM</h3>
+      <div class="channel-grid">${card(channelManager)}</div>
+    </section>
+    <div class="channel-actions">
+      ${canReadMessages ? `<button type="button" id="channel-messages">${t('openMessages')}</button>` : ''}
+      <button type="button" data-rates-open>${t('rateInventory')}</button>
+    </div>
+  </section>`;
+
+  const isManager = channel === channelManager;
+  const sections = isManager ? ['channelHistory'] : ['channelAccounts', 'channelMapping', 'channelHistory'];
+  const active = sections.includes(detail) ? detail : sections[0];
+  const columns = {
+    channelAccounts: ['channelAccounts', 'status'],
+    channelMapping: ['channelMapping', 'status'],
+    channelHistory: ['time', 'status'],
+  }[active];
+  const trialRow = isManager && provider?.checkedAt
+    ? `<tr><td>${esc(provider.checkedAt)}<small>${t('channelLastCheck')}</small></td><td>${channelManagerStatus(t, provider)}</td></tr>`
+    : '';
+  return `<section class="channels-workspace" aria-labelledby="channel-detail-title">
+    <nav class="channel-breadcrumb" aria-label="${t('channels')}">
+      <button type="button" data-channel-open="">${t('channelConfigure')}</button>
+      <span aria-hidden="true">›</span><span aria-current="page">${channel.name} ${t('channelSettings')}</span>
+    </nav>
+    <header class="channel-detail-header">
+      ${mark(channel)}
+      <div><h2 id="channel-detail-title" tabindex="-1">${channel.name} ${t('channelSettings')}</h2>
+      <p>${scope(channel)} · ${isManager ? status : `<span class="channel-status negative">${t('notConnected')}</span>`}</p>
+      <p>${t('channelHelp')}</p></div>
+    </header>
+    <div class="channel-detail">
+      <div class="channel-actions">
+        ${canConfigure ? `<button type="button" class="primary" data-channel-settings>${t('nobedsSync')}</button>` : ''}
+        ${refresh}
+      </div>
+      ${!isManager || !canConfigure ? `<p class="channel-detail-note">${t(canConfigure ? 'channelNoDataNote' : 'channelAskAdmin')}</p>` : ''}
+      ${!isManager ? `<div class="channel-actions channel-sections" role="group" aria-label="${t('channelSettings')}">
+        ${sections.map(key => `<button type="button" data-channel-detail="${key}" aria-pressed="${active === key}">${t(key)}</button>`).join('')}
+      </div>` : `<h3>${t('channelHistory')}</h3>`}
+      <div class="table-wrap"><table class="channel-table" aria-label="${t(active)}">
+        <thead><tr>${columns.map(key => `<th scope="col">${t(key)}</th>`).join('')}</tr></thead>
+        <tbody>${trialRow || `<tr><td class="channel-empty" colspan="${columns.length}">${t('channelEmpty')}</td></tr>`}</tbody>
+      </table></div>
+    </div>
+  </section>`;
+}
+
 
 // Night audit, business day and shift handover. Kept in an existing shell module
 // because the deployed release install only refreshes files that already exist.

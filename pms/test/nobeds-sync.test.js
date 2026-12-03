@@ -52,6 +52,11 @@ test('Nobeds HTTP: scoped admin, encrypted config, blank save, GET-only report a
  }
  const admin=await agent('nb-admin','admin',[propertyId]);
  const statusUrl='/api/nobeds?propertyId='+propertyId;
+ const channelUrl='/api/nobeds/channel-status?propertyId='+propertyId;
+ const staff=await agent('nb-channel-staff','operations',[propertyId]);
+ const otherProperty=await agent('nb-other-store','admin',['TEST-PG']);
+ assert.equal((await otherProperty(channelUrl)).status,403);
+ assert.deepEqual(await staff(channelUrl),{status:200,body:{state:'notConnected'}});
  for(const actor of [await agent('nb-staff','operations',[propertyId]),await agent('nb-unscoped','admin',[])]){
   assert.equal((await actor(statusUrl)).status,403);
   assert.equal((await actor('/api/nobeds/config',{propertyId,token})).status,403);
@@ -64,6 +69,7 @@ test('Nobeds HTTP: scoped admin, encrypted config, blank save, GET-only report a
  }
  const saved=await admin('/api/nobeds/config',{propertyId,token});
  assert.equal(saved.status,200);
+ assert.deepEqual(await staff(channelUrl),{status:200,body:{state:'channelTrialPending'}});
  assert.deepEqual(Object.keys(saved.body),['configured','updatedAt','lastReport']);
  const readRow=()=>store.db.prepare('SELECT * FROM nobeds_config').get();
  const row=readRow();
@@ -94,6 +100,18 @@ test('Nobeds HTTP: scoped admin, encrypted config, blank save, GET-only report a
  assert.deepEqual(readProperty(),before);
  const persisted=await admin(statusUrl);
  assert.deepEqual(persisted.body.lastReport,report);
+ assert.deepEqual(await staff(channelUrl),{status:200,body:{state:'channelReadVerified',checkedAt:report.at}});
+ assert.deepEqual(await otherProperty('/api/nobeds/channel-status?propertyId=TEST-PG'),{status:200,body:{state:'notConnected'}});
+ assert.equal(calls.length,3);
+ for(const [change,state] of [
+  [{isActive:false},'channelInactive'],
+  [{errors:[{route:'rentals',code:'unreachable'}]},'channelTrialIncomplete'],
+  [{isActive:null},'channelTrialIncomplete'],
+ ]){
+  store.db.prepare('UPDATE nobeds_config SET last_report=? WHERE property_id=?')
+   .run(JSON.stringify({...report,...change}),propertyId);
+  assert.deepEqual(await staff(channelUrl),{status:200,body:{state,checkedAt:report.at}});
+ }
  assert.doesNotMatch(JSON.stringify(persisted),/api_token|Synthetic Person|example\.invalid|synthetic-phone/);
 });
 
