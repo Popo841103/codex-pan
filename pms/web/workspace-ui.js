@@ -62,6 +62,24 @@ const channelStrings = {
     'Ask your property administrator to open Settings → Integrations → Nobeds Sync for configuration and the trial.',
     'Minta pentadbir premis membuka Tetapan → Integrasi → Segerak Nobeds untuk konfigurasi dan semakan.',
   ],
+  channelConnected: ['已连接', 'Connected', 'Disambungkan'],
+  channelMixed: ['房源连接状态不一致', 'Mixed room connection states', 'Status sambungan bilik bercampur'],
+  channelReported: ['Nobeds 已返回状态', 'Status reported by Nobeds', 'Status dilaporkan oleh Nobeds'],
+  channelUnknown: ['只读报告未提供连接状态', 'No connection status in saved report', 'Tiada status sambungan dalam laporan'],
+  channelAbsent: ['只读接口未提供 Google Hotels 数据', 'Google Hotels data is absent from the read-check payload', 'Data Google Hotels tiada dalam respons semakan'],
+  channelMapped: ['已有映射编号', 'Mapping IDs present', 'ID pemetaan tersedia'],
+  channelUnmapped: ['未映射', 'Unmapped', 'Belum dipetakan'],
+  channelMappingUnknown: ['报告无映射数据', 'No mapping data in saved report', 'Tiada data pemetaan dalam laporan'],
+  channelRoom: ['Nobeds 房源', 'Nobeds room', 'Bilik Nobeds'],
+  channelHotelId: ['酒店编号', 'Hotel ID', 'ID hotel'],
+  channelListingId: ['房源编号', 'Listing ID', 'ID penyenaraian'],
+  channelUserId: ['账号编号', 'Account ID', 'ID akaun'],
+  channelRoomId: ['OTA 房型编号', 'OTA room ID', 'ID bilik OTA'],
+  channelRateId: ['价格计划编号', 'Rate plan ID', 'ID pelan kadar'],
+  channelChecked: ['最近检查', 'Last check', 'Semakan terakhir'],
+  channelSent: ['最近发送', 'Last send', 'Penghantaran terakhir'],
+  channelError: ['最近错误', 'Last error', 'Ralat terakhir'],
+  channelRedacted: ['已隐藏敏感内容', 'Sensitive details withheld', 'Butiran sensitif disembunyikan'],
   channelEmpty: ['暂无数据', 'No data', 'Tiada data'],
   channelTools: ['运营工具', 'Operations tools', 'Alat operasi'],
 };
@@ -83,13 +101,25 @@ export function channelsPage({ t, esc, provider, selected, detail, canConfigure,
     aria-label="${esc(t('channelConfigure') + ' ' + card.name)}">${t('channelConfigure')}</button>`;
   const status = `<span data-channel-manager-status role="status">${channelManagerStatus(t, provider)}</span>`;
   const refresh = canRefresh ? `<button type="button" id="channel-refresh">${t('readConnection')}</button>` : '';
-  const card = entry => `<article class="channel-card">
-    <div class="channel-card-head"><div><h3>${entry.name}</h3>
-    ${entry === channelManager ? status : `<span class="channel-status neutral">${t('channelNotSetUp')}</span>`}
-    </div>${mark(entry)}</div>
-    <p>${scope(entry)}</p>
-    ${configure(entry)}
-  </article>`;
+  const otaFor = entry => provider?.ota?.[entry.id === 'tripcom' ? 'trip' : entry.id];
+  const mappingLabel = { mapped: 'channelMapped', unmapped: 'channelUnmapped', unknown: 'channelMappingUnknown' };
+  const otaStatus = (ota, fallback) => {
+    const key = ({
+      connected: 'channelConnected', disconnected: 'notConnected', mixed: 'channelMixed',
+      reported: 'channelReported', unknown: 'channelUnknown', notInPayload: 'channelAbsent',
+    })[ota?.connection] ?? fallback;
+    return `<span class="channel-status neutral">${t(key)}</span>`;
+  };
+  const card = entry => {
+    const ota = otaFor(entry);
+    return `<article class="channel-card">
+      <div class="channel-card-head"><div><h3>${entry.name}</h3>
+      ${entry === channelManager ? status : otaStatus(ota, 'channelNotSetUp')}
+      </div>${mark(entry)}</div>
+      <p>${scope(entry)}${ota && ota.connection !== 'notInPayload' ? ` · ${t(mappingLabel[ota.mapping])}` : ''}</p>
+      ${configure(entry)}
+    </article>`;
+  };
   if (!channel) return `<section class="channels-workspace" aria-labelledby="channels-title">
     <div class="channel-heading"><h2 id="channels-title">${t('channels')}</h2>${refresh}</div>
     <section aria-labelledby="ota-channel-title"><h3 id="ota-channel-title">OTA Channel</h3>
@@ -107,14 +137,30 @@ export function channelsPage({ t, esc, provider, selected, detail, canConfigure,
   const isManager = channel === channelManager;
   const sections = isManager ? ['channelHistory'] : ['channelAccounts', 'channelMapping', 'channelHistory'];
   const active = sections.includes(detail) ? detail : sections[0];
-  const columns = {
-    channelAccounts: ['channelAccounts', 'status'],
-    channelMapping: ['channelMapping', 'status'],
-    channelHistory: ['time', 'status'],
-  }[active];
+  const ota = otaFor(channel);
+  const columns = isManager ? ['time', 'status'] : ['channelRoom', active, 'status'];
+  const values = (room, fields) => fields.flatMap(([field, label]) => {
+    const value = room[field];
+    if (value == null) return [];
+    return [`<div>${t(label)} <strong>${value === '[redacted]' ? t('channelRedacted') : esc(String(value))}</strong></div>`];
+  }).join('');
+  const accountFields = [['hotel_id', 'channelHotelId'], ['listing_id', 'channelListingId'], ['user_id', 'channelUserId']];
+  const mappingFields = [...accountFields, ['room_id', 'channelRoomId'], ['rate_id', 'channelRateId'], ['lasterror', 'channelError']];
+  const historyFields = [['lastcheck', 'channelChecked'], ['lastsend', 'channelSent'], ['lasterror', 'channelError']];
   const trialRow = isManager && provider?.checkedAt
     ? `<tr><td>${esc(provider.checkedAt)}<small>${t('channelLastCheck')}</small></td><td>${channelManagerStatus(t, provider)}</td></tr>`
     : '';
+  const fields = { channelAccounts: accountFields, channelMapping: mappingFields, channelHistory: historyFields }[active];
+  const detailRows = ota?.rooms.map(room => {
+    const roomStatus = room.integration
+      ? room.integration === '[redacted]' ? t('channelRedacted') : esc(room.integration)
+      : t('channelUnknown');
+    return `<tr><th scope="row">${esc(room.title ?? '—')} <small>${esc(String(room.roomId ?? '—'))}</small></th>
+      <td>${values(room, fields) || '—'}</td>
+      <td>${active === 'channelMapping' ? t(mappingLabel[room.mapping]) : roomStatus}</td></tr>`;
+  }).join('');
+  const emptyDetail = ota?.connection === 'notInPayload' ? 'channelAbsent'
+    : ota ? mappingLabel[ota.mapping] : 'channelEmpty';
   return `<section class="channels-workspace" aria-labelledby="channel-detail-title">
     <nav class="channel-breadcrumb" aria-label="${t('channels')}">
       <button type="button" data-channel-open="">${t('channelConfigure')}</button>
@@ -123,7 +169,7 @@ export function channelsPage({ t, esc, provider, selected, detail, canConfigure,
     <header class="channel-detail-header">
       ${mark(channel)}
       <div><h2 id="channel-detail-title" tabindex="-1">${channel.name} ${t('channelSettings')}</h2>
-      <p>${scope(channel)} · ${isManager ? status : `<span class="channel-status negative">${t('notConnected')}</span>`}</p>
+      <p>${scope(channel)} · ${isManager ? status : otaStatus(ota, 'notConnected')}</p>
       <p>${t('channelHelp')}</p></div>
     </header>
     <div class="channel-detail">
@@ -131,13 +177,15 @@ export function channelsPage({ t, esc, provider, selected, detail, canConfigure,
         ${canConfigure ? `<button type="button" class="primary" data-channel-settings>${t('nobedsSync')}</button>` : ''}
         ${refresh}
       </div>
-      ${!isManager || !canConfigure ? `<p class="channel-detail-note">${t(canConfigure ? 'channelNoDataNote' : 'channelAskAdmin')}</p>` : ''}
+      ${ota && ota.connection !== 'notInPayload' ? `<p class="channel-detail-note">${t(mappingLabel[ota.mapping])}
+        · ${t('channelLastCheck')} ${esc(provider.checkedAt)}</p>` : ''}
+      ${!ota && (!isManager || !canConfigure) ? `<p class="channel-detail-note">${t(canConfigure ? 'channelNoDataNote' : 'channelAskAdmin')}</p>` : ''}
       ${!isManager ? `<div class="channel-actions channel-sections" role="group" aria-label="${t('channelSettings')}">
         ${sections.map(key => `<button type="button" data-channel-detail="${key}" aria-pressed="${active === key}">${t(key)}</button>`).join('')}
       </div>` : `<h3>${t('channelHistory')}</h3>`}
       <div class="table-wrap"><table class="channel-table" aria-label="${t(active)}">
         <thead><tr>${columns.map(key => `<th scope="col">${t(key)}</th>`).join('')}</tr></thead>
-        <tbody>${trialRow || `<tr><td class="channel-empty" colspan="${columns.length}">${t('channelEmpty')}</td></tr>`}</tbody>
+        <tbody>${trialRow || detailRows || `<tr><td class="channel-empty" colspan="${columns.length}">${t(emptyDetail)}</td></tr>`}</tbody>
       </table></div>
     </div>
   </section>`;
