@@ -311,10 +311,23 @@ export function makeServer(store, { publicOrigin, recovery = null, listingReader
       const origin=publicOrigin||`http://${req.headers.host}`;
       const url=new URL(req.url,origin), path=url.pathname;
       if(path==='/api/readonly/v1/ops'){
+        const hubOrigin='https://hub.jovianhome.com';
+        const fromHub=req.headers.origin===hubOrigin;
+        res.setHeader('Vary','Origin');
+        if(req.method==='OPTIONS'){
+          if(!fromHub)throw new ServiceError(403,'origin');
+          res.writeHead(204,{
+            'Access-Control-Allow-Origin':hubOrigin,
+            'Access-Control-Allow-Methods':'GET',
+            'Allow':'GET, OPTIONS',
+          });
+          return res.end();
+        }
         if(req.method!=='GET'){
-          res.setHeader('Allow','GET');
+          res.setHeader('Allow','GET, OPTIONS');
           throw new ServiceError(405,'method');
         }
+        if(fromHub)res.setHeader('Access-Control-Allow-Origin',hubOrigin);
         return json(res,200,store.readonlyOps());
       }
       if(req.method!=='GET'&&(req.headers.origin!==origin||req.headers['sec-fetch-site']==='cross-site'))throw new ServiceError(403,'origin');

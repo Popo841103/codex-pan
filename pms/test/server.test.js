@@ -180,32 +180,63 @@ test('public ops returns only aggregate status for each property', async t => {
    expectedArrivals:null,expectedDepartures:null,
    nightAudit:{completedForBusinessDate:false,lastCompletedBusinessDate:null}},
  ]};
- let response=await send(path,{headers:{Origin:'https://hub.example'}});
- assert.equal(response.status,200);
- assert.equal(response.headers.get('access-control-allow-origin'),null);
- assert.equal(response.headers.get('cache-control'),'no-store');
- assert.equal(response.headers.get('set-cookie'),null);
- assert.deepEqual(await response.json(),expected);
+ const hubOrigin='https://hub.jovianhome.com';
+ const hubHeaders={Origin:hubOrigin};
+ for(const requestOrigin of [hubOrigin,'https://hub.example',origin,undefined]){
+  const headers=requestOrigin===undefined?{}:{Origin:requestOrigin};
+  const response=await send(path,{headers});
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('vary'),'Origin');
+  assert.equal(response.headers.get('access-control-allow-origin'),requestOrigin===hubOrigin?hubOrigin:null);
+  assert.equal(response.headers.get('access-control-allow-credentials'),null);
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.equal(response.headers.get('set-cookie'),null);
+  assert.deepEqual(await response.json(),expected);
+ }
 
- for(const method of ['POST','PUT','PATCH','DELETE','OPTIONS','HEAD']){
-  response=await send(path,{method});
+ const preflight={'Access-Control-Request-Method':'GET'};
+ let response=await send(path,{method:'OPTIONS',headers:{...preflight,...hubHeaders}});
+ assert.equal(response.status,204);
+ assert.equal(response.headers.get('vary'),'Origin');
+ assert.equal(response.headers.get('access-control-allow-origin'),hubOrigin);
+ assert.equal(response.headers.get('access-control-allow-methods'),'GET');
+ assert.equal(response.headers.get('allow'),'GET, OPTIONS');
+ assert.equal(response.headers.get('access-control-allow-credentials'),null);
+ assert.equal(response.headers.get('access-control-allow-headers'),null);
+ assert.equal(response.headers.get('set-cookie'),null);
+ assert.equal(await response.text(),'');
+
+ response=await send(path,{method:'OPTIONS',headers:{...preflight,Origin:'https://hub.example'}});
+ assert.equal(response.status,403);
+ assert.equal(response.headers.get('access-control-allow-origin'),null);
+
+ for(const method of ['POST','PUT','PATCH','DELETE','HEAD']){
+  response=await send(path,{method,headers:hubHeaders});
   assert.equal(response.status,405);
-  assert.equal(response.headers.get('allow'),'GET');
+  assert.equal(response.headers.get('allow'),'GET, OPTIONS');
+  assert.equal(response.headers.get('access-control-allow-origin'),null);
   if(method!=='HEAD')assert.deepEqual(await response.json(),{error:'method'});
  }
  for(const Host of ['wrong.example',new URL(base).host]){
-  response=await send(path,{headers:{Host,'X-Forwarded-Host':host.Host}});
-  assert.equal(response.status,403);
+  for(const method of ['GET','OPTIONS']){
+   response=await send(path,{method,headers:{...hubHeaders,Host,'X-Forwarded-Host':host.Host}});
+   assert.equal(response.status,403);
+   assert.equal(response.headers.get('access-control-allow-origin'),null);
+   assert.deepEqual(await response.json(),{error:'host'});
+  }
  }
- response=await fetch(base+'/healthz');
+ response=await fetch(base+'/healthz',{headers:hubHeaders});
  assert.equal(response.status,200);
+ assert.equal(response.headers.get('access-control-allow-origin'),null);
  assert.deepEqual(await response.json(),{ok:true,service:'jovian-pms',data:'test-only'});
  assert.equal((await fetch(base+'/api/mode')).status,403);
- response=await send('/api/mode');
+ response=await send('/api/mode',{headers:hubHeaders});
  assert.equal(response.status,200);
+ assert.equal(response.headers.get('access-control-allow-origin'),null);
  assert.deepEqual(await response.json(),{mode:'shared-development',version:'0.10.0'});
- response=await send('/api/state');
+ response=await send('/api/state',{headers:hubHeaders});
  assert.equal(response.status,401);
+ assert.equal(response.headers.get('access-control-allow-origin'),null);
  assert.deepEqual(await response.json(),{error:'login_required'});
  const cookie=`jovian_session=${store.login('test-admin',pass).token}`;
  response=await send('/api/state',{headers:{Cookie:cookie}});
