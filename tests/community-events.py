@@ -21,6 +21,7 @@ from urllib.request import HTTPCookieProcessor, Request, build_opener, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 PHP = os.environ.get('COHUB_TEST_PHP', 'php')
+HUB_ORIGIN = 'https://hub.jovianhome.com'
 
 
 class Samples(HTMLParser):
@@ -131,6 +132,82 @@ class CommunityEvents(unittest.TestCase):
 
     def staff_lock(self, fields):
         return self.call({**fields, 'action': 'lock'}, staff=True)
+
+    def test_published_events_cors_get(self):
+        url = self.url + '?published=1'
+        for origin in (HUB_ORIGIN, 'https://example.com', HUB_ORIGIN + '/', None):
+            with self.subTest(origin=origin):
+                headers = {'Origin': origin} if origin is not None else {}
+                with self.open(Request(url, headers=headers)) as response:
+                    self.assertEqual(response.code, 200)
+                    self.assertEqual(json.load(response), {'events': []})
+                    self.assertIsNone(response.headers['Set-Cookie'])
+                    self.assertIsNone(response.headers['Access-Control-Allow-Credentials'])
+                    if origin == HUB_ORIGIN:
+                        self.assertEqual(response.headers['Access-Control-Allow-Origin'], HUB_ORIGIN)
+                        self.assertIn('Origin', response.headers.get_all('Vary', []))
+                    else:
+                        self.assertIsNone(response.headers['Access-Control-Allow-Origin'])
+                        self.assertIsNone(response.headers['Vary'])
+        self.assertEqual(list(self.data.glob('sess_*')), [])
+
+    def test_published_events_cors_guest_session(self):
+        request = Request(self.url + '?published=1', headers={'Origin': HUB_ORIGIN})
+        client, _ = self.guest()
+        with self.open(request, client) as response:
+            self.assertEqual(response.code, 200)
+            self.assertIsNone(response.headers['Access-Control-Allow-Origin'])
+            self.assertIsNone(response.headers['Vary'])
+            self.assertIsNone(response.headers['Set-Cookie'])
+
+        session, = self.data.glob('sess_*')
+        expired = b'guest|a:0:{}expires|i:1;'
+        session.write_bytes(expired)
+        with self.open(request, client) as response:
+            self.assertEqual(response.code, 200)
+            self.assertEqual(response.headers['Access-Control-Allow-Origin'], HUB_ORIGIN)
+            self.assertIsNone(response.headers['Set-Cookie'])
+        self.assertEqual(session.read_bytes(), expired)
+
+        session.unlink()
+        with self.open(request, client) as response:
+            self.assertEqual(response.code, 200)
+            self.assertEqual(response.headers['Access-Control-Allow-Origin'], HUB_ORIGIN)
+            self.assertIsNone(response.headers['Set-Cookie'])
+        self.assertEqual(list(self.data.glob('sess_*')), [])
+
+    def test_published_events_cors_preflight(self):
+        for path, origin, status in (
+            ('?published=1', HUB_ORIGIN, 204),
+            ('?published=1', 'https://example.com', 405),
+            ('?date=' + self.day, HUB_ORIGIN, 405),
+            ('?published=1&poster=unused', HUB_ORIGIN, 405),
+            ('/other?published=1', HUB_ORIGIN, 405),
+        ):
+            with self.subTest(path=path, origin=origin):
+                request = Request(self.url + path, method='OPTIONS', headers={
+                    'Origin': origin, 'Access-Control-Request-Method': 'GET',
+                })
+                with self.open(request) as response:
+                    self.assertEqual(response.code, status)
+                    self.assertIsNone(response.headers['Access-Control-Allow-Credentials'])
+                    self.assertIsNone(response.headers['Access-Control-Allow-Headers'])
+                    if status == 204:
+                        self.assertEqual(response.read(), b'')
+                        self.assertEqual(response.headers['Access-Control-Allow-Origin'], HUB_ORIGIN)
+                        self.assertEqual(response.headers['Access-Control-Allow-Methods'], 'GET')
+                        self.assertIn('Origin', response.headers.get_all('Vary', []))
+                    else:
+                        self.assertIsNone(response.headers['Access-Control-Allow-Origin'])
+                        self.assertIsNone(response.headers['Access-Control-Allow-Methods'])
+                        self.assertIsNone(response.headers['Vary'])
+
+    def test_occupancy_has_no_cors_allowance(self):
+        request = Request(self.url + '?date=' + self.day, headers={'Origin': HUB_ORIGIN})
+        with self.open(request) as response:
+            self.assertEqual(response.code, 200)
+            self.assertIsNone(response.headers['Access-Control-Allow-Origin'])
+            self.assertIsNone(response.headers['Vary'])
 
     def test_password_minimum_length(self):
         auth = {'email': 'password-boundary@invalid.test', 'phone': '+60 11 0100 0000'}
