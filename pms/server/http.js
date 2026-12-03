@@ -3,6 +3,7 @@ import {lookup} from 'node:dns/promises';
 import {request as httpsRequest} from 'node:https';
 import {isIP} from 'node:net';
 import {CheckinError} from './self-checkin.js';
+import {nobedsStatus,saveNobedsConfig,runNobedsDryRun} from './nobeds-sync.js';
 import {MessagingError} from './nobeds-messages.js';
 import {smartOrderStatus,saveSmartOrderConfig,runSmartOrderFromWeb,SmartOrderConfigError} from './smartorder-sync.js';
 import {SupportError} from './support.js';
@@ -277,7 +278,7 @@ export function validatePublicOrigin(value) {
     throw new Error('PMS_PUBLIC_ORIGIN must be an HTTPS origin without credentials or a path');
   return parsed.origin;
 }
-export function makeServer(store, { publicOrigin, recovery = null, listingReader=readPublicListing } = {}) {
+export function makeServer(store, { publicOrigin, recovery = null, listingReader=readPublicListing, nobedsFetch } = {}) {
   publicOrigin=validatePublicOrigin(publicOrigin);
   const secureCookie=publicOrigin ? '; Secure' : '';
   const attempts=new Map();
@@ -515,6 +516,9 @@ export function makeServer(store, { publicOrigin, recovery = null, listingReader
             if(path==='/api/smartorder/run'&&req.method==='POST')return json(res,200,await runSmartOrderFromWeb(store,session.user,await body(req)));
           }catch(e){if(e instanceof SmartOrderConfigError)throw new ServiceError(e.status,e.code);throw e;}
         }
+        if(path==='/api/nobeds'&&req.method==='GET')return json(res,200,nobedsStatus(store,session.user,url.searchParams.get('propertyId')));
+        if(path==='/api/nobeds/config'&&req.method==='POST')return json(res,200,saveNobedsConfig(store,session.user,await body(req)));
+        if(path==='/api/nobeds/run'&&req.method==='POST')return json(res,200,await runNobedsDryRun(store,session.user,await body(req),{fetchImpl:nobedsFetch}));
         if(path==='/api/state'&&req.method==='GET')return json(res,200,store.read(session.user));
         if(path==='/api/commands'&&req.method==='POST')return json(res,200,store.command(session.user,await body(req)));
         if(path==='/api/logout'&&req.method==='POST'){

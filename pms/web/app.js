@@ -604,6 +604,90 @@ function renderPaymentMethods(){
  $('[data-payment-methods]').onclick=e=>{const b=e.target.closest('[data-pm-toggle]');if(!b)return;const r=rows.find(x=>x.entryId===b.dataset.pmToggle);if(r)save(r.name,r.base,!r.active,r.entryId);};
 }
 // SmartOrder 只读同步设置：密钥由管理员本人填写，只进不出；先试运行，再启用自动同步。
+async function renderNobedsSync(feedback=''){
+ const L=rateLabel,pid=propertyId,content=$('#content'),title=t('nobedsSync');
+ const panel=document.createElement('section');
+ panel.className='panel smartorder-sync';
+ content.replaceChildren(panel);
+ const canConfigure=backend.user?.role==='admin'&&backend.user.propertyIds.includes(pid);
+ panel.innerHTML=`<div class="panel-head"><h2>${title}</h2></div><p role="status"></p>`;
+ const status=panel.querySelector('[role="status"]');
+ if(!canConfigure){
+  status.textContent=L('仅限本门店管理员。','Available to administrators of this property.','Untuk pentadbir hartanah ini sahaja.');
+  return;
+ }
+ const explainError=err=>({
+  nobeds_token_required:L('请输入 Nobeds API 令牌。','Enter the Nobeds API token.','Masukkan token API Nobeds.'),
+  nobeds_token_invalid:L('请输入 8 至 300 个有效字符，且不含空白。','Enter 8 to 300 valid characters without spaces.','Masukkan 8 hingga 300 aksara yang sah tanpa ruang.'),
+  integration_key_mismatch:L('无法解密已保存的令牌。','The saved token could not be decrypted.','Token yang disimpan gagal dinyahsulit.'),
+  integration_key_missing:L('服务器加密密钥不可用。','The server encryption key is unavailable.','Kunci penyulitan pelayan tiada.'),
+  nobeds_report_superseded:L('设置或报告已更新，请刷新后重试。','The settings or report changed. Refresh and try again.','Tetapan atau laporan berubah. Muat semula dan cuba lagi.'),
+ }[err.message]||L('请求失败，请刷新后重试。','The request failed. Refresh and try again.','Permintaan gagal. Muat semula dan cuba lagi.'));
+ status.textContent=L('加载中…','Loading…','Memuatkan…');
+ let config;
+ try{config=await backend.request('/api/nobeds?'+new URLSearchParams({propertyId:pid}));}
+ catch(err){status.textContent=explainError(err);return;}
+ if(!panel.isConnected)return;
+
+ const r=config.lastReport,cell=value=>escape(String(value??'—'));
+ const yesNo=value=>value==null?'—':value?L('是','Yes','Ya'):L('否','No','Tidak');
+ const rows=r?[
+  [L('酒店','Hotel','Hotel'),r.hotelName],
+  [L('账号启用','Account active','Akaun aktif'),yesNo(r.isActive)],
+  [L('订阅到期','Subscription ends','Langganan tamat'),r.subscriptionTill],
+  [L('房源数','Rentals','Bilangan unit sewaan'),r.rentalCount],
+  [L('订单数','Bookings','Bilangan tempahan'),r.bookingCount],
+  [L('入住日期范围','Check-in date range','Julat tarikh daftar masuk'),r.window.fromdate+' – '+r.window.todate],
+  [L('检查时间','Checked at','Masa semakan'),new Date(r.at).toLocaleString(lang)],
+ ]:[];
+ const labels={status:L('账号状态','Account status','Status akaun'),rentals:L('房源','Rentals','Unit sewaan'),bookings:L('订单','Bookings','Tempahan')};
+ const messages={
+  http:L('上游请求失败','Provider request failed','Permintaan kepada penyedia gagal'),
+  unreachable:L('无法访问 Nobeds','Nobeds was unreachable','Nobeds tidak dapat dihubungi'),
+  invalid_response:L('Nobeds 返回了无法识别的结果','Unexpected response from Nobeds','Respons Nobeds tidak dapat dikenal pasti'),
+ };
+ const report=r?`<table><tbody>${rows.map(([key,value])=>`<tr><th scope="row">${key}</th><td>${cell(value)}</td></tr>`).join('')}</tbody></table>
+  ${r.rentals.length?`<ul>${r.rentals.map(room=>`<li>${cell(room.title)}${room.roomId==null?'':' · '+cell(room.roomId)}</li>`).join('')}</ul>`:''}
+  ${r.errors.length?`<ul class="error">${r.errors.map(e=>`<li>${labels[e.route]} · ${messages[e.code]}${e.status?' (HTTP '+cell(e.status)+')':''}</li>`).join('')}</ul>`:''}`:
+  `<p class="muted">${L('还没有运行过。','No trial run yet.','Semakan belum dijalankan.')}</p>`;
+ panel.innerHTML=`<div class="panel-head"><h2>${title}</h2></div>
+  <p>${L('此页仅保存令牌并执行只读检查。试运行不会写入 JOVIAN 订单、推送库存或房价，也不会连接或切换任何 OTA 渠道。ISOLA 的 OTA 房源继续使用 SmartOrder。','This page saves the token and runs a read-only check. The check leaves JOVIAN bookings, inventory, rates and OTA connections untouched. ISOLA’s OTA listings stay on SmartOrder.','Halaman ini menyimpan token dan menjalankan semakan baca sahaja. Semakan tidak mengubah tempahan JOVIAN, inventori, kadar atau sambungan OTA. Penyenaraian OTA ISOLA kekal di SmartOrder.')}</p>
+  <p class="muted">${L('Traveloka 不在本次范围内。青年旅舍床位设置将在后续处理。','Traveloka is outside this release. Hostel bed setup is planned for later.','Traveloka di luar skop keluaran ini. Persediaan katil asrama dibuat kemudian.')}</p>
+  <form class="form-grid">
+   <label>${L('Nobeds API 令牌','Nobeds API token','Token API Nobeds')}
+    <input name="token" type="password" autocomplete="new-password" maxlength="300" ${config.configured?'':'required'} placeholder="${config.configured?L('已保存；不改就留空','Saved. Leave blank to keep it.','Disimpan. Biarkan kosong untuk mengekalkannya.'):''}">
+   </label>
+   <div class="form-actions"><button type="submit">${L('保存','Save','Simpan')}</button>
+    <button type="button" data-nobeds-run ${config.configured?'':'disabled'}>${L('试运行（只读取，不写入）','Trial run (read only)','Jalankan semakan (baca sahaja)')}</button></div>
+  </form>
+  <p role="status"></p>
+  <h3>${L('最近一次结果','Last result','Keputusan terakhir')}</h3>${report}`;
+ const form=panel.querySelector('form'),run=panel.querySelector('[data-nobeds-run]');
+ const input=form.elements.token,save=form.querySelector('[type="submit"]'),message=panel.querySelector('[role="status"]');
+ message.textContent=feedback;
+ const post=async(path,data,pending,done)=>{
+  input.disabled=save.disabled=run.disabled=true;
+  message.classList.remove('error');
+  message.textContent=pending;
+  try{
+   await backend.request('/api/nobeds/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':backend.csrf},body:JSON.stringify({propertyId:pid,...data})});
+   if(panel.isConnected&&view==='nobedsSync'&&propertyId===pid)await renderNobedsSync(done);
+  }catch(err){
+   message.classList.add('error');
+   message.textContent=explainError(err);
+   input.disabled=save.disabled=false;
+   run.disabled=!config.configured;
+  }
+ };
+ form.onsubmit=event=>{
+  event.preventDefault();
+  const token=input.value;
+  input.value='';
+  post('config',{token},L('正在保存…','Saving…','Sedang menyimpan…'),L('已保存。','Saved.','Disimpan.'));
+ };
+ run.onclick=()=>post('run',{},L('正在读取 Nobeds…','Reading Nobeds…','Sedang membaca Nobeds…'),L('检查完成。','Check complete.','Semakan selesai.'));
+}
+
 async function renderSmartOrderSync(){
  const L=rateLabel;
  if(!(backend.user&&backend.user.role==='admin')){$('#content').innerHTML=`<section class="panel"><h2>${t('smartorderSync')}</h2><p>${L('只有管理员可以设置 SmartOrder 同步。','Only administrators can set up SmartOrder sync.','Hanya pentadbir boleh menetapkan segerak SmartOrder.')}</p></section>`;return;}
@@ -788,7 +872,7 @@ function render() {
   document.querySelectorAll('[data-t]').forEach(el => el.textContent = t(el.dataset.t));
   $('#title').textContent = view==='dailyStays'?t('singleDay'):t(view);
   let context=$('#staff-context');if(!context){context=document.createElement('p');context.id='staff-context';$('#title').after(context);}context.textContent=propertyId+' · '+rateLabel('测试操作日期：','Test operation date: ','Tarikh operasi ujian: ')+businessDate()+' · '+rateLabel('营业日：','Business date: ','Hari perniagaan: ')+(state.businessDates?.[propertyId]||state.businessDate||'—')+' · '+rateLabel('马来西亚今日：','Malaysia today: ','Hari Malaysia: ')+new Date(Date.now()+8*3600000).toISOString().slice(0,10)+' · '+(backend.user?.propertyRoles?.[propertyId]||backend.user?.role||'demo');context.title=context.textContent;
-  const menu=navigation(view==='dailyStays'?'calendar':view,t);$('#nav').innerHTML=menu.side;$('#global-nav').innerHTML=menu.main;
+  const menu=navigation(view==='dailyStays'?'calendar':view,t,backend.user?.role==='admin'&&backend.user.propertyIds.includes(propertyId));$('#nav').innerHTML=menu.side;$('#global-nav').innerHTML=menu.main;
   document.body.classList.toggle('navigation-collapsed',navigationCollapsed);
   $('#collapse-navigation').setAttribute('aria-expanded',String(!navigationCollapsed));
   $('#collapse-navigation [data-t]').textContent=t(navigationCollapsed?'expandNavigation':'collapseNavigation');
@@ -834,6 +918,7 @@ function render() {
   else if(view==='printSettings') { renderPrintSettings(); }
   else if(view==='invoiceSettings') { renderInvoiceSettings(); }
   else if(view==='importCenter') { renderImportCenter(); }
+  else if(view==='nobedsSync') { renderNobedsSync(); }
   else if(view==='smartorderSync') { renderSmartOrderSync(); }
   else if(view==='paymentMethods') { renderPaymentMethods(); }
   else if(view==='ratePlans') { const plans=(state.ratePlans||[]).filter(p=>p.propertyId===propertyId);const types=(state.roomTypes||[]).filter(r=>r.propertyId===propertyId);const typeLabel=id=>{const r=types.find(x=>x.id===id);return r?typeName(r,lang,t(r.productId)):id;};$('#content').innerHTML=`<section class="panel rate-plan-settings"><div class="panel-head"><h2>${t('ratePlanSettings')}</h2><button class="primary" data-rates-open ${can('rate_plan_save')?'':'disabled'}>${rateLabel('新增 / 编辑价格计划','Add / edit rate plans','Tambah / ubah pelan kadar')}</button></div><p class="muted">${rateLabel('价格计划在这里统一查看；逐日价格和可售量在 房态 → 房价&房量 里改。','All rate plans in one list; daily prices and availability are edited under Room state → Rates & availability.','Semua pelan kadar di sini; harga harian diubah di Status bilik → Kadar & ketersediaan.')}</p><div class="table-wrap"><table><thead><tr><th>${rateLabel('代码','Code','Kod')}</th><th>${rateLabel('名称','Name','Nama')}</th><th>${rateLabel('适用房型','Room types','Jenis bilik')}</th><th>${rateLabel('类型','Type','Jenis')}</th><th>${t('defaultPrice')}</th><th>${rateLabel('取消政策','Cancellation','Pembatalan')}</th><th>${rateLabel('含餐','Meals','Makanan')}</th><th></th></tr></thead><tbody>${plans.map(p=>`<tr><td>${escape(p.code)}</td><td>${escape(p.name||'—')}</td><td>${escape((p.roomTypeIds||[]).map(typeLabel).join('，')||'—')}</td><td>${escape(p.kind==='derived'?rateLabel('派生','Derived','Terbitan'):rateLabel('独立','Independent','Bebas'))}</td><td>${Number.isSafeInteger(p.defaultAmount)?escape(currency(p.defaultAmount)):'—'}</td><td>${escape(({manual:rateLabel('人工核定','Manual','Manual'),free:rateLabel('免费取消','Free','Percuma'),nonrefundable:rateLabel('不可退款','Non-refundable','Tidak boleh dikembalikan'),partial:rateLabel('部分收费','Partial','Separa'),flexible:rateLabel(`入住前 ${p.cancellationPolicy?.days} 天前免费，之后 ${(p.cancellationPolicy?.percent||0)/100}%`,`Free until ${p.cancellationPolicy?.days} days before, then ${(p.cancellationPolicy?.percent||0)/100}%`,'')})[p.cancellationPolicy?.kind||'manual'])}</td><td>${escape((p.inclusions||[]).map(i=>(directoryEntries(state,propertyId,'meal').find(m=>m.entryId===i.mealId)?.name||'')+'×'+i.quantity+(i.per==='guest'?rateLabel('/人','/guest','/tetamu'):rateLabel('/间','/room','/bilik'))).join('、')||'—')}</td><td>${p.archived?'':`<button type="button" data-plan-edit="${escape(p.code)}" ${can('rate_plan_save')?'':'disabled'}>${rateLabel('编辑','Edit','Ubah')}</button>`}</td></tr>`).join('')}</tbody></table></div>${plans.length?'':`<p class="empty">${rateLabel('还没有价格计划。新增房型时填写默认房价会自动建一个。','No rate plans yet. Entering a default rate when adding a room type creates one.','Tiada pelan kadar lagi.')}</p>`}</section>`; $('#content').querySelectorAll('[data-plan-edit]').forEach(b=>b.onclick=()=>openRatePlanEdit(b.dataset.planEdit)); }
