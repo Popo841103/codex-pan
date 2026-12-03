@@ -39,17 +39,18 @@ Booking、Agoda、Expedia、Trip.com、Airbnb、Hostelworld 走双向 API；Trav
 
 选择门店后打开「渠道」。OTA 区显示 Trip.com、Agoda、Airbnb、Booking.com、Google Hotels/Maps 和 Hostelworld。Hostelworld 仅支持床位。CM 区显示该门店 Nobeds 配置及最近一次只读试运行的结果。
 
-渠道页通过 `GET /api/nobeds/channel-status` 读取本门店在「设置 → 第三方集成 → Nobeds 同步」保存的状态。接口只提供状态和最近一次检查时间。保存配置后显示「待试运行」。只有最近一次报告确认账号启用且全部读取检查通过，才显示「上次只读检查通过」。
+渠道页通过 `GET /api/nobeds/channel-status` 读取本门店保存的只读报告，接口检查门店成员资格，不访问 Nobeds。保存凭据后显示「待试运行」。只有最近一次报告确认账号启用且全部读取检查通过，才显示「上次只读检查通过」。
 
-当前试运行读取 `status`、`rentals`、`bookings`。设置页的报告记录 Nobeds 账号名称、启用状态、订阅期限、房源摘要、订单数量及读取错误。渠道页只读取本门店的检查状态和时间。文档中提到的 `<渠道>_room_id` 和 `<渠道>_lasterror` 不在持久化报告中。房源编号、错误字段和订单来源也无法单独确认 OTA 的连接状态。
+试运行只对 Nobeds 的 `status`、`rentals` 和 `bookings` 发出 GET 请求。报告继续保留账号名称、启用状态、订阅期限、订单数量、日期范围和读取错误，并保存以下字段：
 
-OTA 卡片显示「未配置」，详情显示「未连接」和「暂无数据」。显示以下明细前，需要验证 Nobeds 提供的只读接口、响应字段，以及每条记录与对应 PMS 门店的关联。
+- `status.rentals[]` 中的 `roomId`、房源标题，以及 `integrations` 的 `airbnb`、`booking`、`expedia`、`agoda`、`hostelworld` 和 `trip` 状态。房源通过该编号与 `rentals[].room_id` 对应。
+- Booking.com、Agoda、Expedia 和 Hostelworld 房源字段使用各自的渠道前缀，后缀为 `hotel_id`、`room_id`、`rate_id`、`check`、`errors`、`lastcheck`、`lasterror` 和 `lastsend`。
+- Airbnb 使用 `listing_id`、`user_id`、`sync`、`instant`、`export`、`import`、`check`、`errors`、`lastcheck`、`lasterror` 和 `lastsend`，均带 `airbnb_` 前缀。
+- Trip.com 使用 `trip_hotel_id`、`trip_room_id`、`trip_rate_id`、`trip_check`、`trip_errors` 和 `trip_lasterror`。演示接口未返回 `trip_lastsend`，如返回则保存。该接口未返回 `trip_lastcheck`。
 
-| 明细 | 待验证的数据 |
-|---|---|
-| 酒店与账号 | OTA 标识、酒店与账号标识或可安全显示的名称、连接或审批状态及各状态含义 |
-| 映射 | OTA 酒店与账号标识、OTA 房型和价格计划标识、对应的 Nobeds 房源和价格计划，以及它们与本门店 PMS 房型和价格计划的关联 |
-| 历史 | 同一 OTA 酒店与账号的连接或映射事件、事件时间和结果 |
+映射编号仅保留安全整数，数字字符串统一转成整数。自由文本错误可能包含凭据或住客资料，报告只显示已隐藏敏感内容。渠道卡片分别显示已读到的连接状态和是否存在映射编号。详情显示对应 Nobeds 房源、OTA 编号及最近检查、错误和发送值。映射编号本身不能证明连接。旧报告需重新试运行才能显示新增字段。Expedia 字段仅存于报告。
+
+Google Hotels 可在 Nobeds 后台查看，但当前只读 API 未提供 Google Hotels 连接或映射状态。JOVIAN 渠道页明确显示这个数据缺口。
 
 Nobeds 卡片和详情继续显示本门店保存的只读检查结果。门店管理员可从详情打开 Nobeds 同步。原手工订单来源、内部网站预订准备检查和 OTA 客人聊天入口仍在渠道页。
 

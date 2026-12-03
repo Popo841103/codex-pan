@@ -39,7 +39,7 @@ export function nobedsChannelStatus(store, user, propertyId) {
   let state = 'channelTrialIncomplete';
   if (report.isActive === false) state = 'channelInactive';
   if (report.isActive === true && report.errors.length === 0) state = 'channelReadVerified';
-  return { state, checkedAt: report.at };
+  return { state, checkedAt: report.at, ota: otaSummary(report) };
 }
 
 export function saveNobedsConfig(store, user, { propertyId, token = '' }) {
@@ -95,6 +95,89 @@ const day = 86400000;
 const date = ms => new Date(ms).toISOString().slice(0, 10);
 const boolean = value => [true, 1, '1'].includes(value) ? true : [false, 0, '0'].includes(value) ? false : null;
 
+const standardMapping = 'hotel_id room_id rate_id check errors lastcheck lasterror lastsend'.split(' ');
+const mappingFields = {
+  agoda: standardMapping,
+  airbnb: 'listing_id user_id sync instant export import check errors lastcheck lasterror lastsend'.split(' '),
+  booking: standardMapping,
+  expedia: standardMapping,
+  hostelworld: standardMapping,
+  trip: 'hotel_id room_id rate_id check errors lasterror lastsend'.split(' '),
+};
+const targetChannels = ['booking', 'airbnb', 'agoda', 'trip', 'hostelworld'];
+const mappingIds = ['hotel_id', 'listing_id', 'room_id', 'rate_id'];
+const numericId = value => Number.isSafeInteger(value) ? value
+  : typeof value === 'string' && /^\d{1,16}$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : null;
+
+function mappingValue(field, value, label) {
+  if (value == null || value === '') return null;
+  if (field.endsWith('_id')) return numericId(typeof value === 'string' ? label(value).trim() : value);
+  if (typeof value === 'string') {
+    const clean = label(value).trim();
+    if (!clean) return null;
+    if (field.startsWith('last') && /^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}:\d{2}(?:\.\d{1,7})?(?:Z|[+-]\d{2}:\d{2})?)?$/.test(clean)) return clean;
+    if (!field.startsWith('last') && /^\d{1,6}$/.test(clean)) return Number(clean);
+    if (['sync', 'instant', 'export', 'import', 'check'].includes(field) && /^(?:true|false|enabled|disabled)$/i.test(clean)) return clean;
+    // Free-form diagnostics can embed credentials or guest details.
+    return '[redacted]';
+  }
+  return typeof value === 'boolean' || Number.isSafeInteger(value) ? value : null;
+}
+
+function statusRentals(rows, label, roomLabel) {
+  return rows.filter(isObject).map(row => ({
+    roomId: numericId(typeof row.roomId === 'string' ? label(row.roomId) : row.roomId),
+    title: roomLabel(row.title),
+    integrations: Object.fromEntries(Object.keys(mappingFields).flatMap(channel => {
+      const value = label(row.integrations?.[channel])?.trim().slice(0, 64);
+      if (!value) return [];
+      // Preserve recognizable connection labels without storing arbitrary upstream text.
+      const safe = /^(?:connected|disconnected|pending|inactive|active|enabled|disabled|not connected|authorized|unauthorized|error|unmapped)$/i.test(value);
+      return [[channel, safe ? value : '[redacted]']];
+    })),
+  }));
+}
+
+function otaSummary(report) {
+  const statusRows = report.statusRentals ?? [];
+  const statusByRoom = new Map(statusRows.filter(row => row.roomId != null).map(row => [row.roomId, row]));
+  const rentals = report.rentals ?? [];
+  const mappingRead = Array.isArray(report.statusRentals) && report.rentalCount != null;
+  const rentalIds = new Set(rentals.map(row => numericId(row.roomId)).filter(id => id != null));
+  const rows = [
+    ...rentals.map(row => ({ rental: row, status: statusByRoom.get(numericId(row.roomId)) })),
+    ...statusRows.filter(row => !rentalIds.has(row.roomId)).map(row => ({ status: row })),
+  ];
+  const ota = Object.fromEntries(targetChannels.map(channel => {
+    const rooms = rows.map(({ rental, status }) => {
+      const fields = Object.fromEntries(mappingFields[channel].flatMap(field => {
+        const value = rental?.[channel + '_' + field];
+        return value == null ? [] : [[field, value]];
+      }));
+      const mapping = mappingIds.some(field => fields[field] != null) ? 'mapped'
+        : rental && mappingRead ? 'unmapped' : 'unknown';
+      return {
+        roomId: rental?.roomId ?? status?.roomId ?? null,
+        title: rental?.title ?? status?.title ?? null,
+        integration: status?.integrations[channel] ?? null,
+        mapping,
+        ...fields,
+      };
+    });
+    const integrations = rooms.map(room => room.integration?.toLowerCase());
+    const hasConnection = integrations.includes('connected');
+    const disconnected = integrations.includes('disconnected');
+    const mapped = rooms.some(room => room.mapping === 'mapped');
+    const connection = hasConnection && disconnected ? 'mixed'
+      : hasConnection ? 'connected'
+      : integrations.some(value => value && value !== 'disconnected') ? 'reported'
+      : disconnected ? 'disconnected' : 'unknown';
+    const mapping = mapped ? 'mapped' : mappingRead && rooms.every(room => room.mapping === 'unmapped') ? 'unmapped' : 'unknown';
+    return [channel, { connection, mapping, rooms }];
+  }));
+  return { ...ota, google: { connection: 'notInPayload', mapping: 'unknown', rooms: [] } };
+}
+
 export async function runNobedsDryRun(store, user, { propertyId }, { fetchImpl = globalThis.fetch, now = Date.now() } = {}) {
   requireAdmin(store, user, propertyId);
   const row = config(store, propertyId);
@@ -114,18 +197,30 @@ export async function runNobedsDryRun(store, user, { propertyId }, { fetchImpl =
   const label = value => typeof value === 'string'
     ? value.replaceAll(token, '[redacted]').replace(/https?:\/\/[^\s]+|\/api\/(?:status|rentals|bookings)\/[^\s]+/gi, '[redacted]').slice(0, 250)
     : null;
+  const roomLabel = value => {
+    const clean = label(value);
+    return clean && /@|(?:\+?\d[ .()-]*){7,}|\b(?:token|secret|password|webhook)\s*[:=]|\b(?:guest|address|email|phone|name)\s*[:=]/i.test(clean)
+      ? '[redacted]' : clean;
+  };
   const subscription = status.body?.subscriptionTill;
   const report = {
     at: new Date(now).toISOString(), window, errors,
     hotelName: label(status.body?.hotelName),
     isActive: boolean(status.body?.isActive),
     subscriptionTill: typeof subscription === 'string' && /^\d{4}-\d{2}-\d{2}/.test(subscription) ? label(subscription) : null,
+    statusRentals: statusRentals(Array.isArray(status.body?.rentals) ? status.body.rentals : [], label, roomLabel),
     rentalCount: rentals.body?.length ?? null,
     rentals: rentals.body?.map(rental => ({
-      roomId: Number.isSafeInteger(rental.room_id) ? rental.room_id : label(rental.room_id),
-      title: label(rental.title), active: boolean(rental.active),
+      roomId: Number.isSafeInteger(rental.room_id) ? rental.room_id
+        : numericId(rental.room_id) != null ? label(rental.room_id) : roomLabel(rental.room_id),
+      title: roomLabel(rental.title), active: boolean(rental.active),
       quantity: Number.isSafeInteger(rental.quantity) ? rental.quantity : null,
-      type: Number.isSafeInteger(rental.type) ? rental.type : label(rental.type),
+      type: Number.isSafeInteger(rental.type) ? rental.type : roomLabel(rental.type),
+      ...Object.fromEntries(Object.entries(mappingFields).flatMap(([channel, fields]) =>
+        fields.flatMap(field => {
+          const key = channel + '_' + field;
+          return Object.hasOwn(rental, key) ? [[key, mappingValue(field, rental[key], label)]] : [];
+        }))),
     })) ?? [],
     bookingCount: bookings.body?.length ?? null,
   };
