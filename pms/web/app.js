@@ -74,9 +74,18 @@ for(const [locale, labels] of Object.entries(distributionWords)){
 }
 function renderDistribution(){
   $('#content').innerHTML='<div class="distribution-workspace"></div>';
+  const draftUrl = '/api/distribution-draft?' + new URLSearchParams({propertyId});
+  const csrf = backend.csrf;
+  const remote = backend.shared ? {
+    load: () => backend.request(draftUrl),
+    save: (revision, draft) => backend.request(draftUrl, {
+      method:'POST', headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
+      body:JSON.stringify({revision,draft}),
+    }),
+  } : null;
   mountDistribution($('.distribution-workspace'), {
     view,state,propertyId,userId:backend.user?.id||'local',editable:can('site_save'),
-    storage:localStorage,lang,t,escape,currency,sources:channelSources(state,propertyId),
+    storage:remote ? null : localStorage,remote,lang,t,escape,currency,sources:channelSources(state,propertyId),
     openUtility,dialog:$('#utility-dialog'),formError:$('#utility-error'),goView,
     chooseProperty:id=>switchProperty(id,'bookingEngineSetup'),
     screen:distributionScreen,origin:window.location.origin,

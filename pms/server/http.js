@@ -1,3 +1,4 @@
+import { distributionDraft, saveDistributionDraft } from './distribution-draft.js';
 import {readFileSync} from 'node:fs';
 import {lookup} from 'node:dns/promises';
 import {request as httpsRequest} from 'node:https';
@@ -283,9 +284,15 @@ export function makeServer(store, { publicOrigin, recovery = null, listingReader
   const secureCookie=publicOrigin ? '; Secure' : '';
   const attempts=new Map();
   const json=(res,status,value)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(value));};
-  const body=async req=>{
+  const body=async (req, limit=32768)=>{
     if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw new ServiceError(415,'json_required');
-    let text='';for await(const chunk of req){text+=chunk;if(Buffer.byteLength(text)>32768)throw new ServiceError(413,'too_large');}
+    const chunks=[];let size=0;
+    for await(const chunk of req){
+      size+=chunk.length;
+      if(size>limit)throw new ServiceError(413,'too_large');
+      chunks.push(chunk);
+    }
+    const text=Buffer.concat(chunks).toString('utf8');
     try{const value=JSON.parse(text);if(!value||typeof value!=='object'||Array.isArray(value))throw Error();return value;}catch{throw new ServiceError(400,'invalid_json');}
   };
   const cookie=req=>{const match=/(?:^|;\s*)jovian_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie||'');return match?.[1];};
@@ -536,6 +543,10 @@ export function makeServer(store, { publicOrigin, recovery = null, listingReader
             if(path==='/api/smartorder/run'&&req.method==='POST')return json(res,200,await runSmartOrderFromWeb(store,session.user,await body(req)));
           }catch(e){if(e instanceof SmartOrderConfigError)throw new ServiceError(e.status,e.code);throw e;}
         }
+        if(path==='/api/distribution-draft'&&req.method==='GET')
+          return json(res,200,distributionDraft(store,session.user,url.searchParams.get('propertyId')));
+        if(path==='/api/distribution-draft'&&req.method==='POST')
+          return json(res,200,saveDistributionDraft(store,session.user,url.searchParams.get('propertyId'),await body(req,6*1024*1024)));
         if(path==='/api/nobeds/channel-status'&&req.method==='GET')return json(res,200,nobedsChannelStatus(store,session.user,url.searchParams.get('propertyId')));
         if(path==='/api/nobeds'&&req.method==='GET')return json(res,200,nobedsStatus(store,session.user,url.searchParams.get('propertyId')));
         if(path==='/api/nobeds/config'&&req.method==='POST')return json(res,200,saveNobedsConfig(store,session.user,await body(req)));
