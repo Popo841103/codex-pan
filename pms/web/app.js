@@ -1769,8 +1769,8 @@ function financialSummary(kind){
  if(kind==='dataCenter'){
   const key=propertyId+'|'+kind;
   const today=businessDate();
-  const filters=financeFilters.get(key)||{from:today,to:today,tab:'revenue',preset:'today',source:'all',query:'',creator:'all'};
-  return dataCenterPage(state,{propertyId,from:filters.from,to:filters.to,tab:filters.tab||'revenue',preset:filters.preset,source:filters.source||'all',query:filters.query||'',creator:filters.creator||'all',sources:sourceValues,today,lang,t,currency});
+  const filters=financeFilters.get(key)||{from:today,to:today,tab:'revenue',preset:'today',source:'all',query:'',creator:'all',breakdown:'method'};
+  return dataCenterPage(state,{propertyId,from:filters.from,to:filters.to,tab:filters.tab||'revenue',preset:filters.preset,source:filters.source||'all',query:filters.query||'',creator:filters.creator||'all',breakdown:filters.breakdown||'method',sources:sourceValues,today,lang,t,currency});
  }
  if(kind==='arReports'){
   const date=state.businessDates?.[propertyId]||businessDate();
@@ -1815,12 +1815,14 @@ if(!field||!['from','to','date','source','dimension','movement','basis','transac
  financeFilters.set(key,next);render();});
 
 $('#content').addEventListener('click',event=>{
+  if(view!=='dataCenter')return;
   const tab=event.target.closest('[data-overview-tab]');
-  if(!tab||view!=='dataCenter')return;
+  const mode=event.target.closest('[data-overview-breakdown]');
+  if(!tab&&!mode)return;
   const key=propertyId+'|dataCenter';
   const date=businessDate();
-  const filters=financeFilters.get(key)||{from:date,to:date,tab:'revenue',preset:'today',source:'all',query:'',creator:'all'};
-  financeFilters.set(key,{...filters,tab:tab.dataset.overviewTab});
+  const filters=financeFilters.get(key)||{from:date,to:date,tab:'revenue',preset:'today',source:'all',query:'',creator:'all',breakdown:'method'};
+  financeFilters.set(key,{...filters,...(tab?{tab:tab.dataset.overviewTab}:{}),...(mode?{breakdown:mode.dataset.overviewBreakdown}:{})});
   render();
 });
 

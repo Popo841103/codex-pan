@@ -631,7 +631,14 @@ export function turnoverOverview(state,q){
 
 // Cash movement uses Malaysian transaction dates. Deposits stay in their own
 // bucket; live bookkeeping notes are included as 记一笔, not as stay revenue.
-// AR and corporate stored-value are not invented here.
+// 总流水 is signed net of 总收款 and 总支出 (outflows stored as a negative
+// display amount), and does not include deposits. AR and corporate
+// stored-value are not invented here.
+function cashflowMethodBucket(map,method){
+  const key=method||'unspecified';
+  if(!map.has(key))map.set(key,{method:key,receipts:0,outflows:0,payment:0,refund:0,noteIncome:0,noteExpense:0,depositIn:0,depositOut:0,count:0});
+  return map.get(key);
+}
 export function cashflowOverview(state,q){
   const cash=cashflowReport(state,q);
   const notes=cashNotes(state,q.propertyId).filter(note=>!note.voided&&validDate(note.date)&&inRange(note.date,q));
@@ -639,6 +646,31 @@ export function cashflowOverview(state,q){
   const noteExpense=notes.filter(note=>note.direction==='expense').reduce((sum,note)=>sum+amount(note.amount),0);
   const receipts=cash.totals.payment+noteIncome;
   const outflows=cash.totals.refund+noteExpense;
+  const signedOutflows=outflows===0?0:-outflows;
+  const turnover=receipts+signedOutflows;
+  const methods=new Map();
+  for(const row of cash.methods){
+    const bucket=cashflowMethodBucket(methods,row.method);
+    bucket.payment+=row.payment;bucket.refund+=row.refund;
+    bucket.depositIn+=row.deposit_in;bucket.depositOut+=row.deposit_out;
+    bucket.receipts+=row.payment;bucket.outflows+=row.refund;
+    bucket.count+=(row.counts.payment||0)+(row.counts.refund||0)+(row.counts.deposit_in||0)+(row.counts.deposit_out||0);
+  }
+  for(const note of notes){
+    const bucket=cashflowMethodBucket(methods,note.method);
+    if(note.direction==='income'){bucket.noteIncome+=note.amount;bucket.receipts+=note.amount;}
+    else{bucket.noteExpense+=note.amount;bucket.outflows+=note.amount;}
+    bucket.count++;
+  }
+  const methodBreakdown=[...methods.values()].map(row=>({...row,net:row.receipts-row.outflows,signedOutflows:row.outflows===0?0:-row.outflows})).sort((a,b)=>a.method.localeCompare(b.method));
+  const kindBreakdown=[
+    {key:'payment',receipts:cash.totals.payment,outflows:0,count:cash.counts.payment||0,deposit:false},
+    {key:'refund',receipts:0,outflows:cash.totals.refund,count:cash.counts.refund||0,deposit:false},
+    {key:'noteIncome',receipts:noteIncome,outflows:0,count:notes.filter(note=>note.direction==='income').length,deposit:false},
+    {key:'noteExpense',receipts:0,outflows:noteExpense,count:notes.filter(note=>note.direction==='expense').length,deposit:false},
+    {key:'deposit_in',receipts:cash.totals.deposit_in,outflows:0,count:cash.counts.deposit_in||0,deposit:true},
+    {key:'deposit_out',receipts:0,outflows:cash.totals.deposit_out,count:cash.counts.deposit_out||0,deposit:true}
+  ].map(row=>({...row,net:row.receipts-row.outflows,signedOutflows:row.outflows===0?0:-row.outflows}));
   const categories=[
     {key:'regular',receipts:cash.totals.payment,outflows:cash.totals.refund,count:(cash.counts.payment||0)+(cash.counts.refund||0)},
     {key:'deposit',receipts:cash.totals.deposit_in,outflows:cash.totals.deposit_out,count:(cash.counts.deposit_in||0)+(cash.counts.deposit_out||0)},
@@ -646,9 +678,10 @@ export function cashflowOverview(state,q){
   ];
   return {
     from:q.from,to:q.to,
-    receipts,outflows,turnover:receipts+outflows+cash.totals.deposit_in+cash.totals.deposit_out,
+    receipts,outflows,signedOutflows,turnover,
     netAccommodation:cash.totals.netAccommodation,netDeposit:cash.totals.netDeposit,
-    noteIncome,noteExpense,methods:cash.methods,counts:cash.counts,rows:cash.rows,notes,categories
+    noteIncome,noteExpense,methods:cash.methods,methodBreakdown,kindBreakdown,
+    counts:cash.counts,rows:cash.rows,notes,categories
   };
 }
 

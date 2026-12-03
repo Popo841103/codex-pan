@@ -618,7 +618,7 @@ Object.assign(financialWords.zh,{
   overviewToday:'今天',overviewYesterday:'昨天',overviewLast7:'近7天',overviewMonth:'本月',overviewCustom:'自定义',
   overviewRangeTo:'至',overviewNoteTitle:'统计说明',
   revenueOverviewNote:'住宿总营业额按住宿营业日汇总房费、违约金和餐食/客房消费；押金不是收入。优惠另列，不计入消费总计。佣金只统计已录入的渠道账单，未录入的不会估一个数字。所选日期为单日时，趋势图显示截至结束日的近7天；更长区间最多显示31天。',
-  cashflowOverviewNote:'流水按马来西亚自然交易日统计。总收款含住宿收款和记一笔收入；总支出含退款和记一笔支出；押金单独列示，不并入住宿营业额。总流水是收款、支出与押金收退的合计发生额，不是净利润。此处不估算应收核销或企业储值。',
+  cashflowOverviewNote:'流水按马来西亚自然交易日统计。总收款含住宿收款和记一笔收入；总支出含退款和记一笔支出，页面以负号列示；总流水等于总收款加总支出（可为负）。押金在「款项分类」中单独列出，不计入这三项。支付方式按账单上的收款方式名称汇总。「款项分类」按本系统已有款项拆分，SmartOrder 原页该开关的细项未经截图核对。此处不估算应收核销或企业储值。',cashflowOverviewTitle:'流水概况',cashflowByMethod:'支付方式',cashflowByCategory:'款项分类',receiptMix:'收款分布',outflowMix:'总支出分布',categoryStayReceipts:'住宿收款',categoryRefund:'退款',categoryNoteIncome:'记一笔收入',categoryNoteExpense:'记一笔支出',categoryDepositIn:'收押金',categoryDepositOut:'退押金',cashflowCategoryNote:'款项分类按本系统已有款项拆分（住宿收款、退款、记一笔收入/支出、收押金、退押金）。SmartOrder 原页该开关的细项未经截图核对。',
   channelOverviewNote:'渠道消费与间夜按住宿营业日、订单来源汇总；与下单日销售额分开。趋势窗口规则与营业额汇总相同。',
   salesOverviewNote:'销售汇总按订单创建日（马来西亚日期，或已记录的创建营业日）统计已入账费用，与当日住宿营业额分开。暂存箱订单不计。缺少创建日的订单不推定日期。',
   overviewTurnover:'总流水',overviewReceipts:'总收款',overviewOutflows:'总支出',overviewNetDeposit:'押金净收款',
@@ -636,7 +636,7 @@ Object.assign(financialWords.en,{
   overviewToday:'Today',overviewYesterday:'Yesterday',overviewLast7:'Last 7 days',overviewMonth:'This month',overviewCustom:'Custom',
   overviewRangeTo:'to',overviewNoteTitle:'Notes',
   revenueOverviewNote:'Stay turnover sums room charges, cancellation fees and other stay consumption by accommodation business date. Deposits are not revenue. Discounts are listed separately and excluded from the spend total. Commission counts only recorded channel invoices; nothing is estimated. For a single-day range the trend shows the seven days ending on the end date; longer ranges show up to 31 days.',
-  cashflowOverviewNote:'Cash movement uses Malaysian transaction dates. Receipts include stay payments and bookkeeping income; outflows include refunds and bookkeeping expenses. Deposits are listed separately and are not stay revenue. Turnover is the gross of receipts, outflows and deposit movements, not profit. AR settlement and corporate stored value are not estimated here.',
+  cashflowOverviewNote:'Cash movement uses Malaysian transaction dates. Receipts include stay payments and bookkeeping income. Outflows include refunds and bookkeeping expenses and are shown with a leading minus. Turnover equals receipts plus signed outflows and may be negative. Deposits appear under Category and are not included in those three totals. Payment method uses the name on the bill. The Category switch uses JOVIAN’s existing kinds; SmartOrder’s own category list was not verified from a screenshot. AR settlement and corporate stored value are not estimated here.',cashflowOverviewTitle:'Cashflow overview',cashflowByMethod:'Payment method',cashflowByCategory:'Category',receiptMix:'Receipt mix',outflowMix:'Outflow mix',categoryStayReceipts:'Stay receipts',categoryRefund:'Refunds',categoryNoteIncome:'Bookkeeping income',categoryNoteExpense:'Bookkeeping expense',categoryDepositIn:'Deposits in',categoryDepositOut:'Deposits out',cashflowCategoryNote:'Category uses existing JOVIAN kinds (stay receipts, refunds, bookkeeping income/expense, deposits in/out). SmartOrder’s own category list was not verified from a screenshot.',
   channelOverviewNote:'Channel spend and unit nights follow accommodation business dates and the booking source, not created-date sales. The trend window follows the same rule as the turnover tab.',
   salesOverviewNote:'Sales use the booking created date (Malaysia calendar, or a recorded created business date) and the order’s posted charges, not same-day stay revenue. Boxed bookings are excluded. Bookings without a created date are not assigned one.',
   overviewTurnover:'Gross movement',overviewReceipts:'Receipts',overviewOutflows:'Outflows',overviewNetDeposit:'Net deposits',
@@ -654,7 +654,7 @@ Object.assign(financialWords.ms,{
   overviewToday:'Hari ini',overviewYesterday:'Semalam',overviewLast7:'7 hari lalu',overviewMonth:'Bulan ini',overviewCustom:'Tersuai',
   overviewRangeTo:'hingga',overviewNoteTitle:'Nota statistik',
   revenueOverviewNote:'Jumlah hasil penginapan merangkumi caj bilik, fi pembatalan dan perbelanjaan lain mengikut tarikh operasi. Deposit bukan hasil. Diskaun disenaraikan berasingan dan tidak termasuk dalam jumlah perbelanjaan. Komisen hanya daripada invois saluran yang direkod, tanpa anggaran. Julat sehari menunjukkan trend 7 hari hingga tarikh akhir; julat lebih panjang sehingga 31 hari.',
-  cashflowOverviewNote:'Aliran tunai mengikut tarikh transaksi Malaysia. Terima termasuk bayaran penginapan dan pendapatan catatan; keluar termasuk pulangan dan perbelanjaan catatan. Deposit disenaraikan berasingan. Jumlah aliran ialah jumlah kasar, bukan untung. Penyelesaian AR dan nilai simpanan korporat tidak dianggarkan di sini.',
+  cashflowOverviewNote:'Aliran tunai mengikut tarikh transaksi Malaysia. Terima termasuk bayaran penginapan dan pendapatan catatan. Keluar termasuk pulangan dan perbelanjaan catatan, dipaparkan dengan tanda minus. Jumlah aliran ialah terima tambah keluar bertanda, dan boleh negatif. Deposit disenaraikan di bawah Kategori dan tidak termasuk dalam tiga jumlah itu. Kaedah bayaran menggunakan nama pada bil. Suis Kategori menggunakan jenis sedia ada JOVIAN; senarai asal SmartOrder tidak disahkan daripada tangkapan skrin. Penyelesaian AR dan nilai simpanan korporat tidak dianggarkan di sini.',cashflowOverviewTitle:'Gambaran aliran tunai',cashflowByMethod:'Kaedah bayaran',cashflowByCategory:'Kategori',receiptMix:'Agihan terimaan',outflowMix:'Agihan keluar',categoryStayReceipts:'Terimaan penginapan',categoryRefund:'Pulangan',categoryNoteIncome:'Pendapatan catatan',categoryNoteExpense:'Perbelanjaan catatan',categoryDepositIn:'Deposit masuk',categoryDepositOut:'Deposit keluar',cashflowCategoryNote:'Kategori menggunakan jenis sedia ada JOVIAN. Senarai kategori SmartOrder tidak disahkan daripada tangkapan skrin.',
   channelOverviewNote:'Perbelanjaan dan malam unit saluran mengikut tarikh operasi dan sumber tempahan, bukan jualan tarikh cipta. Tetingkap trend sama seperti tab hasil.',
   salesOverviewNote:'Jualan mengikut tarikh tempahan dicipta (kalendar Malaysia atau tarikh operasi cipta yang direkod) dan caj yang telah diakaun, bukan hasil penginapan hari yang sama. Tempahan dalam kotak dikecualikan. Tempahan tanpa tarikh cipta tidak diberi tarikh.',
   overviewTurnover:'Jumlah aliran',overviewReceipts:'Terimaan',overviewOutflows:'Keluar',overviewNetDeposit:'Deposit bersih',
@@ -676,7 +676,7 @@ function donutSlice(cx,cy,outer,inner,start,end){
   const [isx,isy]=polar(cx,cy,inner,end),[iex,iey]=polar(cx,cy,inner,start);
   return `M${sx} ${sy} A${outer} ${outer} 0 ${large} 1 ${ex} ${ey} L${isx} ${isy} A${inner} ${inner} 0 ${large} 0 ${iex} ${iey} Z`;
 }
-function doughnutSvg(slices,title,center,sub,totalLabel){
+function doughnutSvg(slices,title,center,sub,totalLabel,chart='consumptionMix'){
   const cx=80,cy=80,outer=68,inner=44;
   const positive=slices.filter(s=>s.amount>0);
   const sum=positive.reduce((n,s)=>n+s.amount,0);
@@ -696,7 +696,10 @@ function doughnutSvg(slices,title,center,sub,totalLabel){
     const pct=sum?`${(s.amount/sum*100).toFixed(0)}%`:(s.amount===0?'0%':'—');
     return `<li><span class="overview-swatch" style="background:${s.color}"></span><span>${esc(s.label)}</span><strong>${esc(pct)}</strong></li>`;
   }).join('');
-  return `<div class="overview-doughnut" data-chart="consumptionMix"><h3>${esc(title)}</h3><div class="overview-doughnut-body"><svg viewBox="0 0 160 160" role="img" aria-label="${esc(title)}">${paths}<text x="80" y="70" text-anchor="middle" class="overview-donut-k">${esc(center)}</text><text x="80" y="86" text-anchor="middle" class="overview-donut-s">${esc(sub)}</text><text x="80" y="106" text-anchor="middle" class="overview-donut-v">${esc(totalLabel)}</text></svg><ul class="overview-legend">${legend}</ul></div></div>`;
+  const subLine=sub?`<text x="80" y="86" text-anchor="middle" class="overview-donut-s">${esc(sub)}</text>`:'';
+  const valueY=sub?106:92;
+  const titleY=sub?70:76;
+  return `<div class="overview-doughnut" data-chart="${esc(chart)}"><h3>${esc(title)}</h3><div class="overview-doughnut-body"><svg viewBox="0 0 160 160" role="img" aria-label="${esc(title)}">${paths}<text x="80" y="${titleY}" text-anchor="middle" class="overview-donut-k">${esc(center)}</text>${subLine}<text x="80" y="${valueY}" text-anchor="middle" class="overview-donut-v">${esc(totalLabel)}</text></svg><ul class="overview-legend">${legend}</ul></div></div>`;
 }
 function formatAxisDate(date,lang){
   const m=Number(date.slice(5,7)),d=Number(date.slice(8,10));
@@ -740,8 +743,15 @@ function overviewShell({tab,from,to,preset,today,t,filters,body}){
   </section>`;
 }
 
-export function dataCenterPage(state,{propertyId,from,to,tab='revenue',preset,source='all',sources=[],query='',creator='all',today,lang='zh',t,currency}={}){
+export function signedOverviewMoney(currency,value){
+  const amount=Number(value);
+  if(!Number.isFinite(amount)||amount===0)return String(currency(0));
+  if(amount<0)return '-'+String(currency(-amount)).replace(/^\s*-/,'');
+  return String(currency(amount));
+}
+export function dataCenterPage(state,{propertyId,from,to,tab='revenue',preset,source='all',sources=[],query='',creator='all',breakdown='method',today,lang='zh',t,currency}={}){
   const money=n=>esc(currency(n));
+  const signed=n=>esc(signedOverviewMoney(currency,n));
   const resolvedPreset=(()=>{try{return preset&&preset!=='custom'?preset:matchOverviewPreset(from,to,today);}catch{return preset||'custom';}})();
   const sourceFilter=`<label>${esc(t('source'))}<select data-finance-filter="source">${['all',...sources].map(id=>`<option value="${esc(id)}" ${source===id?'selected':''}>${esc(t(id))}</option>`).join('')}</select></label>`;
   const note=key=>`<details class="overview-note"><summary title="${esc(t('overviewNoteTitle'))}">${esc(t('overviewNoteTitle'))}</summary><p>${esc(t(key))}</p></details>`;
@@ -750,16 +760,41 @@ export function dataCenterPage(state,{propertyId,from,to,tab='revenue',preset,so
   try{
     if(tab==='cashflow'){
       const report=cashflowOverview(state,{propertyId,from,to,source});
+      const mode=breakdown==='category'?'category':'method';
+      const kindLabel={payment:'categoryStayReceipts',refund:'categoryRefund',noteIncome:'categoryNoteIncome',noteExpense:'categoryNoteExpense',deposit_in:'categoryDepositIn',deposit_out:'categoryDepositOut'};
+      const methodLabel=name=>t(name)!==name?t(name):name;
+      const colors=OVERVIEW_CHANNEL_COLORS;
+      const items=mode==='method'
+        ?report.methodBreakdown.filter(row=>row.receipts||row.outflows).map(row=>({key:row.method,label:methodLabel(row.method),receipts:row.receipts,outflows:row.outflows,net:row.net,signedOutflows:row.signedOutflows}))
+        :report.kindBreakdown.filter(row=>row.receipts||row.outflows).map(row=>({key:row.key,label:t(kindLabel[row.key]),receipts:row.receipts,outflows:row.outflows,net:row.net,signedOutflows:row.signedOutflows,deposit:row.deposit}));
+      const receiptSlices=(mode==='method'?items:items.filter(row=>!row.deposit)).filter(row=>row.receipts).map((row,i)=>({label:row.label,amount:row.receipts,color:colors[i%colors.length],money:signedOverviewMoney(currency,row.receipts)}));
+      const outflowSource=mode==='method'?items:items.filter(row=>!row.deposit);
+      const outflowSlices=outflowSource.filter(row=>row.outflows).map((row,i)=>({label:row.label,amount:row.outflows,color:colors[(i+3)%colors.length],money:signedOverviewMoney(currency,row.signedOutflows)}));
+      const cards=items.map(row=>`<div class="overview-method-card" data-cashflow-card="${esc(row.key)}"><span>${esc(row.label)}</span><strong>${signed(row.net)}</strong></div>`).join('')||`<p class="muted">${esc(t('noData'))}</p>`;
       const table=(headers,rows)=>`<div class="table-wrap"><table><thead><tr>${headers.map(h=>`<th>${esc(t(h))}</th>`).join('')}</tr></thead><tbody>${rows.join('')||`<tr><td colspan="${headers.length}">${esc(t('noData'))}</td></tr>`}</tbody></table></div>`;
-      const body=`<div class="overview-heading"><h2>${esc(t('cashflowOverviewTab'))}</h2>${note('cashflowOverviewNote')}</div>
-        <p class="muted">${esc(t('overviewUnverified'))}</p>
-        <div class="overview-kpis overview-kpis-four">${kpi('turnover',t('overviewTurnover'),report.turnover,'hero')}${kpi('receipts',t('overviewReceipts'),report.receipts)}${kpi('outflows',t('overviewOutflows'),report.outflows)}${kpi('netDeposit',t('overviewNetDeposit'),report.netDeposit)}</div>
-        <h3>${esc(t('cashflowCategory'))}</h3>
-        ${table(['cashflowCategory','overviewReceipts','overviewOutflows','reportEntries'],report.categories.map(c=>`<tr><td>${esc(t({regular:'categoryRegular',deposit:'categoryDeposit',cashNote:'categoryCashNote'}[c.key]))}</td><td>${money(c.receipts)}</td><td>${money(c.outflows)}</td><td>${c.count}</td></tr>`))}
-        <h3>${esc(t('reportMethods'))}</h3>
-        ${table(['method','payment','refund','deposit_in','deposit_out'],report.methods.map(r=>`<tr><td>${esc(t(r.method))}</td><td>${money(r.payment)}</td><td>${money(r.refund)}</td><td>${money(r.deposit_in)}</td><td>${money(r.deposit_out)}</td></tr>`))}
-        <h3>${esc(t('reportDetails'))}</h3>
-        ${table(['date','guest','kind','method','amount','createdBy'],report.rows.map(r=>`<tr><td>${esc(r.date)}</td><td><button data-open-stay="${esc(r.orderId)}">${esc(r.guest||r.orderId)}</button></td><td>${esc(t(r.kind))}</td><td>${esc(t(r.method))}</td><td>${money(r.amount)}</td><td>${esc(r.actor||'—')}</td></tr>`))}`;
+      const details=`<details class="overview-details"><summary>${esc(t('reportDetails'))}</summary>${table(['date','guest','kind','method','amount','createdBy'],report.rows.map(r=>`<tr><td>${esc(r.date)}</td><td><button data-open-stay="${esc(r.orderId)}">${esc(r.guest||r.orderId)}</button></td><td>${esc(t(r.kind))}</td><td>${esc(methodLabel(r.method))}</td><td>${money(r.amount)}</td><td>${esc(r.actor||'—')}</td></tr>`))}${report.notes.length?`<h3>${esc(t('categoryCashNote'))}</h3>${table(['date','categoryCashNote','method','amount'],report.notes.map(n=>`<tr><td>${esc(n.date)}</td><td>${esc(n.itemName||'')}</td><td>${esc(methodLabel(n.method))}</td><td>${signed(n.direction==='expense'?-n.amount:n.amount)}</td></tr>`))}`:''}</details>`;
+      const body=`<div class="overview-heading"><h2>${esc(t('cashflowOverviewTitle'))}</h2>${note('cashflowOverviewNote')}</div>
+        <div class="overview-toggles" role="tablist" aria-label="${esc(t('cashflowByMethod'))}">
+          <button type="button" data-overview-breakdown="method" aria-selected="${mode==='method'?'true':'false'}" class="${mode==='method'?'active':''}">${esc(t('cashflowByMethod'))}</button>
+          <button type="button" data-overview-breakdown="category" aria-selected="${mode==='category'?'true':'false'}" class="${mode==='category'?'active':''}">${esc(t('cashflowByCategory'))}</button>
+        </div>
+        ${mode==='category'?`<p class="muted">${esc(t('cashflowCategoryNote'))}</p>`:''}
+        <div class="overview-cash-layout">
+          <div class="overview-kpi overview-kpi-hero overview-cash-hero" data-kpi="turnover" data-cashflow-hero>
+            <span>${esc(t('overviewTurnover'))}</span>
+            <strong>${signed(report.turnover)}</strong>
+            <div class="overview-cash-hero-sub">
+              <div data-kpi="receipts"><span>${esc(t('overviewReceipts'))}</span><b>${signed(report.receipts)}</b></div>
+              <div data-kpi="outflows"><span>${esc(t('overviewOutflows'))}</span><b>${signed(report.signedOutflows)}</b></div>
+            </div>
+          </div>
+          <div class="overview-method-cards" data-cashflow-cards="${esc(mode)}">${cards}</div>
+        </div>
+        <div class="overview-charts overview-charts-pair">
+          ${doughnutSvg(receiptSlices,t('receiptMix'),t('overviewReceipts'),'',signedOverviewMoney(currency,report.receipts),'receiptMix')}
+          ${doughnutSvg(outflowSlices,t('outflowMix'),t('overviewOutflows'),'',signedOverviewMoney(currency,report.signedOutflows),'outflowMix')}
+        </div>
+        ${details}`;
       return overviewShell({tab,from,to,preset:resolvedPreset,today,t,filters:filtersFor(),body});
     }
     if(tab==='channel'){
