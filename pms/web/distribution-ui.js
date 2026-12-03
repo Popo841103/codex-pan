@@ -1,4 +1,4 @@
-// Distribution settings are browser-local test drafts. Nothing in this module
+// Distribution settings are test drafts. Nothing in this module
 // publishes a site, evaluates tracking code, or requests an external calendar.
 const copy = {
   bookingEngineSetup: ['预订引擎', 'Booking Engine', 'Enjin Tempahan'],
@@ -16,6 +16,10 @@ const copy = {
   red: ['小红书小程序', 'RedNote Mini Program', 'Program Mini RedNote'],
   wechat: ['微信小程序', 'WeChat Mini Program', 'Program Mini WeChat'],
   configure: ['配置', 'Configure', 'Konfigurasi'],
+  serverDraft: ['测试草稿按账号和门店保存在服务器。请仅使用模拟数据。', 'Test drafts are saved on the server for your account and property. Use synthetic data only.', 'Draf ujian disimpan pada pelayan mengikut akaun dan premis anda. Gunakan data rekaan sahaja.'],
+  loadFailed: ['无法载入测试草稿。', 'Unable to load the test draft.', 'Draf ujian tidak dapat dimuatkan.'],
+  loading: ['正在载入测试草稿…', 'Loading test draft…', 'Draf ujian sedang dimuatkan…'],
+  conflict: ['草稿已在其他页面更新。请重新打开此页面后再编辑。', 'The draft changed in another session. Reopen this workspace before editing again.', 'Draf telah berubah dalam sesi lain. Buka semula ruang kerja ini sebelum mengedit.'],
   draftOnly: ['测试草稿仅保存在此浏览器，不会发布或改变实际销售。', 'Test drafts are saved in this browser. They have no effect on publishing or live sales.', 'Draf ujian disimpan dalam pelayar ini. Draf tidak menjejaskan penerbitan atau jualan langsung.'],
   draftEnabled: ['草稿已启用', 'Enabled in draft', 'Aktif dalam draf'],
   disabled: ['未启用', 'Disabled', 'Tidak aktif'],
@@ -89,8 +93,8 @@ const copy = {
   copyFailed: ['请从表格手动复制链接。', 'Copy the link manually from the table.', 'Salin pautan secara manual daripada jadual.'],
   copyLink: ['复制', 'Copy', 'Salin'],
   deleteDraft: ['删除草稿', 'Delete Draft', 'Padam Draf'],
-  deletePrompt: ['删除此浏览器中的测试草稿？', 'Delete this test draft from the browser?', 'Padam draf ujian ini daripada pelayar?'],
-  saveFailed: ['无法保存浏览器草稿。', 'Unable to save the browser draft.', 'Draf pelayar tidak dapat disimpan.'],
+  deletePrompt: ['删除此测试草稿？', 'Delete this test draft?', 'Padam draf ujian ini?'],
+  saveFailed: ['无法保存测试草稿。', 'Unable to save the test draft.', 'Draf ujian tidak dapat disimpan.'],
   readOnly: ['此门店的测试草稿仅供查看。', 'Test drafts are read-only for your role at this property.', 'Draf ujian hanya boleh dibaca oleh peranan anda di premis ini.'],
   invalid: ['请检查输入内容。', 'Check the values entered.', 'Semak nilai yang dimasukkan.'],
   testDraft: ['测试草稿', 'Test draft', 'Draf ujian'],
@@ -103,12 +107,15 @@ const languages = ['zh', 'en', 'ms'];
 export const distributionWords = Object.fromEntries(languages.map((language, index) => [
   language, Object.fromEntries(Object.entries(copy).map(([key, labels]) => [key, labels[index]])),
 ]));
-const sites = ['bookingEngineSetup', 'chinese', 'red', 'wechat'];
+export const distributionSites = ['bookingEngineSetup', 'chinese', 'red', 'wechat'];
+const sites = distributionSites;
 const sections = ['siteSetup', 'roomRates', 'fees', 'seo', 'settings'];
 const draftKey = (userId, propertyId) => 'jovian.distribution.v1:' + JSON.stringify([userId, propertyId]);
 
+export const emptyDistributionDraft = () => ({sites:{}, prices:{}, listings:{}, fees:[], seo:{}, imports:[], exports:[]});
+
 export function readDistributionDraft(storage, userId, propertyId) {
-  const empty = {sites:{}, prices:{}, listings:{}, fees:[], seo:{}, imports:[], exports:[]};
+  const empty = emptyDistributionDraft();
   try {
     return {...empty, ...JSON.parse(storage.getItem(draftKey(userId, propertyId)))};
   } catch {
@@ -156,7 +163,7 @@ const themeColor = value => /^#[a-f\d]{6}$/i.test(value || '') ? value : '#3f6a5
 const listingKey = (typeId, planCode) => JSON.stringify([typeId, planCode]);
 
 export function mountDistribution(root, {
-  view, state, propertyId, userId, editable, storage, lang, t, escape:esc, currency,
+  view, state, propertyId, userId, editable, storage, remote, lang, t, escape:esc, currency,
   sources, openUtility, dialog, formError, goView, chooseProperty, screen, origin, preparation,
 }) {
   const labels = distributionWords[lang] || distributionWords.en;
@@ -179,16 +186,26 @@ export function mountDistribution(root, {
   const panel = (title, body) => `<section class="panel distribution-panel"><h3>${tr(title)}</h3>${body}</section>`;
   const status = `<output class="distribution-status" data-distribution-status aria-live="polite"></output>`;
   const disabled = editable ? '' : ' disabled';
-  let draft;
+  let draft = remote ? emptyDistributionDraft() : readDistributionDraft(storage, userId, propertyId);
+  let revision = 0;
+  let saving = false;
   let selection = new Set();
   let priceSelection = new Set();
 
-  function save(update) {
+  async function save(update) {
     if (!editable) throw Error('readOnly');
-    try { saveDistributionDraft(storage, userId, propertyId, update); }
-    catch (error) {
-      if (Object.hasOwn(labels, error.message)) throw error;
-      throw Error('saveFailed');
+    const next = structuredClone(draft);
+    update(next);
+    try {
+      if (remote) {
+        const saved = await remote.save(revision, next);
+        ({draft, revision} = saved);
+      } else {
+        saveDistributionDraft(storage, userId, propertyId, target => Object.assign(target, next));
+        draft = next;
+      }
+    } catch (error) {
+      throw Error(error.status === 409 ? 'conflict' : 'saveFailed');
     }
   }
 
@@ -197,18 +214,22 @@ export function mountDistribution(root, {
   }
 
   function modal(title, fields, update) {
-    if (!editable) return;
+    if (!editable || saving) return;
     openUtility(label(title), `<form data-distribution-dialog>${fields}<button class="primary">${tr('save')}</button></form>`);
     const form = dialog.querySelector('[data-distribution-dialog]');
     dialog.querySelector('#utility-title').textContent = label(title);
-    form.onsubmit = event => {
+    form.onsubmit = async event => {
       event.preventDefault();
+      if (saving || !root.isConnected) return;
       const data = new FormData(form);
+      saving = true;
       try {
-        save(next => update(next, data));
-        dialog.close();
-        draw();
-      } catch (error) { formError.textContent = label(error.message); }
+        await save(next => update(next, data));
+        if (form.isConnected) dialog.close();
+        if (root.isConnected) draw();
+      } catch (error) {
+        if (form.isConnected && root.isConnected) formError.textContent = label(error.message);
+      } finally { saving = false; }
     };
   }
 
@@ -216,9 +237,9 @@ export function mountDistribution(root, {
     return `<section class="panel distribution-panel"><h2>${tr('bookingEngineSetup')}</h2>
       ${input('propertySearch','propertySearch','','type="search" data-distribution-search')}
       <div class="distribution-grid">${state.properties.map(row => {
-        const saved = readDistributionDraft(storage, userId, row.id);
+        const saved = remote ? null : readDistributionDraft(storage, userId, row.id);
         return `<article data-distribution-property class="distribution-card"><h3>${esc(row.name)}</h3>
-          <p>${tr(saved.sites.bookingEngineSetup?.enabled ? 'draftEnabled' : 'disabled')}</p>${btn('configure','property',row.id)}</article>`;
+          ${saved ? `<p>${tr(saved.sites.bookingEngineSetup?.enabled ? 'draftEnabled' : 'disabled')}</p>` : ''}${btn('configure','property',row.id)}</article>`;
       }).join('')}</div><p data-distribution-no-match ${state.properties.length ? 'hidden' : ''}>${tr('noProperties')}</p></section>`;
   }
 
@@ -342,7 +363,7 @@ export function mountDistribution(root, {
       const room = rooms.find(row => row.id === entry.roomId);
       return row([
         esc(room ? typeName(room.roomTypeId) : '—'), esc(room?.label || '—'),
-        `<code>${esc(entry.url)}</code>`,
+        `<code>${esc(exporting ? calendarExportUrl(propertyId, entry.roomId, origin) : entry.url)}</code>`,
         ...(!exporting ? [esc(sources.find(source => source.sourceId === entry.sourceId)?.name || entry.sourceId)] : []),
         [exporting ? btn('copyLink','copy',entry.id) : '', edit('deleteDraft','deleteCal',entry.id)].join(' '),
       ]);
@@ -359,8 +380,7 @@ export function mountDistribution(root, {
   }
 
   function draw() {
-    draft = readDistributionDraft(storage, userId, propertyId);
-    const note = `<p class="distribution-notice">${tr('draftOnly')}${property && !editable ? ' ' + tr('readOnly') : ''}</p>`;
+    const note = `<p class="distribution-notice">${tr(remote ? 'serverDraft' : 'draftOnly')}${property && !editable ? ' ' + tr('readOnly') : ''}</p>`;
     let content;
     if (view === 'bookingEngineSetup' && !screen.property) content = propertyCards();
     else if (!property) content = `<p class="distribution-empty">${tr('noProperties')}</p>`;
@@ -416,7 +436,7 @@ export function mountDistribution(root, {
 
   async function handleClick(event) {
     const control = event.target.closest('[data-distribution]');
-    if (!control || control.disabled) return;
+    if (!control || control.disabled || saving) return;
     const {distribution:command, key} = control.dataset;
     switch (command) {
       case 'property':
@@ -505,14 +525,14 @@ export function mountDistribution(root, {
           if (!ids.length || ids.some(id => !rooms.some(room => room.id === id))) throw Error('selectRows');
           for (const roomId of new Set(ids)) {
             if (!next.exports.some(entry => entry.roomId === roomId)) {
-              next.exports.push({id:crypto.randomUUID(),roomId,url:calendarExportUrl(propertyId,roomId,origin)});
+              next.exports.push({id:crypto.randomUUID(),roomId});
             }
           }
         }); return;
       case 'copy': {
         const entry = draft.exports.find(item => item.id === key);
         if (!entry) return;
-        try { await navigator.clipboard.writeText(entry.url); notify('copied'); }
+        try { await navigator.clipboard.writeText(calendarExportUrl(propertyId, entry.roomId, origin)); notify('copied'); }
         catch { notify('copyFailed'); }
         return;
       }
@@ -560,11 +580,12 @@ export function mountDistribution(root, {
       results.textContent = data.get('from') >= data.get('to') ? label('previewDates') : names.join(', ') || label('previewEmpty');
       return;
     }
+    if (!editable || saving) return;
     const site = screen.site || sites[0];
+    saving = true;
     try {
-      if (!editable) return;
       if (form.matches('[data-distribution-site]')) {
-        save(next => { next.sites[site] = {...next.sites[site],enabled:data.has('enabled'),chat:data.has('chat')}; });
+        await save(next => { next.sites[site] = {...next.sites[site],enabled:data.has('enabled'),chat:data.has('chat')}; });
       } else {
         const builder = {theme:themeColor(data.get('theme')),title:data.get('title').trim(),subtitle:data.get('subtitle').trim()};
         for (const device of ['desktop','mobile']) {
@@ -581,11 +602,25 @@ export function mountDistribution(root, {
           }
         }
         if (!form.isConnected) return;
-        save(next => { next.sites[site] = {...next.sites[site],builder:{...next.sites[site]?.builder,...builder}}; });
+        await save(next => { next.sites[site] = {...next.sites[site],builder:{...next.sites[site]?.builder,...builder}}; });
       }
-      draw();
-      notify('saved');
-    } catch (error) { if (form.isConnected) notify(error.message); }
+      if (root.isConnected) {
+        draw();
+        notify('saved');
+      }
+    } catch (error) {
+      if (form.isConnected) notify(error.message);
+    } finally { saving = false; }
   };
-  draw();
+
+  if (remote && property && view !== 'bookingPayments' && (view !== 'bookingEngineSetup' || screen.property)) {
+    root.innerHTML = `<p role="status">${tr('loading')}</p>`;
+    remote.load().then(saved => {
+      if (!root.isConnected) return;
+      ({draft, revision} = saved);
+      draw();
+    }).catch(() => {
+      if (root.isConnected) root.innerHTML = `<p role="alert">${tr('loadFailed')}</p>`;
+    });
+  } else draw();
 }
