@@ -4,7 +4,7 @@ import {
   classifyOverviewLine,overviewPresetRange,matchOverviewPreset,overviewTrendRange,
   turnoverOverview,cashflowOverview,channelOverview,salesOverview
 } from '../src/financial-reports.js';
-import {dataCenterPage} from '../web/financial-ui.js';
+import {dataCenterPage,signedOverviewMoney} from '../web/financial-ui.js';
 
 const query={propertyId:'P',from:'2026-12-02',to:'2026-12-02'};
 const stay={
@@ -105,12 +105,26 @@ test('cashflow overview uses Malaysian transaction dates, keeps deposits separat
   const r=cashflowOverview(state,query);
   assert.equal(r.receipts,141500);
   assert.equal(r.outflows,400);
+  assert.equal(r.signedOutflows,-400);
   assert.equal(r.netDeposit,10000);
   assert.equal(r.noteIncome,1500);
   assert.equal(r.noteExpense,400);
-  assert.equal(r.turnover,151900);
+  assert.equal(r.turnover,141100,'turnover is signed net of receipts and outflows, excluding deposits');
   assert.equal(r.categories.find(c=>c.key==='cashNote').count,2);
   assert.equal(r.notes.length,2);
+  const card=r.methodBreakdown.find(row=>row.method==='card');
+  assert.equal(card.receipts,140000);
+  assert.equal(card.outflows,0);
+  assert.equal(card.net,140000);
+  const cash=r.methodBreakdown.find(row=>row.method==='cash');
+  assert.equal(cash.receipts,1500);
+  assert.equal(cash.outflows,400);
+  assert.equal(cash.net,1100);
+  assert.equal(cash.depositIn,10000);
+  assert.equal(r.kindBreakdown.find(row=>row.key==='payment').receipts,140000);
+  assert.equal(r.kindBreakdown.find(row=>row.key==='noteExpense').signedOutflows,-400);
+  assert.equal(r.kindBreakdown.find(row=>row.key==='deposit_in').deposit,true);
+  assert.equal(r.kindBreakdown.find(row=>row.key==='deposit_in').receipts,10000);
 });
 
 test('channel overview groups stay-date consumption and unit nights by source',()=>{
@@ -174,10 +188,25 @@ test('other overview tabs reuse existing totals, escape sales text, and do not i
   const state={orders:[stay,cancelled,later],operationsHistory:[{id:'n1',propertyId:'P',type:'cash_note',direction:'income',amount:1500,date:'2026-12-02',method:'cash',itemName:'park',at:'2026-12-02T02:00:00Z'}]};
   const cash=dataCenterPage(state,{...pageOpts,tab:'cashflow'});
   assert.match(cash,/data-overview-current="cashflow"/);
+  assert.match(cash,/cashflowOverviewTitle/);
+  assert.match(cash,/data-overview-breakdown="method"/);
+  assert.match(cash,/data-overview-breakdown="category"/);
   assert.match(cash,/data-kpi="turnover"/);
+  assert.match(cash,/data-cashflow-hero/);
   assert.match(cash,/MYR 141500/);
-  assert.match(cash,/categoryCashNote/);
+  assert.match(cash,/data-chart="receiptMix"/);
+  assert.match(cash,/data-chart="outflowMix"/);
+  assert.match(cash,/data-cashflow-card="card"/);
   assert.doesNotMatch(cash,/企业储值|corporate stored|AR核销/);
+  assert.doesNotMatch(cash,/#0f766e|#d6336c|#2563eb|#3b82f6/i);
+  const byKind=dataCenterPage(state,{...pageOpts,tab:'cashflow',breakdown:'category'});
+  assert.match(byKind,/data-cashflow-cards="category"/);
+  assert.match(byKind,/categoryStayReceipts/);
+  assert.match(byKind,/categoryNoteIncome/);
+  assert.match(byKind,/categoryDepositIn/);
+  assert.match(byKind,/data-cashflow-card="deposit_in"/);
+  assert.match(byKind,/cashflowCategoryNote/);
+  assert.match(byKind,/MYR 141500/,'hero receipts still exclude deposits in category mode');
   const channel=dataCenterPage(state,{...pageOpts,tab:'channel'});
   assert.match(channel,/data-chart="consumptionMix"/);
   assert.match(channel,/data-chart="stayTrend"/);
@@ -191,4 +220,33 @@ test('other overview tabs reuse existing totals, escape sales text, and do not i
   assert.doesNotMatch(sales,/<ch>/);
   assert.match(sales,/data-open-stay="later"/);
   assert.match(sales,/data-finance-filter="query"/);
+});
+
+test('signed overview amounts use a leading minus and never invent a minus for zero',()=>{
+  const format=n=>'RM'+((n/100).toFixed(2));
+  assert.equal(signedOverviewMoney(format,0),'RM0.00');
+  assert.equal(signedOverviewMoney(format,17939),'RM179.39');
+  assert.equal(signedOverviewMoney(format,-17939),'-RM179.39');
+  assert.equal(signedOverviewMoney(n=>'MYR '+n,-400),'-MYR 400');
+});
+
+test('an outflow-only day shows negative turnover and outflows, an empty receipt ring, and a 100% method slice',()=>{
+  const state={orders:[{id:'r1',propertyId:'P',guest:'Guest',source:'airbnb',status:'checked_out',
+    start:'2026-12-03',end:'2026-12-04',transactions:[{kind:'refund',method:'Airbnb代收',amount:17939,at:'2026-12-02T16:30:00Z'}]}],operationsHistory:[]};
+  const r=cashflowOverview(state,{propertyId:'P',from:'2026-12-03',to:'2026-12-03'});
+  assert.equal(r.receipts,0);
+  assert.equal(r.outflows,17939);
+  assert.equal(r.signedOutflows,-17939);
+  assert.equal(r.turnover,-17939);
+  assert.equal(r.methodBreakdown[0].method,'Airbnb代收');
+  assert.equal(r.methodBreakdown[0].net,-17939);
+  const html=dataCenterPage(state,{...pageOpts,from:'2026-12-03',to:'2026-12-03',today:'2026-12-03',tab:'cashflow'});
+  assert.ok((html.match(/-MYR 17939/g)||[]).length>=2);
+  assert.match(html,/data-cashflow-card="Airbnb代收"/);
+  assert.match(html,/Airbnb代收/);
+  assert.match(html,/data-chart="receiptMix"/);
+  assert.match(html,/data-chart="outflowMix"/);
+  assert.match(html,/100%/);
+  const receipt=html.split('data-chart="receiptMix"')[1].split('data-chart="outflowMix"')[0];
+  assert.match(receipt,/#c5d6ce/,'zero receipts keep the empty sage ring');
 });
