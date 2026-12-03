@@ -34,3 +34,11 @@ Booking、Agoda、Expedia、Trip.com、Airbnb、Hostelworld 走双向 API；Trav
 2. 订单进来：复用 `external_sync` 镜像逻辑（`src/smartorder-sync.js` 的 normalize → `src/demo-store.js` 的 `applyExternalSync`），provider 增加 `nobeds`，外部编号 `order_id`，`referral` → 渠道，`canceled` → 取消。
 3. 房态推出去：JOVIAN 房态变化后 POST availability（room_id 映射在设置页里配）。
 4. 先只用演示 token / 免费账号测；ISOLA 在 JOVIAN 跑稳之前，OTA 继续挂在 SmartOrder 上，不要把真实房源的渠道切到 Nobeds（同一 OTA 只能接一家渠道管理器，切换才是超订风险点）。
+
+## JOVIAN PMS 渠道工作台
+
+选择门店后打开「渠道」。OTA 区显示 Trip.com、Agoda、Airbnb、Booking.com、Google Hotels/Maps 和 Hostelworld。Hostelworld 仅支持床位。CM 区显示该门店 Nobeds 配置及最近一次只读试运行的结果。
+
+渠道页通过 `GET /api/nobeds/channel-status` 读取本门店在「设置 → 第三方集成 → Nobeds 同步」保存的状态。接口只提供状态和最近一次检查时间。保存配置后显示「待试运行」。只有最近一次报告确认账号启用且全部读取检查通过，才显示「上次只读检查通过」。
+
+当前试运行报告没有可用于确认 OTA 连接、酒店账号、房型与价格计划映射或 OTA 连接历史的数据。这些明细显示「暂无数据」。门店管理员可从详情打开 Nobeds 同步。正式写入同步尚未启用。原手工订单来源、内部网站预订准备检查和 OTA 客人聊天入口仍在渠道页。

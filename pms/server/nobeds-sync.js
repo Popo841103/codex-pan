@@ -28,6 +28,20 @@ export function nobedsStatus(store, user, propertyId) {
   } : { configured: false };
 }
 
+// The channel workspace exposes only a property-scoped summary of the saved read check.
+export function nobedsChannelStatus(store, user, propertyId) {
+  store.authorize(user, propertyId);
+  const row = config(store, propertyId);
+  if (!row) return { state: 'notConnected' };
+  if (!row.last_report) return { state: 'channelTrialPending' };
+
+  const report = JSON.parse(row.last_report);
+  let state = 'channelTrialIncomplete';
+  if (report.isActive === false) state = 'channelInactive';
+  if (report.isActive === true && report.errors.length === 0) state = 'channelReadVerified';
+  return { state, checkedAt: report.at };
+}
+
 export function saveNobedsConfig(store, user, { propertyId, token = '' }) {
   requireAdmin(store, user, propertyId);
   if (typeof token !== 'string' || (token !== '' && (token.length < 8 || token.length > 300 || /[^A-Za-z0-9_~.-]/.test(token)))) {
