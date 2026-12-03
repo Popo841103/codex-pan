@@ -1,7 +1,8 @@
 // SmartOrder Open API → JOVIAN 镜像同步（服务端）。
 // 只调用 SmartOrder 的查询接口（token / order search / order detail），从不调用任何写接口。
 // 凭证只从环境变量读取：SMARTORDER_CLIENT_ID / SMARTORDER_CLIENT_SECRET，绝不写进代码、日志或数据库。
-import { createHash, createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
+import { seal, open } from './integration-crypto.js';
 import { syncCommand, SYNC_START } from '../src/smartorder-sync.js';
 
 export const SMARTORDER_BASE = 'https://openapi.smartorder.ai';
@@ -106,8 +107,6 @@ export function ensureSmartOrderTable(db) {
     client_id TEXT NOT NULL, secret TEXT NOT NULL, hotel_num TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 0,
     user_id TEXT NOT NULL REFERENCES users(id), since TEXT NOT NULL, updated_at TEXT NOT NULL, last_report TEXT)`);
 }
-const seal = (key, text, aad) => { const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', key, iv); c.setAAD(Buffer.from(aad)); const e = Buffer.concat([c.update(text, 'utf8'), c.final()]); return [iv, c.getAuthTag(), e].map(b => b.toString('base64')).join('.'); };
-const open = (key, sealed, aad) => { const [iv, tag, e] = sealed.split('.').map(x => Buffer.from(x, 'base64')); const d = createDecipheriv('aes-256-gcm', key, iv); d.setAAD(Buffer.from(aad)); d.setAuthTag(tag); return Buffer.concat([d.update(e), d.final()]).toString('utf8'); };
 function adminOf(store, user, propertyId) {
   ensureSmartOrderTable(store.db);
   const fresh = store.db.prepare('SELECT * FROM users WHERE id=? AND active=1').get(user?.id);

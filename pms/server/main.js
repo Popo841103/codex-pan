@@ -4,6 +4,7 @@ import { readFileSync, mkdirSync } from 'node:fs';
 import { dirname,resolve } from 'node:path';
 import { Store } from './store.js';
 import { startSmartOrderSync, startConfiguredSync, ensureSmartOrderTable } from './smartorder-sync.js';
+import { ensureNobedsTable } from './nobeds-sync.js';
 import { makeServer,validatePublicOrigin } from './http.js';
 const publicOrigin=validatePublicOrigin(process.env.PMS_PUBLIC_ORIGIN);
 const path=resolve(process.env.PMS_DB || '.data/jovian.sqlite');
@@ -18,6 +19,7 @@ const server=makeServer(store,{publicOrigin,recovery});
 const syncTimer=startSmartOrderSync(store);
 // 管理员在网页里配置的 SmartOrder 同步：密钥用单独的本机密钥文件加密后存库。
 ensureSmartOrderTable(store.db);
+ensureNobedsTable(store.db);
 store.integrationKey=loadOrCreateGuestKey(resolve(dirname(path),'integrations.key'),{allowCreate:true});
 const webSyncTimer=startConfiguredSync(store,{minutes:Number(process.env.SMARTORDER_SYNC_MINUTES)||10});
 const port=Number(process.env.PMS_PORT||8010);
