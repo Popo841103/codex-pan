@@ -9,7 +9,7 @@ import {deskReplies,deskSettings,deskTasks,hourlyInventory,housekeepingTasks,fro
 import {deskPanel,completionPanel,operationsPanel} from './workspace-ui.js';
 import {directoryPanel} from './workspace-ui.js';
 import {directoryEntries,cashNotes,corporateBalance,corporateLedger,convertToMyr} from '../src/demo-store.js';
-import {parityReport,parityCsv,occupancyIcal,previewIcal} from '../src/financial-reports.js';
+import {parityReport,parityCsv,occupancyIcal,previewIcal,overviewPresetRange,matchOverviewPreset} from '../src/financial-reports.js';
 import {parityWorkspacePage,parityReportTable,parityLabel,staffReportValue} from './workspace-ui.js';
 import {internalOperationsPanel} from './workspace-ui.js';
 import {operationsReports,reminderForAccount} from '../src/demo-store.js';
@@ -18,7 +18,7 @@ import {rateAvailability} from '../src/rate-availability.js';
 import {previewCancellation} from '../src/cancellation-policy.js';
 import {rateCalendar} from './rate-calendar.js';
 import {countryOptions,languageOptions} from './guest-locales.js';
-import {financialPage,financialWords,renderFolioHistory,comparisonPage,managerReportPage,guestLedgerPage,roomChargePage,roomBusinessPage,roomMovementPage,extraChargePage,cancellationPenaltyPage,roomOccupantPage,registrationRecordPage,commissionPage,arLedgerPage,arPostForm,arReportsPage,commissionPeriodPanel} from './financial-ui.js';
+import {financialPage,financialWords,renderFolioHistory,comparisonPage,managerReportPage,guestLedgerPage,roomChargePage,roomBusinessPage,roomMovementPage,extraChargePage,cancellationPenaltyPage,roomOccupantPage,registrationRecordPage,commissionPage,arLedgerPage,arPostForm,arReportsPage,commissionPeriodPanel,dataCenterPage} from './financial-ui.js';
 import {filterOrders,orderTabs} from '../src/order-filters.js';
 import {settlementStatus,columns,columnsWords,defaultColumns,loadColumns,saveColumns,columnLabel,renderOrderTable} from './order-columns.js';
 import {icon,shellWords,navigation,customersPage,channelsPage,nightAuditWords,nightAuditPage,handoverWindow,teamAccessPage,teamWords,bookingEngineSetupPage,operationsDisplayWords,bindOperationsDisplay,preferenceOptions,propertySitePage,siteWords,bookingRequestsPage,requestWords,notificationsPage,noticeWords,dataMaintenancePage,cleanupWords} from './workspace-ui.js';
@@ -897,7 +897,7 @@ function render() {
   const stat = (label,n,sub) => `<div class="stat"><span>${t(label)}</span><strong>${n}</strong><small>${escape(sub)}</small></div>`;
   const stats = `<div class="stats">${stat('total',resources.length,t('salesAlternatives'))}${stat('booked',active.length,date)}${stat('available',available,t('salesAlternatives'))}${stat('unassigned',orders.filter(o=>o.status==='confirmed'&&!isBoxed(o)&&!o.resourceId).length,t('allocation'))}</div>`;
   if(view==='home') { const scoped=nightAuditState();$('#content').innerHTML=(!scoped.businessDate&&can('business_date_init')?`<section class=panel data-business-date-prompt><p>开始营业前，请确认本店首个营业日（Asia/Kuala_Lumpur）；不会自动夜审。</p><input id=business-date-init type=date value="${localDay(new Date().toISOString())}"><button id=business-date-save>启用今日营业日</button></section>`:'')+dashboardPage(state,propertyId,date,lang,t,currency,can,{items:homeShortcuts(),memoText:memoDrafts.get(propertyId),businessDate:scoped.businessDate,lastAudit:(scoped.nightAudits||[]).slice().sort((a,b)=>b.at.localeCompare(a.at))[0]||null}); }
-  else if(['business','cashflow','comparison','managerDaily','guestLedger','roomCharge','roomBusiness','roomMovement','extraCharge','cancellation','occupants','registration','commission','arLedger','arReports'].includes(view)) { $('#content').innerHTML=financialSummary(view); }
+  else if(['dataCenter','business','cashflow','comparison','managerDaily','guestLedger','roomCharge','roomBusiness','roomMovement','extraCharge','cancellation','occupants','registration','commission','arLedger','arReports'].includes(view)) { $('#content').innerHTML=financialSummary(view); }
   else if(['nightAudit','nightAuditSettings'].includes(view)) { $('#content').innerHTML=nightAuditPage(nightAuditState(),propertyId,{t,escape,currency,can,lang,settings:view==='nightAuditSettings'}); }
   else if(view==='parityWorkspace') { $('#content').innerHTML=parityWorkspacePage({state,propertyId,lang,date,escape}); decorateReportFavorites(); }
   else if(view==='customers') { $('#content').innerHTML=customersPage(state,propertyId,t,escape,customerQuery); }
@@ -1766,6 +1766,12 @@ function reservationList(){
 const financeFilters=new Map();
 const arSelection=new Map();
 function financialSummary(kind){
+ if(kind==='dataCenter'){
+  const key=propertyId+'|'+kind;
+  const today=businessDate();
+  const filters=financeFilters.get(key)||{from:today,to:today,tab:'revenue',preset:'today',source:'all',query:'',creator:'all'};
+  return dataCenterPage(state,{propertyId,from:filters.from,to:filters.to,tab:filters.tab||'revenue',preset:filters.preset,source:filters.source||'all',query:filters.query||'',creator:filters.creator||'all',sources:sourceValues,today,lang,t,currency});
+ }
  if(kind==='arReports'){
   const date=state.businessDates?.[propertyId]||businessDate();
   return arReportsPage(state,{propertyId,from:date.slice(0,7)+'-01',to:date,...financeFilters.get(propertyId+'|'+kind),t,currency,can});
@@ -1798,8 +1804,25 @@ function financialSummary(kind){
  return financialPage(state,{kind,propertyId,...filters,sources:sourceValues,lang,t,currency});
 }
 $('#content').addEventListener('change',event=>{const field=event.target.dataset.financeFilter;
-if(!field||!['from','to','date','source','dimension','movement','basis','transactionKind','method','operator','arReport','currentFrom','currentTo','monthFrom','monthTo','yearFrom','yearTo'].includes(field))return;const key=propertyId+'|'+view;const date=view==='arReports'?(state.businessDates?.[propertyId]||businessDate()):businessDate();const filters=financeFilters.get(key)||{from:view==='arReports'?date.slice(0,7)+'-01':date,to:date,source:'all'};financeFilters.set(key,{...filters,[field]:event.target.value});render();});
+if(!field||!['from','to','date','source','dimension','movement','basis','transactionKind','method','operator','arReport','currentFrom','currentTo','monthFrom','monthTo','yearFrom','yearTo','preset','query','creator'].includes(field))return;const key=propertyId+'|'+view;const date=view==='arReports'?(state.businessDates?.[propertyId]||businessDate()):businessDate();const filters=financeFilters.get(key)||{from:view==='arReports'?date.slice(0,7)+'-01':date,to:date,source:'all',tab:'revenue',preset:'today',query:'',creator:'all'};
+ const next={...filters,[field]:event.target.value};
+ if(view==='dataCenter'&&field==='preset'&&event.target.value&&event.target.value!=='custom'){
+  try{const range=overviewPresetRange(event.target.value,date);next.from=range.from;next.to=range.to;}catch{}
+ }
+ if(view==='dataCenter'&&(field==='from'||field==='to')){
+  try{next.preset=matchOverviewPreset(next.from,next.to,date);}catch{next.preset='custom';}
+ }
+ financeFilters.set(key,next);render();});
 
+$('#content').addEventListener('click',event=>{
+  const tab=event.target.closest('[data-overview-tab]');
+  if(!tab||view!=='dataCenter')return;
+  const key=propertyId+'|dataCenter';
+  const date=businessDate();
+  const filters=financeFilters.get(key)||{from:date,to:date,tab:'revenue',preset:'today',source:'all',query:'',creator:'all'};
+  financeFilters.set(key,{...filters,tab:tab.dataset.overviewTab});
+  render();
+});
 
 // Team access. A new member and a change to an existing one go through the same
 // audited server command, so nothing here can grant a role the server would refuse.
@@ -2023,6 +2046,7 @@ for(const language of Object.keys(words))Object.assign(words[language],columnsWo
 Object.assign(words.zh,{boxed:'订单盒子',deletedResource:'房型/房间已删除'});Object.assign(words.en,{boxed:'Order box',deletedResource:'Deleted room / type'});Object.assign(words.ms,{boxed:'Kotak tempahan',deletedResource:'Bilik / jenis dipadam'});
 $('#content').addEventListener('click',event=>{const button=event.target.closest('[data-order-tab]');if(button){orderTab=button.dataset.orderTab;render();}});
 for(const language of Object.keys(words))Object.assign(words[language],financialWords[language]);
+for(const language of Object.keys(words))Object.assign(words[language],{dataCenter:financialWords[language].dataCenter});
 async function boot(){
   $('#date').value=localDay(new Date().toISOString());calendarDate=calendarStartFor($('#date').value);
   // A trial signup lands here after a redirect from the plain form: the account and its

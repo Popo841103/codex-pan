@@ -1,7 +1,7 @@
 import {mealEntitlements,housekeepingTasks} from './demo-store.js';
 import {isBoxed} from './inventory-actions.js';
-import {replayReceivables,commissionPeriod,folioTransferCredit} from './demo-store.js';
-import {localDay,comparisonDay} from './dashboard.js';
+import {replayReceivables,commissionPeriod,folioTransferCredit,cashNotes} from './demo-store.js';
+import {localDay,comparisonDay,addDays} from './dashboard.js';
 import {stayDays} from './reservations.js';
 const validDate=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
 function scope(state,q){if(!q||typeof q.propertyId!=='string'||!q.propertyId.trim()||!validDate(q.from)||!validDate(q.to)||q.from>q.to)throw Error('report_input');return state.orders.filter(o=>o.propertyId===q.propertyId&&(!q.source||q.source==='all'||o.source===q.source));}
@@ -546,6 +546,170 @@ export function cashflowReport(state,q){if(!q)throw Error('report_input');if(q.o
 
 export function accommodationBreakdown(state,q,dimension='date'){if(!['date','source','roomTypeId'].includes(dimension))throw Error('report_dimension');const report=accommodationReport(state,q),groups=new Map();for(const r of report.rows){const key=r[dimension]||'unspecified';if(!groups.has(key))groups.set(key,{key,total:0,roomFee:0,extras:0,unitNights:0,orderIds:[]});const g=groups.get(key);g.total+=r.amount;if(r.kind==='room'){g.roomFee+=r.amount;g.unitNights++;}else g.extras+=r.amount;if(!g.orderIds.includes(r.orderId))g.orderIds.push(r.orderId);}return {...report,dimension,groups:[...groups.values()].sort((a,b)=>a.key.localeCompare(b.key))};}
 
+export function classifyOverviewLine(line){
+  if(!line||typeof line!=='object')throw Error('report_input');
+  if(line.kind==='room'||line.kind==='hourly')return 'roomFee';
+  if(line.kind==='cancellation')return 'penalty';
+  if(line.kind==='discount')return 'discount';
+  return 'consumption';
+}
+export function overviewPresetRange(preset,today){
+  if(!validDate(today))throw Error('report_input');
+  if(preset==='today')return {from:today,to:today};
+  if(preset==='yesterday'){const day=addDays(today,-1);return {from:day,to:day};}
+  if(preset==='last7')return {from:addDays(today,-6),to:today};
+  if(preset==='month')return {from:today.slice(0,8)+'01',to:today};
+  throw Error('report_input');
+}
+export function matchOverviewPreset(from,to,today){
+  if(!validDate(from)||!validDate(to)||from>to||!validDate(today))throw Error('report_input');
+  for(const preset of ['today','yesterday','last7','month']){
+    const range=overviewPresetRange(preset,today);
+    if(range.from===from&&range.to===to)return preset;
+  }
+  return 'custom';
+}
+export function overviewTrendRange(from,to){
+  if(!validDate(from)||!validDate(to)||from>to)throw Error('report_input');
+  const span=(Date.parse(to+'T00:00:00Z')-Date.parse(from+'T00:00:00Z'))/86400000+1;
+  if(span>=7)return {from:span>31?addDays(to,-30):from,to};
+  return {from:addDays(to,-6),to};
+}
+function emptyOverviewBuckets(){return {roomFee:0,penalty:0,consumption:0,discount:0,commission:0};}
+function recordedCommission(order){
+  const entry=order?.commission;
+  if(!entry||!Number.isSafeInteger(entry.amount)||entry.amount<0)return null;
+  return entry;
+}
+function commissionPostedOn(entry){
+  if(validDate(entry.businessDate))return entry.businessDate;
+  const day=localDay(entry.at);
+  return validDate(day)?day:null;
+}
+function orderCreatedOn(order){
+  if(validDate(order.createdBusinessDate))return order.createdBusinessDate;
+  const day=localDay(order.createdAt);
+  return validDate(day)?day:null;
+}
+
+// Data-centre turnover uses stay business dates for room, penalty and other
+// consumption, and only recorded channel commission invoices. Deposits and
+// unposted charges stay out of the totals; discounts are kept visible but
+// excluded from 住宿总营业额 / 消费总计.
+export function turnoverOverview(state,q){
+  scope(state,q);
+  const trend=overviewTrendRange(q.from,q.to);
+  const wide={propertyId:q.propertyId,source:q.source||'all',from:trend.from<q.from?trend.from:q.from,to:trend.to>q.to?trend.to:q.to};
+  const report=accommodationReport(state,wide);
+  const period=emptyOverviewBuckets(),daily=new Map();
+  for(let day=wide.from;day<=wide.to;day=nextDay(day))daily.set(day,{date:day,...emptyOverviewBuckets()});
+  for(const row of report.rows){
+    const key=classifyOverviewLine(row),bucket=daily.get(row.date);
+    if(bucket)bucket[key]+=row.amount;
+    if(inRange(row.date,q))period[key]+=row.amount;
+  }
+  let unallocatedCommission=0;
+  for(const order of scope(state,wide)){
+    const entry=recordedCommission(order);if(!entry)continue;
+    const value=amount(entry.amount),date=commissionPostedOn(entry);
+    if(!date){unallocatedCommission+=value;continue;}
+    const bucket=daily.get(date);if(bucket)bucket.commission+=value;
+    if(inRange(date,q))period.commission+=value;
+  }
+  const stayTurnover=period.roomFee+period.penalty+period.consumption;
+  const periodRows=report.rows.filter(row=>inRange(row.date,q));
+  return {
+    from:q.from,to:q.to,trend,
+    roomFee:period.roomFee,penalty:period.penalty,consumption:period.consumption,
+    discount:period.discount,commission:period.commission,stayTurnover,
+    consumptionTotal:stayTurnover,
+    unallocatedCharges:report.unallocatedCharges,unallocatedCommission,
+    daily:[...daily.values()].filter(row=>row.date>=trend.from&&row.date<=trend.to),
+    rows:periodRows
+  };
+}
+
+// Cash movement uses Malaysian transaction dates. Deposits stay in their own
+// bucket; live bookkeeping notes are included as 记一笔, not as stay revenue.
+// AR and corporate stored-value are not invented here.
+export function cashflowOverview(state,q){
+  const cash=cashflowReport(state,q);
+  const notes=cashNotes(state,q.propertyId).filter(note=>!note.voided&&validDate(note.date)&&inRange(note.date,q));
+  const noteIncome=notes.filter(note=>note.direction==='income').reduce((sum,note)=>sum+amount(note.amount),0);
+  const noteExpense=notes.filter(note=>note.direction==='expense').reduce((sum,note)=>sum+amount(note.amount),0);
+  const receipts=cash.totals.payment+noteIncome;
+  const outflows=cash.totals.refund+noteExpense;
+  const categories=[
+    {key:'regular',receipts:cash.totals.payment,outflows:cash.totals.refund,count:(cash.counts.payment||0)+(cash.counts.refund||0)},
+    {key:'deposit',receipts:cash.totals.deposit_in,outflows:cash.totals.deposit_out,count:(cash.counts.deposit_in||0)+(cash.counts.deposit_out||0)},
+    {key:'cashNote',receipts:noteIncome,outflows:noteExpense,count:notes.length}
+  ];
+  return {
+    from:q.from,to:q.to,
+    receipts,outflows,turnover:receipts+outflows+cash.totals.deposit_in+cash.totals.deposit_out,
+    netAccommodation:cash.totals.netAccommodation,netDeposit:cash.totals.netDeposit,
+    noteIncome,noteExpense,methods:cash.methods,counts:cash.counts,rows:cash.rows,notes,categories
+  };
+}
+
+export function channelOverview(state,q){
+  const trend=overviewTrendRange(q.from,q.to);
+  const period=accommodationBreakdown(state,q,'source');
+  const daily=[];
+  for(let day=trend.from;day<=trend.to;day=nextDay(day)){
+    const report=accommodationReport(state,{propertyId:q.propertyId,source:q.source||'all',from:day,to:day});
+    const bySource=new Map();
+    for(const row of report.rows){
+      const key=row.source||'unspecified';
+      if(!bySource.has(key))bySource.set(key,{source:key,total:0,unitNights:0});
+      const bucket=bySource.get(key);bucket.total+=row.amount;if(row.kind==='room')bucket.unitNights++;
+    }
+    daily.push({date:day,total:report.total,unitNights:report.rows.filter(row=>row.kind==='room').length,sources:[...bySource.values()].sort((a,b)=>a.source.localeCompare(b.source))});
+  }
+  const unitNights=period.groups.reduce((sum,group)=>sum+group.unitNights,0);
+  return {
+    from:q.from,to:q.to,trend,total:period.total,unitNights,
+    groups:period.groups,unallocatedCharges:period.unallocatedCharges,rows:period.rows,daily
+  };
+}
+
+// Sales are bookings created in the selected range, not stay-date revenue.
+export function salesOverview(state,q){
+  scope(state,q);
+  const query=String(q.query||'').trim().toLowerCase();
+  const creator=q.creator||'all';
+  if(creator!=='all'&&(typeof creator!=='string'||!creator.trim()||creator.length>512))throw Error('report_input');
+  const rows=[];
+  let missingCreated=0,unallocatedCharges=0;
+  const creators=new Set();
+  for(const order of state.orders.filter(o=>o.propertyId===q.propertyId)){
+    if(order.createdBy)creators.add(order.createdBy);
+    if(q.source&&q.source!=='all'&&order.source!==q.source)continue;
+    if(isBoxed(order))continue;
+    const created=orderCreatedOn(order);
+    if(!created){missingCreated++;continue;}
+    if(!inRange(created,q))continue;
+    if(creator!=='all'&&(order.createdBy||'')!==creator)continue;
+    const hay=[order.guest,order.id,order.reservationId,order.channelOrderId].map(v=>String(v||'')).join(' ').toLowerCase();
+    if(query&&!hay.includes(query))continue;
+    const {lines,unallocated}=orderChargeLines(order);
+    unallocatedCharges+=unallocated.length;
+    rows.push({
+      orderId:order.id,reservationId:order.reservationId||null,guest:order.guest||'',
+      source:order.source||'direct',channelOrderId:order.channelOrderId||'',
+      createdAt:order.createdAt||'',createdDate:created,createdBy:order.createdBy||'',
+      amount:lines.reduce((sum,line)=>sum+line.amount,0),status:order.status||''
+    });
+  }
+  rows.sort((a,b)=>(b.createdAt||b.createdDate).localeCompare(a.createdAt||a.createdDate)||a.orderId.localeCompare(b.orderId));
+  return {
+    from:q.from,to:q.to,rows,count:rows.length,
+    total:rows.reduce((sum,row)=>sum+row.amount,0),
+    missingCreated,unallocatedCharges,creators:[...creators].sort()
+  };
+}
+
+
 export function defaultComparisonPeriods(from,to){if(!validDate(from)||!validDate(to)||from>to)throw Error('report_input');return {current:{from,to},month:{from:comparisonDay(from,-1),to:comparisonDay(to,-1)},year:{from:comparisonDay(from,0,-1),to:comparisonDay(to,0,-1)}};}
 export function financialComparison(state,{propertyId,source='all',periods}={}){if(!periods||!['current','month','year'].every(k=>periods[k]))throw Error('report_input');const results={};for(const key of ['current','month','year']){const q={...periods[key],propertyId,source},business=accommodationReport(state,q),cash=cashflowReport(state,q);results[key]={from:q.from,to:q.to,unallocatedCharges:business.unallocatedCharges,values:{revenue:business.total,roomFee:business.rows.filter(r=>r.kind==='room').reduce((s,r)=>s+r.amount,0),extras:business.rows.filter(r=>r.kind!=='room').reduce((s,r)=>s+r.amount,0),unitNights:business.rows.filter(r=>r.kind==='room').length,...cash.totals}};}const changes={};for(const key of ['month','year']){changes[key]={};for(const metric of Object.keys(results.current.values)){const now=results.current.values[metric],before=results[key].values[metric];changes[key][metric]={delta:now-before,percent:before===0?null:(now-before)/Math.abs(before)*100};}}return {periods:results,changes};}
 
@@ -564,7 +728,7 @@ export function receivableReports(state,q){
 // and SQLite modes. No view records money, changes inventory, or repairs history.
 import {rateAvailability} from './rate-availability.js';
 import {saleResources} from './catalog.js';
-import {folio,directoryEntries,customerLinks,corporateLedger,cashNotes,taxSettings,tourismTaxStatus} from './demo-store.js';
+import {folio,directoryEntries,customerLinks,corporateLedger,taxSettings,tourismTaxStatus} from './demo-store.js';
 export const parityKinds=['dailyInventory','futureInventory','housekeepingCalendar','housekeepingList','rateHistory','customerDetails','revenueSummary','transactionSummary','channelSummary','salesSummary','accommodationSummary','quickNoteSummary','invoice','mealRedemption','mealSummary','holidays','inspections','failedReservations','shiftAccrual','managerBusiness','ledgerRecords','accrualOperating','guestBalances','transactionDetail','customerProfiles','quickEntries','hourlyReservations','corporateTopups','corporateDeductions','financeChanges','cashNoteDetail','taxDetail'];
 export function parityReport(state,q){
  const orders=scope(state,q);
