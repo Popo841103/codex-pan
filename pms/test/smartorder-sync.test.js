@@ -88,6 +88,29 @@ test('同步不覆盖前台已办的事：状态不倒退、本地房间和收�
  assert.equal(mirror(s,'SO2002:1').status,'cancelled');
 });
 
+test('停用 SmartOrder：镜像订单转为本地订单后可改期、取消，同步不再改它；需确认口令',()=>{
+ let s=send(seed(),'business_date_init',{date:'2026-11-20'});
+ s=sync(s,order());
+ assert.throws(()=>send(s,'external_release',{provider:'smartorder'}),/input/);
+ s=send(s,'external_release',{provider:'smartorder',confirm:'RELEASE'});
+ const o=mirror(s);assert.equal(o.external.released,true);
+ assert.throws(()=>send(s,'external_release',{provider:'smartorder',confirm:'RELEASE'}),/external_unchanged/);
+ // SmartOrder 那边改了，也不再覆盖
+ assert.throws(()=>sync(s,order({accomOrderInfos:[room({checkOutTime:'2026-11-28 12:00:00',roomTotalAmount:600,roomRateDetails:[]})]})),/external_unchanged/);
+ s=send(s,'edit',{orderId:o.id,guest:'Test Guest',start:'2026-11-25',end:'2026-11-29',nightly:10000,source:'booking'});
+ assert.equal(mirror(s).end,'2026-11-29');
+ s=send(s,'cancel',{orderId:o.id,reason:'Synthetic',finalCharge:0});assert.equal(mirror(s).status,'cancelled');
+});
+
+test('服务端：自动同步开着时不能转为本地订单',async t=>{
+ const store=new Store(':memory:');store.seedTestProperties();t.after(()=>store.close());
+ const admin=store.createUser({username:'boss',password:'TEST boss password',role:'admin',propertyIds:[propertyId]});
+ const {ensureSmartOrderTable}=await import('../server/smartorder-sync.js');ensureSmartOrderTable(store.db);
+ store.db.prepare("INSERT INTO smartorder_config(property_id,client_id,secret,hotel_num,enabled,user_id,since,updated_at) VALUES(?,?,?,?,1,?,?,?)").run(propertyId,'c','x','1',admin.id??store.db.prepare("SELECT id FROM users WHERE username='boss'").get().id,'2026-11-01','2026-12-01');
+ const user={id:store.db.prepare("SELECT id FROM users WHERE username='boss'").get().id};
+ assert.throws(()=>store.command(user,{key:'release-test-1',expectedRevision:0,command:{type:'external_release',propertyId,provider:'smartorder',confirm:'RELEASE'}}),/sync_enabled/);
+});
+
 function fakeApi(details,{secretSeen}={}){
  const calls=[];let tokens=0;
  const fetch=async(url,init)=>{

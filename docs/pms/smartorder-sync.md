@@ -31,3 +31,11 @@ node server/smartorder-sync-cli.js --dry-run
 ```
 
 只读取 SmartOrder，报告会写入多少条、哪些房型或房号对不上，不改 JOVIAN。
+
+## 正式切换：停用 SmartOrder
+
+JOVIAN 正式使用、OTA 改接 Nobeds 后，SmartOrder 同步只是过渡。切换步骤：
+
+1. 「设置 → SmartOrder 同步」里取消「启用自动同步」并保存（开着时不允许转换，`sync_enabled`）。
+2. 点「转为本地订单」（仅管理员，需确认，不能撤回）：所有镜像订单变成 JOVIAN 本地订单，可以改期、改价、取消；原 SmartOrder 订单号保留在渠道信息里。
+3. 之后即使再跑同步，已转换的订单也不会被改。
