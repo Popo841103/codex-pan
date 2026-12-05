@@ -71,7 +71,7 @@ export function nightAuditExceptions(state, businessDate, isBoxed) {
   const orders = state.orders || [];
   const exceptions = [];
   for (const order of orders) {
-    if (order.status === 'cancelled' || order.external) continue;
+    if (order.status === 'cancelled' || mirrored(order)) continue;
     if (order.status === 'confirmed' && !boxed(order, isBoxed) && order.start <= businessDate)
       exceptions.push({ kind: 'no_show', severity: 'required', orderId: order.id, guest: order.guest || '', date: order.start });
     else if (order.status === 'checked_in' && (order.hourly?order.start:order.end) <= businessDate)
@@ -427,6 +427,7 @@ function applySmartLock(state,c){
 export function apply(state, command) {
   if (command.type === 'import_batch' || command.type === 'import_rollback') return applyImport(state, command);
   if (command.type === 'external_sync') return applyExternalSync(state, command);
+  if (command.type === 'external_release') return applyExternalRelease(state, command);
   let next = upgradeBusinessDay(upgradeCatalog(state));
   // Any other change ends the chance to undo the last import as a whole.
   if (next.importUndo) delete next.importUndo;
@@ -439,15 +440,15 @@ export function apply(state, command) {
   if (!next.properties.some(p => p.id === propertyId)) reject('scope');
   let order = next.orders.find(o => o.id === command.orderId && o.propertyId === propertyId);
   // SmartOrder 镜像订单只由同步更新：在 JOVIAN 里改它会和主系统分叉，所以一律拒绝。
-  if (order?.external && !externalEditable.includes(type)) reject('external_locked');
-  if (order?.external && type === 'assign') {
+  if (mirrored(order) && !externalEditable.includes(type)) reject('external_locked');
+  if (mirrored(order) && type === 'assign') {
     // 只能换同房型的房，否则和 SmartOrder 的库存对不上。
     const target = next.resources.find(r => r.id === command.resourceId && r.propertyId === propertyId);
     if (target && target.roomTypeId !== order.roomTypeId) reject('external_room_type');
     order.localRoom = true;
   }
   for (const id of [...(Array.isArray(command.orderIds)?command.orderIds:[]),...(Array.isArray(command.stayIds)?command.stayIds:[])])
-    if (next.orders.some(o => o.id === id && o.external) && !externalEditable.includes(type)) reject('external_locked');
+    if (next.orders.some(o => o.id === id && mirrored(o)) && !externalEditable.includes(type)) reject('external_locked');
   let resource = next.resources.find(r => r.id === command.resourceId && r.propertyId === propertyId);
   if(['create','create_reservation','edit'].includes(type)){
    const source=command.source||'direct';
@@ -1130,7 +1131,24 @@ const externalEditable = ['clean', 'housekeeping_task', 'memo_save', 'inspection
   'checkin', 'checkout', 'undo_checkin', 'undo_checkout', 'payment', 'payment_reservation', 'undo_reservation_payment',
   'settle_bill', 'settle_split', 'settle_unsplit', 'settle_undo', 'transfer_folio_credit', 'tourism_tax_set', 'assign'];
 const externalRank = { confirmed: 0, checked_in: 1, checked_out: 2 };
+function mirrored(o) { return Boolean(o?.external && !o.external.released); }
 const externalStatuses = ['confirmed', 'checked_in', 'checked_out', 'cancelled'];
+// 停用 SmartOrder：镜像订单全部转为 JOVIAN 本地订单（保留原订单号作记录），之后同步不再改它们。
+function applyExternalRelease(state, c) {
+  const next = upgradeBusinessDay(upgradeCatalog(state));
+  const propertyId = c.propertyId;
+  if (!next.properties.some(p => p.id === propertyId)) reject('scope');
+  if (c.provider !== 'smartorder' || c.confirm !== 'RELEASE') reject('input');
+  let released = 0;
+  next.orders = next.orders.map(o => {
+    if (o.propertyId !== propertyId || !mirrored(o)) return o;
+    released++;
+    return { ...o, locked: false, external: { ...o.external, released: true, releasedAt: c.at } };
+  });
+  if (!released) reject('external_unchanged');
+  next.externalSyncs = [{ id: c.id, provider: 'smartorder', propertyId, at: c.at, actor: c.actor || 'local', released }, ...(next.externalSyncs || [])].slice(0, 200);
+  return next;
+}
 function applyExternalSync(state, c) {
   const next = upgradeBusinessDay(upgradeCatalog(state));
   if (next.importUndo) delete next.importUndo;
@@ -1159,6 +1177,7 @@ function applyExternalSync(state, c) {
     const external = { provider: 'smartorder', id: s.externalId, orderNum: c.orderNum, channel: text(s.externalChannel || '', 60), room: text(s.externalRoom || '', 40), syncedAt: c.at };
     const payment = paid ? [{ id: `${s.externalId}-paid`, kind: 'payment', amount: paid, method: 'smartorder', methodName: 'SmartOrder', at: c.at, actor: c.actor || 'local', businessDate: next.businessDate || null, external: true }] : [];
     let order = next.orders.find(o => o.propertyId === propertyId && o.external?.id === s.externalId);
+    if (order?.external?.released) { result.unchanged.push(order.id); continue; } // 已转为本地订单，不再跟 SmartOrder
     if (!order) {
       const id = `so-${s.externalId.replace(/[^A-Za-z0-9_-]/g, '-')}`;
       if (next.orders.some(o => o.id === id)) reject('duplicate');
