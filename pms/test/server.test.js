@@ -194,6 +194,12 @@ test('public ops returns only aggregate status for each property', async t => {
   assert.deepEqual(await response.json(),expected);
  }
 
+ // ?p= 只返回一家门店，中枢按门店取数
+ const one=await send(path+'?p=TEST-PG',{headers:hubHeaders});
+ assert.equal(one.status,200);assert.deepEqual(await one.json(),{...expected,properties:[expected.properties[1]]});
+ assert.deepEqual((await (await send(path+'?p=NOPE',{headers:hubHeaders})).json()).properties,[]);
+ assert.equal((await send(path+'?p=bad%20id',{headers:hubHeaders})).status,400);
+
  const preflight={'Access-Control-Request-Method':'GET'};
  let response=await send(path,{method:'OPTIONS',headers:{...preflight,...hubHeaders}});
  assert.equal(response.status,204);
