@@ -519,3 +519,5 @@ body[data-view=home] #staff-context{left:0}body.navigation-collapsed #staff-cont
 @media(max-width:900px){.distribution-builder{grid-template-columns:minmax(0,1fr)}}
 .distribution-checklist{padding:0;list-style:none}
 .distribution-description{padding:0 12px;white-space:pre-wrap;overflow-wrap:anywhere}
+
+.order-filters .member-properties{border:0;padding:0;margin:16px 0;min-width:0;display:flex;flex-direction:column;gap:8px}.order-filters .member-properties legend{font-size:18px;padding:0;margin-bottom:10px}.order-filters .member-properties label{display:flex;flex-direction:row;align-items:center;gap:8px;margin:0;font-size:16px}.order-filters .member-properties input[type=checkbox]{accent-color:var(--brand-primary,#3f6a58);width:18px;height:18px;min-height:0;margin:0;flex:none}

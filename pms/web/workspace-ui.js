@@ -416,7 +416,7 @@ export function teamAccessPage({members=[],memberAudit=[],properties=[],property
    <label>${esc(t('memberUsername'))}<input name="username" required minlength="3" maxlength="64" autocomplete="off"></label>
    <label>${esc(t('memberNewPassword'))}<input name="password" type="password" required minlength="6" autocomplete="new-password"></label>
    <label>${esc(t('memberRole'))}<select name="role">${builtin.map(([id,word])=>`<option value="${esc(id)}">${esc(t(word))}</option>`).join('')}</select></label>
-   <label>${esc(t('memberProperties'))}<select name="properties" multiple required>${properties.map(p=>`<option value="${p.id}" ${p.id===propertyId?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>
+   <fieldset class="member-properties"><legend>${esc(t('memberProperties'))}</legend>${properties.map(p=>`<label><input type="checkbox" name="properties" value="${esc(p.id)}" ${p.id===propertyId?'checked':''}>${esc(p.name)}</label>`).join('')}</fieldset>
    <button class="primary">${esc(t('memberCreate'))}</button>
   </form>`:'';
  const table=`<div class="table-wrap"><table><thead><tr>${['memberUsername','memberRole','memberProperties','memberPropertyRole','memberState','memberPassword','actions'].map(h=>`<th>${esc(t(h))}</th>`).join('')}</tr></thead><tbody>${rows||`<tr><td colspan="7">${esc(t('empty'))}</td></tr>`}</tbody></table></div>`;
