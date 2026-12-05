@@ -142,7 +142,7 @@ test('suite check-in observes child cleaning, overdue occupation and physical bl
   assert.throws(()=>apply(state,command('bulk_clean',{resourceIds:['test-dorm-unit-2'],cleaning:'clean',orderId:'suite-booking'})),/occupied/);
   state=book(state,{resourceId:'test-dorm-unit-1',start:'2027-01-12',end:'2027-01-13'});
   assert.throws(()=>apply(state,command('checkin',{orderId:'test-booking',date:'2027-01-12'})),/occupied/);
-  const blocked=apply(fixture(),command('block',{resourceId:'test-dorm-unit-1',start:'2027-01-10',end:'2027-01-12'}));
+  const blocked=apply(fixture(),command('block',{resourceId:'test-dorm-unit-1',start:'2027-01-10',end:'2027-01-12',reason:'Synthetic'}));
   assert.throws(()=>book(blocked,{productId:'suite',roomTypeId:'test-suite'}),/No continuous allocation/);
 });
 test('suite checkout dirties components without blocking staff from checking in the next guest',()=>{

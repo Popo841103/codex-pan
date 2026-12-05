@@ -168,6 +168,38 @@ test('服务端同步：SmartOrder 里两张单互换房间，不漏单；下一
  assert.equal(room_('SO1'),'R02');assert.equal(room_('SO2'),'R01');
 });
 
+test('服务端同步：房型满了的单自动放进订单盒子，不占房、不漏单；同步不把它排回房间',async t=>{
+ const store=new Store(':memory:');store.seedTestProperties();t.after(()=>store.close());
+ store.createUser({username:'sync-bot',password:'TEST sync password 123',role:'admin',propertyIds:[propertyId]});
+ const st0=store.read({id:store.db.prepare("SELECT id FROM users WHERE username='sync-bot'").get().id});
+ const rooms=st0.resources.filter(r=>r.propertyId===propertyId&&r.productId==='room').map(r=>r.label);
+ const details={};
+ rooms.forEach((label,i)=>{details['SO'+i]=order({orderNum:'SO'+i,channelOrderNums:['BK-'+i],accomOrderInfos:[room({roomSerialNum:label})]});});
+ details.SOX=order({orderNum:'SOX',channelOrderNums:['BK-X'],channelName:'Airbnb',accomOrderInfos:[room({roomSerialNum:rooms[0]})]});
+ const api=fakeApi(details);
+ const client=new SmartOrderClient({clientId:'test-client',clientSecret:'TEST-SECRET-NOT-REAL',fetch:api.fetch});
+ const args={store,client,username:'sync-bot',propertyId,hotelNum:'1',now:Date.parse('2026-12-01T00:00:00Z')};
+ const r=await runSmartOrderSync(args);
+ assert.deepEqual(r.errors,[]);assert.equal(r.boxed.length,1);assert.equal(r.boxed[0].orderNum,'SOX');
+ const user={id:store.db.prepare("SELECT id FROM users WHERE username='sync-bot'").get().id};
+ let x=store.read(user).orders.find(o=>o.external?.id==='SOX:1');
+ assert.equal(x.inventoryStatus,'boxed');assert.equal(x.resourceId,null);
+ details.SOX=order({orderNum:'SOX',channelOrderNums:['BK-X'],channelName:'Airbnb',remark:'changed',accomOrderInfos:[room({roomSerialNum:rooms[0]})]});
+ const again=await runSmartOrderSync({...args,now:args.now+60000});
+ assert.deepEqual(again.errors,[]);
+ x=store.read(user).orders.find(o=>o.external?.id==='SOX:1');
+ assert.equal(x.inventoryStatus,'boxed');assert.equal(x.resourceId,null);assert.equal(x.notes,'changed');
+});
+
+test('镜像订单可以手动放进订单盒子，再同步也留在盒子里',()=>{
+ let s=send(seed(),'business_date_init',{date:'2026-11-20'});
+ s=sync(s,order());const id=mirror(s).id;
+ s=send(s,'box_stays',{orderIds:[id],reason:'Synthetic box'});
+ assert.equal(mirror(s).inventoryStatus,'boxed');
+ s=sync(s,order({remark:'x'}));
+ assert.equal(mirror(s).inventoryStatus,'boxed');assert.equal(mirror(s).resourceId,null);
+});
+
 test('服务端同步：401 自动换 token 重试一次；缺凭证直接报错',async()=>{
  let n=0;const fetch=async url=>{if(url.endsWith('/auth/token'))return {ok:true,status:200,json:async()=>({access_token:'t'+(++n),expires_in:1800})};
   return n<2?{ok:false,status:401,json:async()=>({})}:{ok:true,status:200,json:async()=>({code:'1',data:{list:[],boolLastPage:true}})};};
