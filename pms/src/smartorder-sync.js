@@ -73,7 +73,7 @@ export function normalizeOrder(state, propertyId, detail) {
       nightly: nightlyRates[0]?.amount || 0, nightlyRates,
       source: channelSource(detail.channelName), externalChannel: clip(detail.channelName, 60),
       channelOrderId, collection: detail.payType === 1 && detail.channelCode && channelSource(detail.channelName) !== 'direct' ? 'channel' : 'hotel',
-      paid, notes: clip(detail.remark, 2000), externalRoom: clip(room.roomSerialNum, 40),
+      paid, notes: clip(detail.remark, 2000), externalRoom: clip(room.roomSerialNum, 40), externalRoomType: clip(room.roomTypeName, 80),
       externalUpdated: clip(detail.orderCreateTime, 30),
     });
   });

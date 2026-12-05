@@ -62,7 +62,7 @@ const key = (...parts) => 'so-' + createHash('sha256').update(parts.join('|')).d
 export async function runSmartOrderSync({ store, client, username, propertyId, hotelNum, since = SYNC_START, dryRun = false, now = Date.now(), until }) {
   const endDate = until || addDays(todayMy(now), 365);
   const runId = 'run-' + new Date(now).toISOString().replace(/[^0-9]/g, '').slice(0, 14);
-  const report = { runId, since, endDate, dryRun, orders: 0, created: 0, updated: 0, unchanged: 0, stays: 0, problems: [], errors: [] };
+  const report = { runId, since, endDate, dryRun, orders: 0, created: 0, updated: 0, unchanged: 0, stays: 0, problems: [], errors: [], floating: [] };
   const user = store.db.prepare('SELECT * FROM users WHERE username=? AND active=1').get(username);
   if (!user) throw new SmartOrderError('config', `同步账号 ${username} 不存在或已停用`);
   if (!store.db.prepare('SELECT 1 FROM properties WHERE id=?').get(propertyId)) throw new SmartOrderError('config', `门店 ${propertyId} 不存在`);
@@ -77,25 +77,47 @@ export async function runSmartOrderSync({ store, client, username, propertyId, h
   }
   const nums = [...new Set(found)];
   report.orders = nums.length;
+  const describe = stays => stays.map(x => `${x.externalRoom || x.resourceId || '?'}${x.externalRoomType ? ' [' + x.externalRoomType + ']' : ''} ${x.start}~${x.end} ${x.status}`);
+  // SmartOrder 原始状态码，方便核对冲突单在 SmartOrder 里到底是什么状态。
+  const raw = detail => ({ reserveStatus: detail?.reserveStatus ?? null, roomStatus: (detail?.accomOrderInfos || []).map(r => r?.status ?? null), channel: String(detail?.channelName || '').slice(0, 40) });
+  const isInventory = e => /allocation|inventory/i.test(e?.message || '');
+  const pending = [];
+  const write = (orderNum, detail, final) => {
+    const row = store.db.prepare('SELECT revision, body FROM properties WHERE id=?').get(propertyId);
+    const { command, problems } = syncCommand(JSON.parse(row.body), propertyId, detail, runId);
+    if (!final) report.problems.push(...problems.map(p => ({ orderNum, ...p })));
+    if (!command) return;
+    if (!final) report.stays += command.stays.length;
+    if (dryRun) return;
+    const attempt = cmd => {
+      const r = store.db.prepare('SELECT revision FROM properties WHERE id=?').get(propertyId);
+      store.command(user, { key: cmd === command ? key(runId, propertyId, orderNum) : key(runId, propertyId, orderNum, 'float'), expectedRevision: r.revision, command: cmd });
+      const entry = JSON.parse(store.db.prepare('SELECT body FROM properties WHERE id=?').get(propertyId).body).externalSyncs?.[0] || {};
+      report.created += entry.created || 0; report.updated += entry.updated || 0; report.unchanged += entry.unchanged || 0;
+    };
+    try { attempt(command); }
+    catch (e) {
+      if (e.message === 'external_unchanged') { report.unchanged += command.stays.length; return; }
+      if (!isInventory(e)) { report.errors.push({ orderNum, error: e.message || String(e), stays: describe(command.stays), ...raw(detail) }); return; }
+      // 房间被占：先等这一轮其他订单换完房再试（SmartOrder 里两张单互换房间时会这样）。
+      if (!final) { pending.push([orderNum, detail]); return; }
+      // 还是不行：未入住的单先不固定房间，只占房型库存，照样写进 JOVIAN，不能漏单。
+      const floating = command.stays.some(x => x.status === 'confirmed' && x.resourceId)
+        ? { ...command, stays: command.stays.map(x => x.status === 'confirmed' ? { ...x, resourceId: null } : x) } : null;
+      try { if (!floating) throw e; attempt(floating); report.floating.push({ orderNum, stays: describe(command.stays) }); }
+      catch (e2) {
+        if (e2.message === 'external_unchanged') { report.unchanged += command.stays.length; return; }
+        report.errors.push({ orderNum, error: e2.message || String(e2), stays: describe(command.stays), ...raw(detail) });
+      }
+    }
+  };
   for (const orderNum of nums) {
     let detail;
     try { detail = await client.detail(hotelNum, orderNum); }
     catch (e) { report.errors.push({ orderNum, error: e.message }); continue; }
-    const row = store.db.prepare('SELECT revision, body FROM properties WHERE id=?').get(propertyId);
-    const { command, problems } = syncCommand(JSON.parse(row.body), propertyId, detail, runId);
-    report.problems.push(...problems.map(p => ({ orderNum, ...p })));
-    if (!command) continue;
-    report.stays += command.stays.length;
-    if (dryRun) continue;
-    try {
-      store.command(user, { key: key(runId, propertyId, orderNum), expectedRevision: row.revision, command });
-      const entry = JSON.parse(store.db.prepare('SELECT body FROM properties WHERE id=?').get(propertyId).body).externalSyncs?.[0] || {};
-      report.created += entry.created || 0; report.updated += entry.updated || 0; report.unchanged += entry.unchanged || 0;
-    } catch (e) {
-      if (e.message === 'external_unchanged') { report.unchanged += command.stays.length; continue; }
-      report.errors.push({ orderNum, error: e.message || String(e), stays: command.stays.map(x => `${x.externalRoom || x.resourceId || '?'} ${x.start}~${x.end} ${x.status}`) });
-    }
+    write(orderNum, detail, false);
   }
+  for (const [orderNum, detail] of pending) write(orderNum, detail, true);
   return report;
 }
 
@@ -157,7 +179,7 @@ export async function runConfiguredSync(store, propertyId, { dryRun = false, fet
     try { report = await runSmartOrderSync({ store, client, username: user.username, propertyId, hotelNum: row.hotel_num, since: row.since, dryRun, ...(now ? { now } : {}) }); report.apiCalls = client.calls; }
     catch (e) { report = { runId: 'run-failed', dryRun, error: e instanceof SmartOrderError ? e.message : 'sync_failed', orders: 0, created: 0, updated: 0, unchanged: 0, stays: 0, problems: [], errors: [] }; }
     report.at = new Date().toISOString();
-    report.problems = report.problems.slice(0, 50); report.errors = report.errors.slice(0, 50);
+    report.problems = report.problems.slice(0, 50); report.errors = report.errors.slice(0, 50); report.floating = (report.floating || []).slice(0, 50);
     store.db.prepare('UPDATE smartorder_config SET last_report=? WHERE property_id=?').run(JSON.stringify(report), propertyId);
     return report;
   } finally { running.delete(propertyId); }
