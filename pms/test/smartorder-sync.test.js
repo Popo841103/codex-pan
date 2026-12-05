@@ -125,6 +125,26 @@ test('服务端同步：只调用查询接口；试运行不写入；正式运�
  assert.equal(read.orders.filter(o=>o.external).length,1);assert.equal(read.externalSyncs.length,1);
 });
 
+test('服务端同步：SmartOrder 里两张单互换房间，不漏单；下一轮固定到新房间',async t=>{
+ const store=new Store(':memory:');store.seedTestProperties();t.after(()=>store.close());
+ store.createUser({username:'sync-bot',password:'TEST sync password 123',role:'admin',propertyIds:[propertyId]});
+ const details={SO1:order({orderNum:'SO1',accomOrderInfos:[room({roomSerialNum:'R01'})]}),SO2:order({orderNum:'SO2',channelOrderNums:['BK-TEST-2'],accomOrderInfos:[room({roomSerialNum:'R02'})]})};
+ const api=fakeApi(details);
+ const client=new SmartOrderClient({clientId:'test-client',clientSecret:'TEST-SECRET-NOT-REAL',fetch:api.fetch});
+ const args={store,client,username:'sync-bot',propertyId,hotelNum:'1',now:Date.parse('2026-12-01T00:00:00Z')};
+ assert.deepEqual((await runSmartOrderSync(args)).errors,[]);
+ details.SO1=order({orderNum:'SO1',accomOrderInfos:[room({roomSerialNum:'R02'})]});
+ details.SO2=order({orderNum:'SO2',channelOrderNums:['BK-TEST-2'],accomOrderInfos:[room({roomSerialNum:'R01'})]});
+ const swap=await runSmartOrderSync({...args,now:args.now+60000});
+ assert.deepEqual(swap.errors,[]);assert.equal(swap.floating.length,1);
+ const user={id:store.db.prepare("SELECT id FROM users WHERE username='sync-bot'").get().id};
+ const room_=(id)=>{const st=store.read(user);const o=st.orders.find(o=>o.external?.id===id+':1');return st.resources.find(r=>r.id===o.resourceId)?.label??null;};
+ assert.equal(room_('SO2'),'R01');
+ const again=await runSmartOrderSync({...args,now:args.now+120000});
+ assert.deepEqual(again.errors,[]);assert.equal(again.floating.length,0);
+ assert.equal(room_('SO1'),'R02');assert.equal(room_('SO2'),'R01');
+});
+
 test('服务端同步：401 自动换 token 重试一次；缺凭证直接报错',async()=>{
  let n=0;const fetch=async url=>{if(url.endsWith('/auth/token'))return {ok:true,status:200,json:async()=>({access_token:'t'+(++n),expires_in:1800})};
   return n<2?{ok:false,status:401,json:async()=>({})}:{ok:true,status:200,json:async()=>({code:'1',data:{list:[],boolLastPage:true}})};};
