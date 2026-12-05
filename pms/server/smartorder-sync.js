@@ -62,7 +62,7 @@ const key = (...parts) => 'so-' + createHash('sha256').update(parts.join('|')).d
 export async function runSmartOrderSync({ store, client, username, propertyId, hotelNum, since = SYNC_START, dryRun = false, now = Date.now(), until }) {
   const endDate = until || addDays(todayMy(now), 365);
   const runId = 'run-' + new Date(now).toISOString().replace(/[^0-9]/g, '').slice(0, 14);
-  const report = { runId, since, endDate, dryRun, orders: 0, created: 0, updated: 0, unchanged: 0, stays: 0, problems: [], errors: [], floating: [] };
+  const report = { runId, since, endDate, dryRun, orders: 0, created: 0, updated: 0, unchanged: 0, stays: 0, problems: [], errors: [], floating: [], boxed: [] };
   const user = store.db.prepare('SELECT * FROM users WHERE username=? AND active=1').get(username);
   if (!user) throw new SmartOrderError('config', `同步账号 ${username} 不存在或已停用`);
   if (!store.db.prepare('SELECT 1 FROM properties WHERE id=?').get(propertyId)) throw new SmartOrderError('config', `门店 ${propertyId} 不存在`);
@@ -104,10 +104,15 @@ export async function runSmartOrderSync({ store, client, username, propertyId, h
       // 还是不行：未入住的单先不固定房间，只占房型库存，照样写进 JOVIAN，不能漏单。
       const floating = command.stays.some(x => x.status === 'confirmed' && x.resourceId)
         ? { ...command, stays: command.stays.map(x => x.status === 'confirmed' ? { ...x, resourceId: null } : x) } : null;
-      try { if (!floating) throw e; attempt(floating); report.floating.push({ orderNum, stays: describe(command.stays) }); }
-      catch (e2) {
-        if (e2.message === 'external_unchanged') { report.unchanged += command.stays.length; return; }
-        report.errors.push({ orderNum, error: e2.message || String(e2), stays: describe(command.stays), ...raw(detail) });
+      try { if (!floating) throw e; attempt(floating); report.floating.push({ orderNum, stays: describe(command.stays) }); return; }
+      catch (e2) { if (e2.message === 'external_unchanged') { report.unchanged += command.stays.length; return; } if (!isInventory(e2)) { report.errors.push({ orderNum, error: e2.message || String(e2), stays: describe(command.stays), ...raw(detail) }); return; } }
+      // 房型也满了：未入住的单放进订单盒子（不占房），不漏单。
+      const boxed = command.stays.some(x => x.status === 'confirmed')
+        ? { ...command, stays: command.stays.map(x => x.status === 'confirmed' ? { ...x, resourceId: null, boxed: true } : x) } : null;
+      try { if (!boxed) throw e; attempt(boxed); report.boxed.push({ orderNum, stays: describe(command.stays), channel: raw(detail).channel }); }
+      catch (e3) {
+        if (e3.message === 'external_unchanged') { report.unchanged += command.stays.length; return; }
+        report.errors.push({ orderNum, error: e3.message || String(e3), stays: describe(command.stays), ...raw(detail) });
       }
     }
   };
@@ -179,7 +184,7 @@ export async function runConfiguredSync(store, propertyId, { dryRun = false, fet
     try { report = await runSmartOrderSync({ store, client, username: user.username, propertyId, hotelNum: row.hotel_num, since: row.since, dryRun, ...(now ? { now } : {}) }); report.apiCalls = client.calls; }
     catch (e) { report = { runId: 'run-failed', dryRun, error: e instanceof SmartOrderError ? e.message : 'sync_failed', orders: 0, created: 0, updated: 0, unchanged: 0, stays: 0, problems: [], errors: [] }; }
     report.at = new Date().toISOString();
-    report.problems = report.problems.slice(0, 50); report.errors = report.errors.slice(0, 50); report.floating = (report.floating || []).slice(0, 50);
+    report.problems = report.problems.slice(0, 50); report.errors = report.errors.slice(0, 50); report.floating = (report.floating || []).slice(0, 50); report.boxed = (report.boxed || []).slice(0, 100);
     store.db.prepare('UPDATE smartorder_config SET last_report=? WHERE property_id=?').run(JSON.stringify(report), propertyId);
     return report;
   } finally { running.delete(propertyId); }
