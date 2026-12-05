@@ -335,7 +335,7 @@ export function makeServer(store, { publicOrigin, recovery = null, listingReader
           throw new ServiceError(405,'method');
         }
         if(fromHub)res.setHeader('Access-Control-Allow-Origin',hubOrigin);
-        return json(res,200,store.readonlyOps());
+        return json(res,200,store.readonlyOps(url.searchParams.get('p')));
       }
       if(req.method!=='GET'&&(req.headers.origin!==origin||req.headers['sec-fetch-site']==='cross-site'))throw new ServiceError(403,'origin');
       if(path==='/api/mode'&&req.method==='GET')return json(res,200,{mode:'shared-development',version:'0.10.0'});

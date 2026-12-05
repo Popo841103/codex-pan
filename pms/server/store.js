@@ -213,8 +213,11 @@ export class Store {
     try { const value = fn(); this.db.exec('COMMIT'); return value; }
     catch (e) { this.db.exec('ROLLBACK'); throw e; }
   }
-  readonlyOps() {
-    const rows = this.db.prepare('SELECT body FROM properties ORDER BY id').all();
+  // 运营中枢只读计数。?p=门店ID 只返回这一家（中枢一格对应一家门店）；不带 p 返回全部。
+  readonlyOps(propertyId = null) {
+    if (propertyId !== null && !/^[A-Za-z0-9_-]{1,40}$/.test(propertyId)) error(400, 'input');
+    const rows = propertyId === null ? this.db.prepare('SELECT body FROM properties ORDER BY id').all()
+      : this.db.prepare('SELECT body FROM properties WHERE id=?').all(propertyId);
     return {
       data: 'test-only',
       timezone: 'Asia/Shanghai',
