@@ -12,7 +12,7 @@ form.onsubmit=async event=>{
   const response=await fetch('/api/account-recovery',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',cache:'no-store',body:JSON.stringify({token,password})});
   const result=await response.json();
   if(!response.ok){
-   message.textContent=result.error==='password_length'?'至少12个字符 · At least 12 characters · Sekurang-kurangnya 12 aksara':result.error==='rate_limited'?'请15分钟后再试 · Retry in 15 minutes · Cuba selepas 15 minit':'链接已过期或已使用，请申请新链接。Link expired or already used. Pautan tamat atau telah digunakan.';
+   message.textContent=result.error==='password_length'?'至少6个字符 · At least 6 characters · Sekurang-kurangnya 6 aksara':result.error==='rate_limited'?'请15分钟后再试 · Retry in 15 minutes · Cuba selepas 15 minit':'链接已过期或已使用，请申请新链接。Link expired or already used. Pautan tamat atau telah digunakan.';
    return;
   }
   form.reset();form.hidden=true;
