@@ -235,7 +235,7 @@ export class Store {
     });
   }
   createUser({ username, password, role, propertyIds }) {
-    if (!/^[a-zA-Z0-9._-]{3,64}$/.test(username||'') || typeof password !== 'string' || password.length<12 || password.length>256 ||
+    if (!/^[a-zA-Z0-9._-]{3,64}$/.test(username||'') || typeof password !== 'string' || password.length<6 || password.length>256 ||
       !Object.hasOwn(roleTypes,role) || !Array.isArray(propertyIds) || new Set(propertyIds).size!==propertyIds.length) error(400,'user_input');
     // Every role still needs at least one property, except an administrator setting up a
     // fresh installation: there is no property to grant yet, and they must be able to log
@@ -269,7 +269,7 @@ export class Store {
       !Number.isSafeInteger(config.issuedAt) || !Number.isSafeInteger(config.expiresAt) ||
       config.expiresAt<=config.issuedAt || config.expiresAt-config.issuedAt>86400000 || now<config.issuedAt || now>=config.expiresAt ||
       !timingSafeEqual(Buffer.from(hash(token),'hex'),Buffer.from(config.tokenHash,'hex')))denied();
-    if(typeof password!=='string'||password.length<12||password.length>256)error(400,'password_length');
+    if(typeof password!=='string'||password.length<6||password.length>256)error(400,'password_length');
     return this.transaction(()=>{
       const user=this.db.prepare("SELECT * FROM users WHERE username=? AND role='admin' AND active=1").get(config.username);
       if(!user || this.db.prepare('SELECT 1 FROM used_recovery_tokens WHERE id=?').get(config.id))denied();
@@ -430,7 +430,7 @@ export class Store {
   static trialStoreCap = 500;
   signup({username,password,propertyId,name}){
     if(typeof username!=='string'||!/^[a-zA-Z0-9._-]{3,64}$/.test(username))error(400,'signup_input');
-    if(typeof password!=='string'||password.length<12||password.length>256)error(400,'password_length');
+    if(typeof password!=='string'||password.length<6||password.length>256)error(400,'password_length');
     if(typeof propertyId!=='string'||!/^[a-zA-Z0-9_-]{2,40}$/.test(propertyId))error(400,'signup_input');
     if(typeof name!=='string'||!name.trim()||name.trim().length>80)error(400,'signup_input');
     const storeId=propertyId.trim(),storeName=name.trim();
@@ -489,7 +489,7 @@ export class Store {
     const active=command.active===undefined?null:command.active;
     if(active!==null&&typeof active!=='boolean')error(400,'member_input');
     const password=command.password===undefined?null:command.password;
-    if(password!==null&&(typeof password!=='string'||password.length<12||password.length>256))error(400,'password_length');
+    if(password!==null&&(typeof password!=='string'||password.length<6||password.length>256))error(400,'password_length');
     // A property-defined role may hold member_save and hand out roles inside this
     // property, but the account row itself (its system role, password, existence) is
     // shared by every property this person touches and stays with account administrators.
