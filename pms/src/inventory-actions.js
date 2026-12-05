@@ -9,6 +9,8 @@ export function operationalBlock(command) {
   const kind = command.blockType ?? 'maintenance';
   const reason = command.reason ?? '';
   if (!['maintenance', 'out_of_service', 'hold'].includes(kind) || typeof reason !== 'string' || reason.length > 200) throw new Error('block_input');
+  // 关房 / 保留必须写原因：事后要能看出为什么不卖、谁关的。
+  if (!reason.trim()) throw new Error('block_reason');
   return {blockType:kind, reason:reason.trim(), createdAt:command.at, createdBy:command.actor || 'local'};
 }
 

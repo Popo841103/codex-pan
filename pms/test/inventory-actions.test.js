@@ -48,6 +48,7 @@ test('maintenance and out-of-service remove capacity; sale-blocking holds retain
   assert.equal(dashboard(state,pid,start).today.room.available,kind==='hold'?10:9);assert.throws(()=>create(state));assert.equal(state.blocks[0].blockType,kind);
  }
  assert.throws(()=>apply(seed(),cmd('block',{resourceId:'TEST-KL-R1',start,end,blockType:'bad'})),/block_input/);
+ assert.throws(()=>apply(seed(),cmd('block',{resourceId:'TEST-KL-R1',start,end,blockType:'hold',reason:'  '})),/block_reason/);
  assert.throws(()=>apply(seed(),cmd('block',{resourceId:'TEST-KL-R1',start,end,reason:'x'.repeat(201)})),/block_input/);
 });
 test('targeted release preserves overlapping block types, other atoms, dates and reasons',()=>{
@@ -69,7 +70,7 @@ test('range validation detects sibling suite atoms, blocks and foreign resources
  state=apply(state,cmd('create',{id:'whole',guest:'TEST',productId:'suite',gender:'any',roomTypeId:'TEST-suite',resourceId:'suite',start,end}));
  const range={resourceId:'TEST-KL-R1',start,end};assert.throws(()=>validateSelection(state,pid,range,preview(state,pid)),/selection_conflict/);
  assert.throws(()=>validateSelection(seed(),pid,{...range,resourceId:'TEST-PG-R1'},[]),/selection_scope/);
- const blocked=apply(seed(),cmd('block',{resourceId:'TEST-KL-R1',start,end,blockType:'hold'}));assert.throws(()=>validateSelection(blocked,pid,range,[]),/selection_conflict/);assert.equal(validateSelection(blocked,pid,range,[],{allowBlocks:true}).nights,3);
+ const blocked=apply(seed(),cmd('block',{resourceId:'TEST-KL-R1',start,end,blockType:'hold',reason:'Synthetic'}));assert.throws(()=>validateSelection(blocked,pid,range,[]),/selection_conflict/);assert.equal(validateSelection(blocked,pid,range,[],{allowBlocks:true}).nights,3);
 });
 test('SQLite boxing uses one revision, audit and receipt; unauthorized and stale writes preserve claims',()=>{
  const store=new Store(':memory:');try{

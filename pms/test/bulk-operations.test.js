@@ -25,16 +25,16 @@ test('bulk release splits intervals and preserves unselected atoms',()=>{
 });
 test('bulk blocked dates conflict atomically with fixed reservations and never evict overdue guests',()=>{
  let s=book(seed());const before=JSON.stringify(s);
- assert.throws(()=>apply(s,command('bulk_block',{resourceIds:['TEST-KL-R2','TEST-KL-R1'],start:'2027-01-11',end:'2027-01-14'})));
+ assert.throws(()=>apply(s,command('bulk_block',{resourceIds:['TEST-KL-R2','TEST-KL-R1'],start:'2027-01-11',end:'2027-01-14',reason:'Synthetic'})));
  assert.equal(JSON.stringify(s),before);
  s=apply(s,command('checkin',{orderId:'reservation'}));
- assert.throws(()=>apply(s,command('bulk_block',{resourceIds:['TEST-KL-R1'],start:'2027-01-15',end:'2027-01-16'})),/occupied/);
+ assert.throws(()=>apply(s,command('bulk_block',{resourceIds:['TEST-KL-R1'],start:'2027-01-15',end:'2027-01-16',reason:'Synthetic'})),/occupied/);
 });
 test('bulk commands use one transaction, receipt and audit event; finance cannot run them',()=>{
  const store=new Store(':memory:');try{
  store.seedTestProperties();const admin=store.createUser({username:'test-admin',password:'test-password-only',role:'admin',propertyIds:['TEST-KL']});
  const finance=store.createUser({username:'test-finance',password:'test-password-only',role:'finance',propertyIds:['TEST-KL']});
- const request={key:'bulk-request-001',expectedRevision:0,command:command('bulk_block',{resourceIds:['TEST-KL-R1','TEST-KL-R2'],start:'2027-01-10',end:'2027-01-13'})};
+ const request={key:'bulk-request-001',expectedRevision:0,command:command('bulk_block',{resourceIds:['TEST-KL-R1','TEST-KL-R2'],start:'2027-01-10',end:'2027-01-13',reason:'Synthetic'})};
  const result=store.command(admin,request);assert.equal(store.command(admin,request).replayed,true);
  const state=store.read(admin);assert.equal(state.revisions['TEST-KL'],1);assert.equal(state.blocks.length,1);assert.equal(state.audit.length,1);assert.equal(state.audit[0].resourceIds.length,2);
  assert.throws(()=>store.command(finance,{...request,key:'finance-request'}),/forbidden/);

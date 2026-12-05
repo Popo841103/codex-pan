@@ -26,7 +26,7 @@ test('room/bed denominators are separate, maintenance is excluded and suite unit
  let state=seed();state=apply(state,{type:'room_type_save',propertyId:pid,id:'suite-type',names:{zh:'测试套房',en:'TEST suite',ms:'UJIAN suite'},productId:'suite',gender:'any',maxGuests:4});
  state=apply(state,{type:'suite_save',propertyId:pid,id:'suite',roomTypeId:'suite-type',roomIds:['TEST-KL-R1','TEST-KL-R2'],label:'TEST suite'});
  state=book(state,'suite-booking',date,'2027-01-11',{productId:'suite',roomTypeId:'suite-type',resourceId:'suite',nightly:20000});
- state=apply(state,{type:'block',propertyId:pid,resourceId:'TEST-KL-R3',start:date,end:'2027-01-11',id:'block'});
+ state=apply(state,{type:'block',propertyId:pid,resourceId:'TEST-KL-R3',start:date,end:'2027-01-11',id:'block',reason:'Synthetic'});
  const data=dashboard(state,pid,date);assert.equal(data.today.room.available,9);assert.equal(data.today.room.sold,2);assert.equal(data.today.bed.available,30);assert.equal(data.today.bed.sold,0);assert.equal(data.today.room.adr,10000);assert.equal(data.today.room.revpar,20000/9);
 });
 test('month-end and leap-year comparisons clamp dates and zero denominators return null',()=>{
