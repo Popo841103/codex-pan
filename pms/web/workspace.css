@@ -521,3 +521,43 @@ body[data-view=home] #staff-context{left:0}body.navigation-collapsed #staff-cont
 .distribution-description{padding:0 12px;white-space:pre-wrap;overflow-wrap:anywhere}
 
 .order-filters .member-properties{border:0;padding:0;margin:16px 0;min-width:0;display:flex;flex-direction:column;gap:8px}.order-filters .member-properties legend{font-size:18px;padding:0;margin-bottom:10px}.order-filters .member-properties label{display:flex;flex-direction:row;align-items:center;gap:8px;margin:0;font-size:16px}.order-filters .member-properties input[type=checkbox]{accent-color:var(--brand-primary,#3f6a58);width:18px;height:18px;min-height:0;margin:0;flex:none}
+
+/* ===== 字号统一（对齐 SmartOrder，2026-12-05）=====
+   SmartOrder 实测：正文、表格、表单、按钮、菜单一律 14px/400；表头 14px/500；辅助说明 12px；
+   区块标题 16px/500；文字色 #333；字体 Roboto / 苹方 / 微软雅黑。
+   放在文件最后，覆盖上面各页面各自放大的字号（设置页表格 16px、详情页 20–26px 等）。
+   大号数字（营收、计数卡片的 strong）不动。 */
+:root{font-size:14px;font-family:Roboto,-apple-system,Helvetica,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Source Han Sans SC","Noto Sans CJK SC",sans-serif}
+main :is(label,input,select,textarea,button,td,th,p,li,dt,dd,summary,legend,details),
+dialog :is(label,input,select,textarea,button,td,th,p,li,dt,dd,summary,legend,details){font-size:14px!important;line-height:1.5}
+main th,dialog th{font-weight:500!important;color:#333!important}
+main td,dialog td,main label,dialog label,main p,dialog p,main dd,dialog dd{color:#333}
+main :is(input,select,textarea),dialog :is(input,select,textarea){height:auto!important;min-height:32px;padding:5px 11px!important}
+main textarea,dialog textarea{min-height:64px}
+main :is(td,th),dialog :is(td,th){padding:10px 12px!important}
+main button,dialog button{padding:5px 15px!important;min-height:32px;border-radius:4px}
+main :is(small,.muted,.hint,.formula-note,time),dialog :is(small,.muted,.hint,time),main td small,main .muted *,dialog .muted *{font-size:12px!important}
+main :is(h2,.panel-head h2),dialog h2,.detail-scroll>.panel-head h2,.composer-head h2{font-size:16px!important;font-weight:500!important}
+main h3,dialog h3,.stay-card h3,.composer-scroll>h3,.composer-scroll>section>.panel-head h3,.metric-column h3{font-size:14px!important;font-weight:600!important}
+main h4,dialog h4{font-size:14px!important}
+.detail-head [role=tab],.composer-head [role=tab]{font-size:16px!important;padding:0 0 8px!important;min-height:0}
+.guest-info dt,.order-meta dt,.metric-grid dt,.folio-grid span{font-size:12px!important;color:#888!important}
+.folio-grid strong,.stay-card strong{font-size:18px!important}
+.composer-footer strong{font-size:16px!important}
+/* 顶部和侧边导航 */
+#global-nav button{font-size:14px!important}
+#workspace-sidebar #nav button,body>aside nav button{font-size:14px!important;min-height:40px!important;padding:10px 16px!important}
+.property-switch select,.language-picker select{font-size:14px!important}
+/* 房态日历：SmartOrder 日历格子 12–14px */
+main .calendar thead th,main .calendar thead .date-heading,main .calendar thead tr.availability th{font-size:12px!important}
+main .calendar th.type-cell,main .calendar th.unit-cell{font-size:14px!important}
+main .calendar-booking,main .calendar-block-button,main .calendar-booking *,main .calendar td button{font-size:13px!important}
+main .calendar-booking small{font-size:12px!important}
+main .badge,dialog .badge{font-size:12px!important}
+main .calendar-mode button,main .calendar-controls>button,main #calendar-search,main .calendar-date-cell input,main .calendar-actions>button{font-size:14px!important}
+/* 只有图标或大号符号的按钮保持原样 */
+.detail-head>button,.composer-head>button{font-size:24px!important;padding:0 8px!important}
+.floating-new{font-size:32px!important;padding:0!important}
+main button.calendar-empty,main button.calendar-block-button,main button.calendar-booking{padding:2px 6px!important;min-height:0}
+.home-queues button,.shortcut-grid>button{padding:14px!important}
+main td button,dialog td button{white-space:nowrap}
