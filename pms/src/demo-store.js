@@ -440,6 +440,12 @@ export function apply(state, command) {
   let order = next.orders.find(o => o.id === command.orderId && o.propertyId === propertyId);
   // SmartOrder 镜像订单只由同步更新：在 JOVIAN 里改它会和主系统分叉，所以一律拒绝。
   if (order?.external && !externalEditable.includes(type)) reject('external_locked');
+  if (order?.external && type === 'assign') {
+    // 只能换同房型的房，否则和 SmartOrder 的库存对不上。
+    const target = next.resources.find(r => r.id === command.resourceId && r.propertyId === propertyId);
+    if (target && target.roomTypeId !== order.roomTypeId) reject('external_room_type');
+    order.localRoom = true;
+  }
   for (const id of [...(Array.isArray(command.orderIds)?command.orderIds:[]),...(Array.isArray(command.stayIds)?command.stayIds:[])])
     if (next.orders.some(o => o.id === id && o.external) && !externalEditable.includes(type)) reject('external_locked');
   let resource = next.resources.find(r => r.id === command.resourceId && r.propertyId === propertyId);
@@ -1118,7 +1124,12 @@ function applyImport(state, c) {
   return next;
 }
 // 镜像订单在 JOVIAN 里只允许打清洁 / 备忘这类不改订单本身的操作。
-const externalEditable = ['clean', 'housekeeping_task', 'memo_save', 'inspection_record'];
+// 镜像订单：订单本身（日期、房型、房价、客人、取消）以 SmartOrder 为准，只能在 SmartOrder 改；
+// 前台的事（入住、退房、收款、结账、同房型内换房、清洁、备忘）在 JOVIAN 办理，同步不会覆盖。
+const externalEditable = ['clean', 'housekeeping_task', 'memo_save', 'inspection_record',
+  'checkin', 'checkout', 'undo_checkin', 'undo_checkout', 'payment', 'payment_reservation', 'undo_reservation_payment',
+  'settle_bill', 'settle_split', 'settle_unsplit', 'settle_undo', 'transfer_folio_credit', 'tourism_tax_set', 'assign'];
+const externalRank = { confirmed: 0, checked_in: 1, checked_out: 2 };
 const externalStatuses = ['confirmed', 'checked_in', 'checked_out', 'cancelled'];
 function applyExternalSync(state, c) {
   const next = upgradeBusinessDay(upgradeCatalog(state));
@@ -1151,15 +1162,23 @@ function applyExternalSync(state, c) {
     if (!order) {
       const id = `so-${s.externalId.replace(/[^A-Za-z0-9_-]/g, '-')}`;
       if (next.orders.some(o => o.id === id)) reject('duplicate');
-      next.orders.push({ id, propertyId, group: '', history: [], locked: true, color: '', country: '', guestLanguage: '', channelNotes: '', ...fields, transactions: payment, external, createdAt: c.at, createdBy: c.actor || 'local', ...(fields.status === 'cancelled' ? { cancelReason: 'SmartOrder 已取消' } : {}) });
+      next.orders.push({ id, propertyId, group: '', history: [], locked: false, color: '', country: '', guestLanguage: '', channelNotes: '', ...fields, transactions: payment, external, createdAt: c.at, createdBy: c.actor || 'local', ...(fields.status === 'cancelled' ? { cancelReason: 'SmartOrder 已取消' } : {}) });
       result.created.push(id);
       continue;
     }
     const before = JSON.stringify([externalMirror(order), (order.transactions || []).filter(t => t.external).map(t => t.amount)]);
-    Object.assign(order, fields, { locked: true, external: { ...order.external, ...external } });
+    // 合并规则：订单本身跟 SmartOrder；前台已在 JOVIAN 办的事不被覆盖。
+    const merged = { ...fields };
+    let conflict = null;
+    if (order.localRoom && order.roomTypeId === fields.roomTypeId && order.resourceId) merged.resourceId = order.resourceId;
+    if (fields.status === 'cancelled') {
+      if (order.status === 'checked_in' || order.status === 'checked_out') { merged.status = order.status; conflict = 'cancelled_after_checkin'; }
+    } else if (order.status !== 'cancelled' && (externalRank[order.status] ?? 0) > (externalRank[fields.status] ?? 0)) merged.status = order.status;
+    Object.assign(order, merged, { external: { ...order.external, ...external, conflict } });
+    if (!conflict) delete order.external.conflict;
     order.transactions = [...(order.transactions || []).filter(t => !t.external), ...payment.map(t => ({ ...t, at: (order.transactions || []).find(x => x.id === t.id && x.amount === t.amount)?.at || t.at }))];
-    if (fields.status === 'cancelled') order.cancelReason ??= 'SmartOrder 已取消'; else delete order.cancelReason;
-    if (fields.status === 'checked_out') order.completedAt ??= c.at;
+    if (order.status === 'cancelled') order.cancelReason ??= 'SmartOrder 已取消'; else delete order.cancelReason;
+    if (order.status === 'checked_out') order.completedAt ??= c.at;
     const after = JSON.stringify([externalMirror(order), payment.map(t => t.amount)]);
     (before === after ? result.unchanged : result.updated).push(order.id);
   }

@@ -32,7 +32,7 @@ test('镜像订单：新增 → 改期更新 → 无变化不推进 → 取消�
  let s=send(seed(),'business_date_init',{date:'2026-11-20'});
  s=sync(s,order());
  let o=mirror(s);
- assert.equal(o.status,'confirmed');assert.equal(o.locked,true);assert.equal(o.channelOrderId,'BK-TEST-1');assert.equal(folio(o).charge,40000);assert.equal(folio(o).due,0);
+ assert.equal(o.status,'confirmed');assert.equal(o.locked,false);assert.equal(o.channelOrderId,'BK-TEST-1');assert.equal(folio(o).charge,40000);assert.equal(folio(o).due,0);
  assert.equal(externalSyncLog(s,propertyId)[0].created,1);
  assert.throws(()=>sync(s,order()),/external_unchanged/);
  s=sync(s,order({totalPaidAmount:100,accomOrderInfos:[room({checkOutTime:'2026-11-28 12:00:00',roomTotalAmount:600,roomRateDetails:[]})]}));
@@ -42,16 +42,50 @@ test('镜像订单：新增 → 改期更新 → 无变化不推进 → 取消�
  assert.equal(mirror(s).status,'cancelled');assert.equal(s.orders.filter(o=>o.external).length,1);
 });
 
-test('镜像订单在 JOVIAN 里锁定：改期、入住、取消、收款都拒绝；夜审不把它列为异常',()=>{
+test('镜像订单：改期/改价/取消仍锁定，只能在 SmartOrder 改；夜审不把它列为异常',()=>{
  let s=send(seed(),'business_date_init',{date:'2026-11-26'});
  s=sync(s,order());
  const id=mirror(s).id;
- for(const [type,extra] of [['edit',{start:'2026-11-25',end:'2026-11-29',nightly:100}],['checkin',{date:'2026-11-26'}],['cancel',{reason:'x'}],['payment',{amount:100,kind:'payment'}]])
+ for(const [type,extra] of [['edit',{start:'2026-11-25',end:'2026-11-29',nightly:100}],['cancel',{reason:'x'}]])
   assert.throws(()=>send(s,type,{orderId:id,...extra}),/external_locked/,type);
  assert.equal(nightAuditExceptions(s,'2026-11-26',()=>false).filter(r=>r.orderId===id).length,0);
  // 本地订单不受影响
  s=send(s,'create',{guest:'Local Guest',productId:'room',gender:'any',start:'2026-12-01',end:'2026-12-02',resourceId:'TEST-KL-R2'});
  assert.ok(s.orders.some(o=>o.guest==='Local Guest'&&!o.external));
+});
+
+test('镜像订单：前台在 JOVIAN 办入住、收款、同房型换房；不同房型拒绝',()=>{
+ let s=send(seed(),'business_date_init',{date:'2026-11-25'});
+ s=sync(s,order({totalPaidAmount:0}));
+ const id=mirror(s).id;
+ assert.throws(()=>send(s,'assign',{orderId:id,resourceId:'TEST-KL-B1'}),/external_room_type/);
+ s=send(s,'assign',{orderId:id,resourceId:'TEST-KL-R3'});
+ assert.equal(mirror(s).resourceId,'TEST-KL-R3');assert.equal(mirror(s).localRoom,true);
+ s=send(s,'checkin',{orderId:id,date:'2026-11-25'});
+ assert.equal(mirror(s).status,'checked_in');
+ s=send(s,'payment',{orderId:id,kind:'payment',amount:5000,method:'cash'});
+ assert.equal(folio(mirror(s)).paid,5000);
+});
+
+test('同步不覆盖前台已办的事：状态不倒退、本地房间和收款保留；入住后 SmartOrder 取消只标冲突',()=>{
+ let s=send(seed(),'business_date_init',{date:'2026-11-25'});
+ s=sync(s,order({totalPaidAmount:0}));
+ const id=mirror(s).id;
+ s=send(s,'assign',{orderId:id,resourceId:'TEST-KL-R3'});
+ s=send(s,'checkin',{orderId:id,date:'2026-11-25'});
+ s=send(s,'payment',{orderId:id,kind:'payment',amount:5000,method:'cash'});
+ // SmartOrder 还是“已确认”，但客人改了备注、延住一晚
+ s=sync(s,order({totalPaidAmount:0,remark:'changed',accomOrderInfos:[room({checkOutTime:'2026-11-28 12:00:00',roomTotalAmount:600,roomRateDetails:[]})]}));
+ let o=mirror(s);
+ assert.equal(o.status,'checked_in');assert.equal(o.resourceId,'TEST-KL-R3');assert.equal(o.end,'2026-11-28');assert.equal(folio(o).paid,5000);
+ // 入住后 SmartOrder 取消：不取消，只标冲突
+ s=sync(s,order({totalPaidAmount:0,reserveStatus:4,accomOrderInfos:[room({status:50,checkOutTime:'2026-11-28 12:00:00',roomTotalAmount:600,roomRateDetails:[]})]}));
+ o=mirror(s);
+ assert.equal(o.status,'checked_in');assert.equal(o.external.conflict,'cancelled_after_checkin');
+ // 没入住的单，SmartOrder 取消照常取消
+ s=sync(s,order({orderNum:'SO2002',channelOrderNums:['BK-TEST-2'],accomOrderInfos:[room({roomSerialNum:'R04'})]}));
+ s=sync(s,order({orderNum:'SO2002',channelOrderNums:['BK-TEST-2'],reserveStatus:4,accomOrderInfos:[room({roomSerialNum:'R04',status:50})]}));
+ assert.equal(mirror(s,'SO2002:1').status,'cancelled');
 });
 
 function fakeApi(details,{secretSeen}={}){
