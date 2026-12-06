@@ -1143,7 +1143,7 @@ function applyExternalRelease(state, c) {
   if (c.provider !== 'smartorder' || c.confirm !== 'RELEASE') reject('input');
   let released = 0;
   next.orders = next.orders.map(o => {
-    if (o.propertyId !== propertyId || !mirrored(o)) return o;
+    if (o.propertyId !== propertyId || !mirrored(o) || (o.external.provider || 'smartorder') !== 'smartorder') return o;
     released++;
     return { ...o, locked: false, external: { ...o.external, released: true, releasedAt: c.at } };
   });
@@ -1156,7 +1156,9 @@ function applyExternalSync(state, c) {
   if (next.importUndo) delete next.importUndo;
   const propertyId = c.propertyId;
   if (!next.properties.some(p => p.id === propertyId)) reject('scope');
-  if (c.provider !== 'smartorder' || typeof c.orderNum !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(c.orderNum)) reject('input');
+  // provider：smartorder（过渡期镜像）或 nobeds（渠道管理器，正式接 OTA）。
+  if (!['smartorder', 'nobeds'].includes(c.provider) || typeof c.orderNum !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(c.orderNum)) reject('input');
+  const P = c.provider, label = P === 'nobeds' ? 'Nobeds' : 'SmartOrder', prefix = P === 'nobeds' ? 'nb-' : 'so-';
   if (!Array.isArray(c.stays) || !c.stays.length || c.stays.length > 50) reject('input');
   const result = { created: [], updated: [], unchanged: [] };
   for (const s of c.stays) {
@@ -1171,21 +1173,21 @@ function applyExternalSync(state, c) {
     const nightlyRates = s.nightlyRates.map(r => ({ date: r.date, amount: money(r.amount) }));
     const paid = money(s.paid || 0);
     const fields = {
-      guest: text(s.guest, 100).trim() || 'SmartOrder guest', email: text(s.email || '', 254), phone: text(s.phone || '', 40),
+      guest: text(s.guest, 100).trim() || label + ' guest', email: text(s.email || '', 254), phone: text(s.phone || '', 40),
       start: s.start, end: s.end, status: s.status, resourceId: s.resourceId, roomTypeId: roomType.id, productId: s.productId, gender: s.gender,
       nightly: money(s.nightly || 0), nightlyRates, source: validSource(s.source || 'other'), channelOrderId: text(s.channelOrderId || '', 100),
       collection: s.collection === 'channel' ? 'channel' : 'hotel', notes: text(s.notes || '', 2048),
     };
-    const external = { provider: 'smartorder', id: s.externalId, orderNum: c.orderNum, channel: text(s.externalChannel || '', 60), room: text(s.externalRoom || '', 40), syncedAt: c.at };
-    const payment = paid ? [{ id: `${s.externalId}-paid`, kind: 'payment', amount: paid, method: 'smartorder', methodName: 'SmartOrder', at: c.at, actor: c.actor || 'local', businessDate: next.businessDate || null, external: true }] : [];
-    let order = next.orders.find(o => o.propertyId === propertyId && o.external?.id === s.externalId);
+    const external = { provider: P, id: s.externalId, orderNum: c.orderNum, channel: text(s.externalChannel || '', 60), room: text(s.externalRoom || '', 40), syncedAt: c.at };
+    const payment = paid ? [{ id: `${P === 'nobeds' ? 'nb-' : ''}${s.externalId}-paid`, kind: 'payment', amount: paid, method: P, methodName: label, at: c.at, actor: c.actor || 'local', businessDate: next.businessDate || null, external: true }] : [];
+    let order = next.orders.find(o => o.propertyId === propertyId && o.external?.id === s.externalId && (o.external.provider || 'smartorder') === P);
     if (order?.external?.released) { result.unchanged.push(order.id); continue; } // 已转为本地订单，不再跟 SmartOrder
     if (!order) {
-      const id = `so-${s.externalId.replace(/[^A-Za-z0-9_-]/g, '-')}`;
+      const id = `${prefix}${s.externalId.replace(/[^A-Za-z0-9_-]/g, '-')}`;
       if (next.orders.some(o => o.id === id)) reject('duplicate');
       const box = s.boxed === true && fields.status === 'confirmed'
-        ? { inventoryStatus: 'boxed', resourceId: null, inventoryHistory: [{ action: 'boxed', fromResourceId: fields.resourceId, toResourceId: null, at: c.at, actor: c.actor || 'local', reason: 'SmartOrder 同步：房间已满，自动放入订单盒子' }] } : {};
-      next.orders.push({ id, propertyId, group: '', history: [], locked: false, color: '', country: '', guestLanguage: '', channelNotes: '', ...fields, ...box, transactions: payment, external, createdAt: c.at, createdBy: c.actor || 'local', ...(fields.status === 'cancelled' ? { cancelReason: 'SmartOrder 已取消' } : {}) });
+        ? { inventoryStatus: 'boxed', resourceId: null, inventoryHistory: [{ action: 'boxed', fromResourceId: fields.resourceId, toResourceId: null, at: c.at, actor: c.actor || 'local', reason: label + ' 同步：房间已满，自动放入订单盒子' }] } : {};
+      next.orders.push({ id, propertyId, group: '', history: [], locked: false, color: '', country: '', guestLanguage: '', channelNotes: '', ...fields, ...box, transactions: payment, external, createdAt: c.at, createdBy: c.actor || 'local', ...(fields.status === 'cancelled' ? { cancelReason: label + ' 已取消' } : {}) });
       result.created.push(id);
       continue;
     }
@@ -1201,7 +1203,7 @@ function applyExternalSync(state, c) {
     Object.assign(order, merged, { external: { ...order.external, ...external, conflict } });
     if (!conflict) delete order.external.conflict;
     order.transactions = [...(order.transactions || []).filter(t => !t.external), ...payment.map(t => ({ ...t, at: (order.transactions || []).find(x => x.id === t.id && x.amount === t.amount)?.at || t.at }))];
-    if (order.status === 'cancelled') order.cancelReason ??= 'SmartOrder 已取消'; else delete order.cancelReason;
+    if (order.status === 'cancelled') order.cancelReason ??= label + ' 已取消'; else delete order.cancelReason;
     if (order.status === 'checked_out') order.completedAt ??= c.at;
     const after = JSON.stringify([externalMirror(order), payment.map(t => t.amount)]);
     (before === after ? result.unchanged : result.updated).push(order.id);
@@ -1209,8 +1211,8 @@ function applyExternalSync(state, c) {
   const changed = result.created.length + result.updated.length;
   // 没有任何变化就不推进版本、不写审计：定时同步大多数时候应当是"无事发生"。
   if (!changed) reject('external_unchanged');
-  next.externalSyncs = [{ id: c.id, propertyId, provider: 'smartorder', orderNum: c.orderNum, runId: typeof c.runId === 'string' ? c.runId.slice(0, 64) : null, at: c.at, created: result.created.length, updated: result.updated.length, unchanged: result.unchanged.length }, ...(next.externalSyncs || [])].slice(0, 200);
-  next.audit = [{ id: c.id, propertyId, type: c.type, provider: 'smartorder', orderNum: c.orderNum, created: result.created, updated: result.updated, changed, actor: c.actor || 'local', at: c.at }, ...(next.audit || [])];
+  next.externalSyncs = [{ id: c.id, propertyId, provider: P, orderNum: c.orderNum, runId: typeof c.runId === 'string' ? c.runId.slice(0, 64) : null, at: c.at, created: result.created.length, updated: result.updated.length, unchanged: result.unchanged.length }, ...(next.externalSyncs || [])].slice(0, 200);
+  next.audit = [{ id: c.id, propertyId, type: c.type, provider: P, orderNum: c.orderNum, created: result.created, updated: result.updated, changed, actor: c.actor || 'local', at: c.at }, ...(next.audit || [])];
   return next;
 }
 const externalMirror = o => ({ guest: o.guest, email: o.email, phone: o.phone, start: o.start, end: o.end, status: o.status, resourceId: o.resourceId, roomTypeId: o.roomTypeId, productId: o.productId, gender: o.gender, nightly: o.nightly, nightlyRates: o.nightlyRates, source: o.source, channelOrderId: o.channelOrderId, collection: o.collection, notes: o.notes });

@@ -665,6 +665,40 @@ async function renderMailSection(box,pid,feedback=''){
   if(on&&!confirm(L('打开后，前台在「客人消息」里点发送，回复会从这个邮箱发到 Agoda / Trip.com 的转发地址，再转给客人，发出后收不回。确定打开？','Replies will be emailed to the Agoda / Trip.com relay and reach the guest; they cannot be recalled. Turn on?','Hidupkan balasan?')))return;
   post('send',{enabled:on},L('已保存。','Saved.','Disimpan.'));};
 }
+// Nobeds 订单导入：先把 Nobeds 房源对应到 JOVIAN 房型，试运行看结果，再打开自动导入（每分钟）。
+async function renderNobedsOrders(box,pid,nobeds,feedback=''){
+ if(!box)return;const L=rateLabel;
+ if(!nobeds.configured){box.innerHTML='';return;}
+ let st;try{st=await backend.request('/api/nobeds/orders?'+new URLSearchParams({propertyId:pid}));}catch(e){box.querySelector('p').textContent=errorText(e);return;}
+ const rentals=(nobeds.lastReport?.rentals||[]).filter(r=>Number.isSafeInteger(r.roomId));
+ const types=state.roomTypes.filter(t=>t.propertyId===pid&&!t.archived);
+ const mapped=Object.fromEntries(st.map.map(m=>[m.nobedsRoomId,m.roomTypeId]));
+ const r=st.report;
+ const typeName=t=>escape((t.names?.[lang]||t.names?.zh||t.names?.en||t.id).split('|')[0]);
+ box.innerHTML=`<h3>${L('OTA 订单导入（经 Nobeds）','OTA bookings via Nobeds','Tempahan OTA melalui Nobeds')}</h3>
+  <p class="muted">${L('OTA 经 Nobeds 进来的新单、改单、取消，每分钟写进 JOVIAN（不指定房间，由前台排房；前台已办的入住、收款不被覆盖）。过渡期同一张 OTA 单如果已经从 SmartOrder 进来，不会重复建单。房型满了的单放进订单盒子并在这里列出。','New, changed and cancelled OTA bookings arriving through Nobeds are written to JOVIAN every minute.','Tempahan OTA melalui Nobeds ditulis ke JOVIAN setiap minit.')}</p>
+  ${rentals.length?`<table><thead><tr><th>${L('Nobeds 房源','Nobeds rental','Unit Nobeds')}</th><th>${L('JOVIAN 房型','JOVIAN room type','Jenis bilik JOVIAN')}</th></tr></thead><tbody>
+   ${rentals.map(x=>`<tr><td>${escape(String(x.title||''))} · ${x.roomId}</td><td><select data-map-room="${x.roomId}"><option value="">${L('不导入','Skip','Langkau')}</option>${types.map(t=>`<option value="${escape(t.id)}" ${mapped[x.roomId]===t.id?'selected':''}>${typeName(t)}</option>`).join('')}</select></td></tr>`).join('')}
+  </tbody></table>`:`<p class="muted">${L('先点上面的「试运行」，读到 Nobeds 房源后才能配对应关系。','Run the trial above first to load Nobeds rentals.','Jalankan semakan dahulu.')}</p>`}
+  <div class="form-actions">${rentals.length?`<button type="button" data-map-save>${L('保存对应关系','Save mapping','Simpan')}</button>`:''}
+   <button type="button" data-orders-dry ${st.map.length?'':'disabled'}>${L('试运行导入（只看不写）','Trial import (no writes)','Cuba (tanpa tulis)')}</button>
+   <button type="button" data-orders-toggle="${st.enabled?'off':'on'}" ${st.map.length?'':'disabled'}>${st.enabled?L('关闭自动导入','Turn import off','Matikan'):L('打开自动导入','Turn import on','Hidupkan')}</button></div>
+  <p role="status"></p>
+  ${r?`<p class="muted">${escape((r.dryRun?L('试运行','Trial','Cubaan'):L('最近导入','Last import','Terakhir'))+' · '+new Date(r.at).toLocaleString(lang)+' · '+L(`Nobeds 订单 ${r.bookings}，新建 ${r.created}，更新 ${r.updated}，无变化 ${r.unchanged}`+(r.wouldWrite?`，将写入 ${r.wouldWrite}`:''),`bookings ${r.bookings}, new ${r.created}, updated ${r.updated}`,`${r.bookings} tempahan`))}
+   ${r.duplicates?.length?'<br>'+escape(L(`${r.duplicates.length} 张已经在 JOVIAN（SmartOrder 或手工录入），没有重复建单`,`${r.duplicates.length} already in JOVIAN`,'')):''}
+   ${r.boxed?.length?'<br>'+escape(L(`${r.boxed.length} 张房型已满，放进了订单盒子：`,`${r.boxed.length} put in the order box: `,'')+r.boxed.join(', ')):''}
+   ${r.problems?.length?'<br>'+escape(L(`${r.problems.length} 张对不上房型（Nobeds 房源没配对应关系）`,`${r.problems.length} without a room type mapping`,'')):''}
+   ${r.errors?.length?'<br>'+escape(r.errors.join('; ')):''}</p>`:''}`;
+ const msg=box.querySelector('[role="status"]');msg.textContent=feedback;
+ const post=async(path,data,done)=>{msg.textContent=L('处理中…','Working…','Sedang diproses…');
+  try{await backend.request('/api/nobeds/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':backend.csrf},body:JSON.stringify({propertyId:pid,...data})});await renderNobedsOrders(box,pid,nobeds,done);}
+  catch(e){msg.textContent=({nobeds_map_required:L('请先保存房源和房型的对应关系','Save the mapping first','Simpan pemetaan dahulu')})[e.message]||errorText(e);}};
+ box.querySelector('[data-map-save]')?.addEventListener('click',()=>post('room-map',{map:[...box.querySelectorAll('[data-map-room]')].filter(x=>x.value).map(x=>({nobedsRoomId:Number(x.dataset.mapRoom),roomTypeId:x.value}))},L('已保存。','Saved.','Disimpan.')));
+ box.querySelector('[data-orders-dry]')?.addEventListener('click',()=>post('orders-run',{dryRun:true},L('试运行完成，没有写入任何订单。','Trial done; nothing written.','Selesai.')));
+ const tg=box.querySelector('[data-orders-toggle]');if(tg)tg.onclick=()=>{const on=tg.dataset.ordersToggle==='on';
+  if(on&&!confirm(L('打开后每分钟把 Nobeds 的 OTA 订单写进 JOVIAN。过渡期同一张单不会重复建，但请确认 OTA 已经改由 Nobeds 连接。确定打开？','Bookings from Nobeds will be written into JOVIAN every minute. Turn on?','Hidupkan?')))return;
+  post('orders-enabled',{enabled:on},L('已保存。','Saved.','Disimpan.'));};
+}
 async function renderNobedsSync(feedback=''){
  const L=rateLabel,pid=propertyId,content=$('#content'),title=t('nobedsSync');
  const panel=document.createElement('section');
@@ -732,6 +766,7 @@ async function renderNobedsSync(feedback=''){
   </tbody></table>
   <div class="form-actions"><button type="button" data-nobeds-inbox>${L('立即收件','Collect now','Kutip sekarang')}</button>
    <button type="button" data-nobeds-send="${m.sendEnabled?'off':'on'}">${m.sendEnabled?L('关闭回复','Turn replies off','Matikan balasan'):L('打开回复','Turn replies on','Hidupkan balasan')}</button></div>`;})():''}
+  <section data-nobeds-orders><h3>${L('OTA 订单导入（经 Nobeds）','OTA bookings via Nobeds','Tempahan OTA melalui Nobeds')}</h3><p class="muted">${L('加载中…','Loading…','Memuatkan…')}</p></section>
   <section data-mail-section><h3>${L('Agoda / Trip.com 客人消息（邮件）','Agoda / Trip.com guest messages (email)','Mesej tetamu Agoda / Trip.com (e-mel)')}</h3><p class="muted">${L('加载中…','Loading…','Memuatkan…')}</p></section>`;
  const form=panel.querySelector('form'),run=panel.querySelector('[data-nobeds-run]');
  const input=form.elements.token,save=form.querySelector('[type="submit"]'),message=panel.querySelector('[role="status"]');
@@ -758,6 +793,7 @@ async function renderNobedsSync(feedback=''){
  };
  run.onclick=()=>post('run',{},L('正在读取 Nobeds…','Reading Nobeds…','Sedang membaca Nobeds…'),L('检查完成。','Check complete.','Semakan selesai.'));
  renderMailSection(panel.querySelector('[data-mail-section]'),pid).catch(()=>{});
+ renderNobedsOrders(panel.querySelector('[data-nobeds-orders]'),pid,config).catch(()=>{});
  const inbox=panel.querySelector('[data-nobeds-inbox]');
  if(inbox)inbox.onclick=()=>post('inbox-run',{},L('正在收件…','Collecting…','Sedang mengutip…'),L('收件完成。','Collected.','Selesai.'));
  const sendToggle=panel.querySelector('[data-nobeds-send]');
