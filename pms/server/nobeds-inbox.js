@@ -95,8 +95,8 @@ export async function runNobedsInbox(store, propertyId, { fetchImpl = globalThis
   return report;
 }
 
-// 每 5 分钟给所有填了 Nobeds 令牌的门店收一次件。
-export function startNobedsInbox(store, { minutes = 5, fetchImpl } = {}) {
+// 定时给所有填了 Nobeds 令牌的门店收件（默认每分钟）。
+export function startNobedsInbox(store, { minutes = 1, fetchImpl } = {}) {
   let running = false;
   const tick = async () => {
     if (running) return; running = true;
@@ -108,6 +108,6 @@ export function startNobedsInbox(store, { minutes = 5, fetchImpl } = {}) {
   };
   const timer = setInterval(tick, minutes * 60000);
   timer.unref?.();
-  setTimeout(tick, 30000).unref?.();
+  setTimeout(tick, 15000).unref?.();
   return timer;
 }

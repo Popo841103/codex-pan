@@ -26,8 +26,8 @@ ensureSmartOrderTable(store.db);
 ensureNobedsTable(store.db);
 store.integrationKey=loadOrCreateGuestKey(resolve(dirname(path),'integrations.key'),{allowCreate:true});
 const webSyncTimer=startConfiguredSync(store,{minutes:Number(process.env.SMARTORDER_SYNC_MINUTES)||10});
-// OTA 聊天：每 5 分钟经 Nobeds 收一次 Booking.com / Airbnb 客人消息。
-const inboxTimer=startNobedsInbox(store,{minutes:Number(process.env.NOBEDS_INBOX_MINUTES)||5});
+// OTA 聊天：每 1 分钟经 Nobeds 收一次 Booking.com / Airbnb 客人消息（Nobeds 消息没有推送，只能轮询）。
+const inboxTimer=startNobedsInbox(store,{minutes:Number(process.env.NOBEDS_INBOX_MINUTES)||1});
 const port=Number(process.env.PMS_PORT||8010);
 server.listen(port,'127.0.0.1',()=>console.log(`JOVIAN PMS test service: ${publicOrigin||'http://127.0.0.1:'+server.address().port}/web/`));
 const stop=()=>{if(syncTimer)clearInterval(syncTimer);clearInterval(webSyncTimer);clearInterval(inboxTimer);server.close(()=>{store.close();process.exit(0);});};

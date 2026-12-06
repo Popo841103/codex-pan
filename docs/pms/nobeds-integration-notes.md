@@ -62,6 +62,6 @@ Nobeds 卡片和详情继续显示本门店保存的只读检查结果。门店�
 
 - Nobeds 的消息接口只覆盖 **Booking.com 和 Airbnb** 的聊天（`GET/POST /api/messages/{token}`，参数 `rid` = Nobeds 订单号）。Agoda、Trip.com、Expedia 的聊天 Nobeds 不提供，仍在各自后台回复。
 - 使用设置页保存的 Nobeds 令牌（服务器 `PMS_NOBEDS_CONFIG` 文件配置仍优先）。
-- 服务端每 5 分钟（`NOBEDS_INBOX_MINUTES`）：读 Nobeds 订单 → 按 OTA 订单号（`referral_order_id` = JOVIAN `channelOrderId`）或 Nobeds 订单号自动关联会话 → 对待入住、在住、离店 14 天内的会话拉新消息，进「客人消息」。只读。
+- 服务端每 1 分钟（`NOBEDS_INBOX_MINUTES`；Nobeds 消息没有推送，只能轮询）：读 Nobeds 订单 → 按 OTA 订单号（`referral_order_id` = JOVIAN `channelOrderId`）或 Nobeds 订单号自动关联会话 → 对待入住、在住、离店 14 天内的会话拉新消息，进「客人消息」。只读。
 - 从 JOVIAN 回复默认关闭；管理员在「设置 → Nobeds 同步」打开后，发送会经 Nobeds 进入客人的 Booking.com / Airbnb 聊天，发出后收不回。
 - 前提：ISOLA 的 Booking.com / Airbnb 已改由 Nobeds 连接（同一 OTA 只能接一家渠道管理器）。在此之前收件结果为 0。
