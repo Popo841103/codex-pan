@@ -699,6 +699,33 @@ async function renderNobedsOrders(box,pid,nobeds,feedback=''){
   if(on&&!confirm(L('打开后每分钟把 Nobeds 的 OTA 订单写进 JOVIAN。过渡期同一张单不会重复建，但请确认 OTA 已经改由 Nobeds 连接。确定打开？','Bookings from Nobeds will be written into JOVIAN every minute. Turn on?','Hidupkan?')))return;
   post('orders-enabled',{enabled:on},L('已保存。','Saved.','Disimpan.'));};
 }
+// 房态房价推送：按房源对应关系，把未来 N 天的可售数、价格（选定的价格计划）、最少晚数推给 Nobeds，只推变化。
+async function renderNobedsPush(box,pid,nobeds,feedback=''){
+ if(!box)return;const L=rateLabel;
+ if(!nobeds.configured){box.innerHTML='';return;}
+ let st;try{st=await backend.request('/api/nobeds/push?'+new URLSearchParams({propertyId:pid}));}catch(e){box.querySelector('p').textContent=errorText(e);return;}
+ const r=st.report;
+ box.innerHTML=`<h3>${L('房态房价推送（到 Nobeds）','Push availability & rates to Nobeds','Hantar ketersediaan ke Nobeds')}</h3>
+  <p class="muted">${L('按上面的房源对应关系，把未来几天每天的可售房数、价格、最少入住晚数推给 Nobeds，再由 Nobeds 推给各 OTA。只推有变化的日期，每 5 分钟一次。Nobeds 接口只收一个价格：各渠道加价或减价请在 Nobeds 后台按渠道设置。','Pushes daily availability, price and minimum stay for the mapped rentals to Nobeds every 5 minutes (changes only). Per-channel markups are set in Nobeds.','Menghantar ketersediaan dan harga ke Nobeds setiap 5 minit.')}</p>
+  <div class="form-grid"><label>${L('用哪个价格计划的价格','Rate plan to push','Pelan harga')}<select data-push-plan>${st.plans.map(p=>`<option value="${escape(p.code)}" ${p.code===st.plan?'selected':''}>${escape(p.name)} (${escape(p.code)})</option>`).join('')}</select></label>
+   <label>${L('推送未来几天','Days ahead','Hari ke hadapan')}<input data-push-days type="number" min="7" max="365" value="${st.days}"></label></div>
+  <div class="form-actions"><button type="button" data-push-save>${L('保存','Save','Simpan')}</button>
+   <button type="button" data-push-dry>${L('试运行（只算不推）','Trial (no push)','Cuba (tanpa hantar)')}</button>
+   <button type="button" data-push-toggle="${st.enabled?'off':'on'}">${st.enabled?L('关闭自动推送','Turn push off','Matikan'):L('打开自动推送','Turn push on','Hidupkan')}</button></div>
+  <p role="status"></p>
+  ${r?`<p class="muted">${escape((r.dryRun?L('试运行','Trial','Cubaan'):L('最近推送','Last push','Terakhir'))+' · '+new Date(r.at).toLocaleString(lang)+' · '+L(`共 ${r.cells} 格，有变化 ${r.changed}`+(r.dryRun?'':`，已推 ${r.pushed}，失败 ${r.failed}`),`${r.cells} cells, ${r.changed} changed`,''))}
+   ${r.sample?.length?'<br>'+r.sample.map(x=>escape(`${x.date} · ${L('房源','rental','unit')} ${x.nobedsRoomId} · ${L('可售','available','ada')} ${x.available} · ${x.price}${x.minStay?' · '+L('最少','min','min')+' '+x.minStay:''}`)).join('<br>'):''}
+   ${r.problems?.length?'<br>'+escape(r.problems.join('; ')):''}${r.errors?.length?'<br>'+escape(r.errors.join('; ')):''}</p>`:''}`;
+ const msg=box.querySelector('[role="status"]');msg.textContent=feedback;
+ const post=async(path,data,done)=>{msg.textContent=L('处理中…','Working…','Sedang diproses…');
+  try{await backend.request('/api/nobeds/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':backend.csrf},body:JSON.stringify({propertyId:pid,...data})});await renderNobedsPush(box,pid,nobeds,done);}
+  catch(e){msg.textContent=({nobeds_map_required:L('请先在上面保存房源和房型的对应关系','Save the rental mapping first','Simpan pemetaan dahulu')})[e.message]||errorText(e);}};
+ box.querySelector('[data-push-save]').onclick=()=>post('push',{plan:box.querySelector('[data-push-plan]').value,days:Number(box.querySelector('[data-push-days]').value)},L('已保存。','Saved.','Disimpan.'));
+ box.querySelector('[data-push-dry]').onclick=()=>post('push-run',{dryRun:true},L('试运行完成，没有推送。','Trial done; nothing pushed.','Selesai.'));
+ const tg=box.querySelector('[data-push-toggle]');tg.onclick=()=>{const on=tg.dataset.pushToggle==='on';
+  if(on&&!confirm(L('打开后 JOVIAN 会改 Nobeds 上的可售房数和价格，Nobeds 再推给 OTA，客人马上看得到。请确认 OTA 已经改由 Nobeds 连接、价格计划的价格都已填好。确定打开？','JOVIAN will change availability and prices in Nobeds, which pushes them to the OTAs immediately. Turn on?','Hidupkan?')))return;
+  post('push',{enabled:on},L('已保存。','Saved.','Disimpan.'));};
+}
 async function renderNobedsSync(feedback=''){
  const L=rateLabel,pid=propertyId,content=$('#content'),title=t('nobedsSync');
  const panel=document.createElement('section');
@@ -767,6 +794,7 @@ async function renderNobedsSync(feedback=''){
   <div class="form-actions"><button type="button" data-nobeds-inbox>${L('立即收件','Collect now','Kutip sekarang')}</button>
    <button type="button" data-nobeds-send="${m.sendEnabled?'off':'on'}">${m.sendEnabled?L('关闭回复','Turn replies off','Matikan balasan'):L('打开回复','Turn replies on','Hidupkan balasan')}</button></div>`;})():''}
   <section data-nobeds-orders><h3>${L('OTA 订单导入（经 Nobeds）','OTA bookings via Nobeds','Tempahan OTA melalui Nobeds')}</h3><p class="muted">${L('加载中…','Loading…','Memuatkan…')}</p></section>
+  <section data-nobeds-push><h3>${L('房态房价推送（到 Nobeds）','Push availability & rates to Nobeds','Hantar ketersediaan ke Nobeds')}</h3><p class="muted">${L('加载中…','Loading…','Memuatkan…')}</p></section>
   <section data-mail-section><h3>${L('Agoda / Trip.com 客人消息（邮件）','Agoda / Trip.com guest messages (email)','Mesej tetamu Agoda / Trip.com (e-mel)')}</h3><p class="muted">${L('加载中…','Loading…','Memuatkan…')}</p></section>`;
  const form=panel.querySelector('form'),run=panel.querySelector('[data-nobeds-run]');
  const input=form.elements.token,save=form.querySelector('[type="submit"]'),message=panel.querySelector('[role="status"]');
@@ -794,6 +822,7 @@ async function renderNobedsSync(feedback=''){
  run.onclick=()=>post('run',{},L('正在读取 Nobeds…','Reading Nobeds…','Sedang membaca Nobeds…'),L('检查完成。','Check complete.','Semakan selesai.'));
  renderMailSection(panel.querySelector('[data-mail-section]'),pid).catch(()=>{});
  renderNobedsOrders(panel.querySelector('[data-nobeds-orders]'),pid,config).catch(()=>{});
+ renderNobedsPush(panel.querySelector('[data-nobeds-push]'),pid,config).catch(()=>{});
  const inbox=panel.querySelector('[data-nobeds-inbox]');
  if(inbox)inbox.onclick=()=>post('inbox-run',{},L('正在收件…','Collecting…','Sedang mengutip…'),L('收件完成。','Collected.','Selesai.'));
  const sendToggle=panel.querySelector('[data-nobeds-send]');
