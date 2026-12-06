@@ -57,3 +57,11 @@ Nobeds 卡片和详情继续显示本门店保存的只读检查结果。门店�
 「渠道 → 预订引擎」按门店维护站点、起始价、上架计划、税费、SEO 纯文本、划线价和网页预览。共享测试站通过 `GET /api/distribution-draft?propertyId=…` 读取草稿，通过同路径的 POST 保存。SQLite 在启动时添加 `distribution_drafts` 表，以当前登录账号 ID 和门店 ID 为联合主键。读写都检查当前门店成员资格，写入需要 `site_save` 权限和 CSRF 校验。保存时检查草稿版本；出现冲突时，重新打开工作区获取最新草稿。共享测试站从服务器读取，旧版浏览器草稿保留在原浏览器中。纯静态演示仍使用本地草稿。请只填写测试数据。在线支付显示未连接。
 
 「渠道 → iCal」将测试导入和导出设置保存在同一份服务器草稿中。先到「设置 → 房间设置 → 内部渠道与人工来源」保存并启用如 Traveloka 的来源，再选择客房和 HTTPS 测试日历网址（例如 `https://calendar.example/room.ics`）。服务器校验门店房间、启用来源和 `.test` / `.example` 网址。导入只保存链接。导出按当前 PMS 域名生成测试链接占位符。日历订阅与定时同步待接入。Traveloka 使用 iCal 测试流程入口。
+
+## OTA 客人聊天（2026-12-06）
+
+- Nobeds 的消息接口只覆盖 **Booking.com 和 Airbnb** 的聊天（`GET/POST /api/messages/{token}`，参数 `rid` = Nobeds 订单号）。Agoda、Trip.com、Expedia 的聊天 Nobeds 不提供，仍在各自后台回复。
+- 使用设置页保存的 Nobeds 令牌（服务器 `PMS_NOBEDS_CONFIG` 文件配置仍优先）。
+- 服务端每 1 分钟（`NOBEDS_INBOX_MINUTES`；Nobeds 消息没有推送，只能轮询）：读 Nobeds 订单 → 按 OTA 订单号（`referral_order_id` = JOVIAN `channelOrderId`）或 Nobeds 订单号自动关联会话 → 对待入住、在住、离店 14 天内的会话拉新消息，进「客人消息」。只读。
+- 从 JOVIAN 回复默认关闭；管理员在「设置 → Nobeds 同步」打开后，发送会经 Nobeds 进入客人的 Booking.com / Airbnb 聊天，发出后收不回。
+- 前提：ISOLA 的 Booking.com / Airbnb 已改由 Nobeds 连接（同一 OTA 只能接一家渠道管理器）。在此之前收件结果为 0。

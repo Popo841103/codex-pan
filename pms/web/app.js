@@ -689,7 +689,16 @@ async function renderNobedsSync(feedback=''){
     <button type="button" data-nobeds-run ${config.configured?'':'disabled'}>${L('试运行（只读取，不写入）','Trial run (read only)','Jalankan semakan (baca sahaja)')}</button></div>
   </form>
   <p role="status"></p>
-  <h3>${L('最近一次结果','Last result','Keputusan terakhir')}</h3>${report}`;
+  <h3>${L('最近一次结果','Last result','Keputusan terakhir')}</h3>${report}
+  ${config.configured?(()=>{const m=config.messages||{},ib=m.lastInbox;return `<h3>${L('OTA 客人聊天','OTA guest chat','Sembang tetamu OTA')}</h3>
+  <p class="muted">${L('每分钟经 Nobeds 收一次 Booking.com 和 Airbnb 的客人消息，按 OTA 订单号自动关联到 JOVIAN 订单，在「客人消息」里查看和回复。Agoda、Trip.com 的聊天 Nobeds 不提供接口，仍在各自后台回复。','Every minute JOVIAN collects Booking.com and Airbnb guest messages through Nobeds, links them to stays by OTA booking number, and shows them in Guest messages. Agoda and Trip.com chat is not available through Nobeds.','Mesej Booking.com dan Airbnb dikumpul setiap 5 minit melalui Nobeds.')}</p>
+  <table><tbody>
+   <tr><th scope="row">${L('Nobeds 酒店编号','Nobeds hotel ID','ID hotel Nobeds')}</th><td>${cell(m.hotelId)}</td></tr>
+   <tr><th scope="row">${L('最近收件','Last collection','Kutipan terakhir')}</th><td>${ib?escape(new Date(ib.at).toLocaleString(lang)+' · '+L(`新关联 ${ib.linked}，会话 ${ib.threads}，新消息 ${ib.imported}`,`linked ${ib.linked}, threads ${ib.threads}, new ${ib.imported}`,`${ib.imported} baharu`)+(ib.unmatched?.length?' · '+L(`${ib.unmatched.length} 张 OTA 单在 JOVIAN 找不到`,`${ib.unmatched.length} OTA bookings not found in JOVIAN`,`${ib.unmatched.length} tidak dijumpai`):'')+(ib.errors?.length?' · '+ib.errors.join(', '):'')):'—'}</td></tr>
+   <tr><th scope="row">${L('允许从 JOVIAN 回复','Replies from JOVIAN','Balas dari JOVIAN')}</th><td>${yesNo(m.sendEnabled)}</td></tr>
+  </tbody></table>
+  <div class="form-actions"><button type="button" data-nobeds-inbox>${L('立即收件','Collect now','Kutip sekarang')}</button>
+   <button type="button" data-nobeds-send="${m.sendEnabled?'off':'on'}">${m.sendEnabled?L('关闭回复','Turn replies off','Matikan balasan'):L('打开回复','Turn replies on','Hidupkan balasan')}</button></div>`;})():''}`;
  const form=panel.querySelector('form'),run=panel.querySelector('[data-nobeds-run]');
  const input=form.elements.token,save=form.querySelector('[type="submit"]'),message=panel.querySelector('[role="status"]');
  message.textContent=feedback;
@@ -714,6 +723,12 @@ async function renderNobedsSync(feedback=''){
   post('config',{token},L('正在保存…','Saving…','Sedang menyimpan…'),L('已保存。','Saved.','Disimpan.'));
  };
  run.onclick=()=>post('run',{},L('正在读取 Nobeds…','Reading Nobeds…','Sedang membaca Nobeds…'),L('检查完成。','Check complete.','Semakan selesai.'));
+ const inbox=panel.querySelector('[data-nobeds-inbox]');
+ if(inbox)inbox.onclick=()=>post('inbox-run',{},L('正在收件…','Collecting…','Sedang mengutip…'),L('收件完成。','Collected.','Selesai.'));
+ const sendToggle=panel.querySelector('[data-nobeds-send]');
+ if(sendToggle)sendToggle.onclick=()=>{const on=sendToggle.dataset.nobedsSend==='on';
+  if(on&&!confirm(L('打开后，前台在「客人消息」里点发送，回复会经 Nobeds 直接发到客人的 Booking.com / Airbnb 聊天，发出后收不回。确定打开？','Replies sent from Guest messages will go straight to the guest’s Booking.com / Airbnb chat and cannot be recalled. Turn on?','Balasan akan terus dihantar kepada tetamu. Hidupkan?')))return;
+  post('messages-send',{enabled:on},L('正在保存…','Saving…','Sedang menyimpan…'),L('已保存。','Saved.','Disimpan.'));};
 }
 
 async function renderSmartOrderSync(){

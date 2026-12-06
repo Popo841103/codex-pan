@@ -15,8 +15,9 @@ export function loadMessagingConfig(path){
 }
 // Only the documented host and paths are used. Never expose credential-bearing URLs.
 export class NobedsMessages {
-  constructor(configuration={},fetcher=fetch){this.configuration=configuration;this.fetch=fetcher;}
-  config(propertyId){return Object.hasOwn(this.configuration,propertyId)?this.configuration[propertyId]:null;}
+  // fallback：设置页里保存的 Nobeds 令牌（加密存库）。服务器文件配置优先。
+  constructor(configuration={},fetcher=fetch,fallback=null){this.configuration=configuration;this.fetch=fetcher;this.fallback=fallback;}
+  config(propertyId){if(Object.hasOwn(this.configuration,propertyId))return this.configuration[propertyId];try{return this.fallback?.(propertyId)||null;}catch{return null;}}
   status(propertyId){const c=this.config(propertyId);return {configured:!!c,hotelId:c?.hotelId||null,sendEnabled:!!c?.sendEnabled,channels:c?.channels||[],verified:false};}
   async request(propertyId,route,{method='GET',body,query}={}){
     const config=this.config(propertyId);if(!config)fail(503,'messages_not_connected');
