@@ -6,6 +6,7 @@ import {isIP} from 'node:net';
 import {CheckinError} from './self-checkin.js';
 import {nobedsChannelStatus,nobedsStatus,saveNobedsConfig,runNobedsDryRun,setNobedsMessagesSend} from './nobeds-sync.js';
 import {runNobedsInbox} from './nobeds-inbox.js';
+import {mailStatus,saveMailConfig,setMailSend,runMailInbox} from './mail-inbox.js';
 import {MessagingError} from './nobeds-messages.js';
 import {smartOrderStatus,saveSmartOrderConfig,runSmartOrderFromWeb,SmartOrderConfigError} from './smartorder-sync.js';
 import {SupportError} from './support.js';
@@ -553,6 +554,10 @@ export function makeServer(store, { publicOrigin, recovery = null, listingReader
         if(path==='/api/nobeds'&&req.method==='GET')return json(res,200,nobedsStatus(store,session.user,url.searchParams.get('propertyId')));
         if(path==='/api/nobeds/config'&&req.method==='POST')return json(res,200,saveNobedsConfig(store,session.user,await body(req)));
         if(path==='/api/nobeds/run'&&req.method==='POST')return json(res,200,await runNobedsDryRun(store,session.user,await body(req),{fetchImpl:nobedsFetch}));
+        if(path==='/api/mail'&&req.method==='GET')return json(res,200,mailStatus(store,session.user,url.searchParams.get('propertyId')));
+        if(path==='/api/mail/config'&&req.method==='POST')return json(res,200,saveMailConfig(store,session.user,await body(req)));
+        if(path==='/api/mail/send'&&req.method==='POST')return json(res,200,setMailSend(store,session.user,await body(req)));
+        if(path==='/api/mail/run'&&req.method==='POST'){const input=await body(req);mailStatus(store,session.user,input?.propertyId);return json(res,200,await runMailInbox(store,input.propertyId,{fetchMail:store.guest.mail?.fetchMail}));}
         if(path==='/api/nobeds/messages-send'&&req.method==='POST')return json(res,200,setNobedsMessagesSend(store,session.user,await body(req)));
         if(path==='/api/nobeds/inbox-run'&&req.method==='POST'){const input=await body(req);nobedsStatus(store,session.user,input?.propertyId);return json(res,200,await runNobedsInbox(store,input.propertyId,{fetchImpl:nobedsFetch}));}
         if(path==='/api/state'&&req.method==='GET')return json(res,200,store.read(session.user));

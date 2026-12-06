@@ -6,6 +6,7 @@ import { Store } from './store.js';
 import { startSmartOrderSync, startConfiguredSync, ensureSmartOrderTable } from './smartorder-sync.js';
 import { ensureNobedsTable, nobedsMessagingConfig } from './nobeds-sync.js';
 import { startNobedsInbox } from './nobeds-inbox.js';
+import { MailChannel, startMailInbox } from './mail-inbox.js';
 import { makeServer,validatePublicOrigin } from './http.js';
 const publicOrigin=validatePublicOrigin(process.env.PMS_PUBLIC_ORIGIN);
 const path=resolve(process.env.PMS_DB || '.data/jovian.sqlite');
@@ -14,6 +15,7 @@ let storeRef=null;
 // 客人消息：服务器文件配置优先；没有时用设置页保存的 Nobeds 令牌。
 const store=new Store(path,{messagesAdapter:new NobedsMessages(loadMessagingConfig(process.env.PMS_NOBEDS_CONFIG),fetch,propertyId=>storeRef&&nobedsMessagingConfig(storeRef,propertyId))});
 storeRef=store;
+store.guest.mail=new MailChannel(store);
 store.checkin.key=loadOrCreateGuestKey(resolve(dirname(path),'self-checkin.key'),{allowCreate:!store.db.prepare("SELECT 1 FROM sc_grants WHERE submission IS NOT NULL UNION ALL SELECT 1 FROM sc_receipts WHERE json_extract(response,'$.sealed') IS NOT NULL UNION ALL SELECT 1 FROM sc_access WHERE pin IS NOT NULL UNION ALL SELECT 1 FROM sl_access WHERE pin IS NOT NULL LIMIT 1").get()});
 if(!store.db.prepare('SELECT count(*) n FROM users WHERE active=1').get().n){store.close();console.error('No users configured. Run npm run setup first.');process.exit(1);}
 let recovery=null;
@@ -28,7 +30,9 @@ store.integrationKey=loadOrCreateGuestKey(resolve(dirname(path),'integrations.ke
 const webSyncTimer=startConfiguredSync(store,{minutes:Number(process.env.SMARTORDER_SYNC_MINUTES)||10});
 // OTA 聊天：每 1 分钟经 Nobeds 收一次 Booking.com / Airbnb 客人消息（Nobeds 消息没有推送，只能轮询）。
 const inboxTimer=startNobedsInbox(store,{minutes:Number(process.env.NOBEDS_INBOX_MINUTES)||1});
+// Agoda / Trip.com 客人消息：每分钟读一次门店邮箱。
+const mailTimer=startMailInbox(store,{minutes:Number(process.env.MAIL_INBOX_MINUTES)||1});
 const port=Number(process.env.PMS_PORT||8010);
 server.listen(port,'127.0.0.1',()=>console.log(`JOVIAN PMS test service: ${publicOrigin||'http://127.0.0.1:'+server.address().port}/web/`));
-const stop=()=>{if(syncTimer)clearInterval(syncTimer);clearInterval(webSyncTimer);clearInterval(inboxTimer);server.close(()=>{store.close();process.exit(0);});};
+const stop=()=>{if(syncTimer)clearInterval(syncTimer);clearInterval(webSyncTimer);clearInterval(inboxTimer);clearInterval(mailTimer);server.close(()=>{store.close();process.exit(0);});};
 process.on('SIGINT',stop);process.on('SIGTERM',stop);

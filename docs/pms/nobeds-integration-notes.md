@@ -65,3 +65,11 @@ Nobeds 卡片和详情继续显示本门店保存的只读检查结果。门店�
 - 服务端每 1 分钟（`NOBEDS_INBOX_MINUTES`；Nobeds 消息没有推送，只能轮询）：读 Nobeds 订单 → 按 OTA 订单号（`referral_order_id` = JOVIAN `channelOrderId`）或 Nobeds 订单号自动关联会话 → 对待入住、在住、离店 14 天内的会话拉新消息，进「客人消息」。只读。
 - 从 JOVIAN 回复默认关闭；管理员在「设置 → Nobeds 同步」打开后，发送会经 Nobeds 进入客人的 Booking.com / Airbnb 聊天，发出后收不回。
 - 前提：ISOLA 的 Booking.com / Airbnb 已改由 Nobeds 连接（同一 OTA 只能接一家渠道管理器）。在此之前收件结果为 0。
+
+## Agoda / Trip.com 客人消息（邮件，2026-12-06）
+
+- Nobeds 不提供这两家的聊天。两家都会把客人留言转发到门店邮箱；Agoda 在 YCS「联系人 → 订阅 → Customer Messages」设置收件邮箱，Trip.com 默认用订单里的转发邮箱收发。
+- JOVIAN「设置 → Nobeds 同步」下方新增「Agoda / Trip.com 客人消息（邮件）」：填邮箱地址和密码（加密存库），默认 Hostinger（imap.hostinger.com / smtp.hostinger.com）。ISOLA 用 info@jovianhome.com。
+- 服务端每分钟（`MAIL_INBOX_MINUTES`）用 IMAP 读新邮件（只读，不删除、不标已读），按邮件主题 / 正文里的 OTA 订单号匹配 `source` 为 agoda / tripcom 的订单，挂进「客人消息」会话；对不上的在报告里列出主题。
+- 回复默认关闭；打开后用 SMTP 从这个邮箱发到平台转发地址（In-Reply-To 引用原邮件）。
+- 没有第三方依赖：`server/mail-client.js` 是自带的极简 IMAP / SMTP 客户端。

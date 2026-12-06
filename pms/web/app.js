@@ -632,6 +632,39 @@ function renderPaymentMethods(){
  $('[data-payment-methods]').onclick=e=>{const b=e.target.closest('[data-pm-toggle]');if(!b)return;const r=rows.find(x=>x.entryId===b.dataset.pmToggle);if(r)save(r.name,r.base,!r.active,r.entryId);};
 }
 // SmartOrder 只读同步设置：密钥由管理员本人填写，只进不出；先试运行，再启用自动同步。
+// Agoda、Trip.com 把客人留言转发到门店邮箱；JOVIAN 每分钟读这个邮箱，按订单号挂到订单会话里。
+async function renderMailSection(box,pid,feedback=''){
+ if(!box)return;const L=rateLabel;
+ let st;try{st=await backend.request('/api/mail?'+new URLSearchParams({propertyId:pid}));}catch(e){box.querySelector('p').textContent=errorText(e);return;}
+ const r=st.report,cell=v=>escape(String(v??'—'));
+ const errs={mail_auth:L('邮箱密码不对','Mailbox password rejected','Kata laluan ditolak'),mail_unreachable:L('连不上邮件服务器','Mail server unreachable','Pelayan tidak dapat dihubungi'),integration_key_mismatch:L('无法解密已保存的密码','Saved password cannot be decrypted','Gagal nyahsulit')};
+ box.innerHTML=`<h3>${L('Agoda / Trip.com 客人消息（邮件）','Agoda / Trip.com guest messages (email)','Mesej tetamu Agoda / Trip.com (e-mel)')}</h3>
+  <p class="muted">${L('Nobeds 不提供 Agoda、Trip.com 的聊天接口。两家都把客人留言转发到门店邮箱（Agoda 在 YCS「联系人 → 订阅 → Customer Messages」里设置收件邮箱）。JOVIAN 每分钟读一次这个邮箱，按邮件里的订单号挂到对应订单，在「客人消息」里查看；回复发到平台的转发地址，由平台转给客人。','Agoda and Trip.com forward guest messages to the property mailbox. JOVIAN reads it every minute and files each message under its booking.','Agoda dan Trip.com memajukan mesej tetamu ke peti mel hartanah.')}</p>
+  <form data-mail-form class="form-grid">
+   <label>${L('邮箱地址','Mailbox','Peti mel')}<input name="address" type="email" required maxlength="160" value="${escape(st.address||'info@jovianhome.com')}"></label>
+   <label>${L('邮箱密码','Mailbox password','Kata laluan')}<input name="password" type="password" autocomplete="new-password" maxlength="300" ${st.configured?'':'required'} placeholder="${st.configured?L('已保存；不改就留空','Saved. Leave blank to keep it.','Disimpan.'):''}"></label>
+   <label>IMAP<input name="imapHost" required value="${escape(st.imapHost||'imap.hostinger.com')}"></label>
+   <label>SMTP<input name="smtpHost" required value="${escape(st.smtpHost||'smtp.hostinger.com')}"></label>
+   <div class="form-actions"><button type="submit">${L('保存','Save','Simpan')}</button>
+    <button type="button" data-mail-run ${st.configured?'':'disabled'}>${L('立即收件','Collect now','Kutip sekarang')}</button>
+    ${st.configured?`<button type="button" data-mail-send="${st.sendEnabled?'off':'on'}">${st.sendEnabled?L('关闭回复','Turn replies off','Matikan balasan'):L('打开回复','Turn replies on','Hidupkan balasan')}</button>`:''}</div>
+  </form><p role="status"></p>
+  ${st.configured?`<table><tbody>
+   <tr><th scope="row">${L('最近收件','Last collection','Kutipan terakhir')}</th><td>${r?escape(new Date(r.at).toLocaleString(lang)+' · '+L(`读到 ${r.fetched} 封，新消息 ${r.imported}，新会话 ${r.linked}`,`read ${r.fetched}, new ${r.imported}, threads ${r.linked}`,`${r.imported} baharu`)+(r.errors?.length?' · '+r.errors.map(e=>errs[e]||e).join('，'):'')):'—'}</td></tr>
+   <tr><th scope="row">${L('允许从 JOVIAN 回复','Replies from JOVIAN','Balas dari JOVIAN')}</th><td>${st.sendEnabled?L('是','Yes','Ya'):L('否','No','Tidak')}</td></tr>
+   ${r?.unmatched?.length?`<tr><th scope="row">${L('对不上订单的邮件','Unmatched emails','Tidak dipadankan')}</th><td>${r.unmatched.map(u=>cell((u.channel==='agoda'?'Agoda':'Trip.com')+' · '+u.subject)).join('<br>')}</td></tr>`:''}
+  </tbody></table>`:''}`;
+ const msg=box.querySelector('[role="status"]');msg.textContent=feedback;
+ const post=async(path,data,done)=>{msg.textContent=L('处理中…','Working…','Sedang diproses…');
+  try{await backend.request('/api/mail/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':backend.csrf},body:JSON.stringify({propertyId:pid,...data})});await renderMailSection(box,pid,done);}
+  catch(e){msg.textContent=({mail_input:L('请检查邮箱地址和服务器','Check the address and servers','Semak alamat'),mail_password_required:L('请填写邮箱密码','Enter the mailbox password','Masukkan kata laluan')})[e.message]||errorText(e);}};
+ const form=box.querySelector('[data-mail-form]');
+ form.onsubmit=ev=>{ev.preventDefault();const f=form.elements,data={address:f.address.value.trim(),password:f.password.value,imapHost:f.imapHost.value.trim(),smtpHost:f.smtpHost.value.trim()};f.password.value='';post('config',data,L('已保存。','Saved.','Disimpan.'));};
+ box.querySelector('[data-mail-run]')?.addEventListener('click',()=>post('run',{},L('收件完成。','Collected.','Selesai.')));
+ const tg=box.querySelector('[data-mail-send]');if(tg)tg.onclick=()=>{const on=tg.dataset.mailSend==='on';
+  if(on&&!confirm(L('打开后，前台在「客人消息」里点发送，回复会从这个邮箱发到 Agoda / Trip.com 的转发地址，再转给客人，发出后收不回。确定打开？','Replies will be emailed to the Agoda / Trip.com relay and reach the guest; they cannot be recalled. Turn on?','Hidupkan balasan?')))return;
+  post('send',{enabled:on},L('已保存。','Saved.','Disimpan.'));};
+}
 async function renderNobedsSync(feedback=''){
  const L=rateLabel,pid=propertyId,content=$('#content'),title=t('nobedsSync');
  const panel=document.createElement('section');
@@ -698,7 +731,8 @@ async function renderNobedsSync(feedback=''){
    <tr><th scope="row">${L('允许从 JOVIAN 回复','Replies from JOVIAN','Balas dari JOVIAN')}</th><td>${yesNo(m.sendEnabled)}</td></tr>
   </tbody></table>
   <div class="form-actions"><button type="button" data-nobeds-inbox>${L('立即收件','Collect now','Kutip sekarang')}</button>
-   <button type="button" data-nobeds-send="${m.sendEnabled?'off':'on'}">${m.sendEnabled?L('关闭回复','Turn replies off','Matikan balasan'):L('打开回复','Turn replies on','Hidupkan balasan')}</button></div>`;})():''}`;
+   <button type="button" data-nobeds-send="${m.sendEnabled?'off':'on'}">${m.sendEnabled?L('关闭回复','Turn replies off','Matikan balasan'):L('打开回复','Turn replies on','Hidupkan balasan')}</button></div>`;})():''}
+  <section data-mail-section><h3>${L('Agoda / Trip.com 客人消息（邮件）','Agoda / Trip.com guest messages (email)','Mesej tetamu Agoda / Trip.com (e-mel)')}</h3><p class="muted">${L('加载中…','Loading…','Memuatkan…')}</p></section>`;
  const form=panel.querySelector('form'),run=panel.querySelector('[data-nobeds-run]');
  const input=form.elements.token,save=form.querySelector('[type="submit"]'),message=panel.querySelector('[role="status"]');
  message.textContent=feedback;
@@ -723,6 +757,7 @@ async function renderNobedsSync(feedback=''){
   post('config',{token},L('正在保存…','Saving…','Sedang menyimpan…'),L('已保存。','Saved.','Disimpan.'));
  };
  run.onclick=()=>post('run',{},L('正在读取 Nobeds…','Reading Nobeds…','Sedang membaca Nobeds…'),L('检查完成。','Check complete.','Semakan selesai.'));
+ renderMailSection(panel.querySelector('[data-mail-section]'),pid).catch(()=>{});
  const inbox=panel.querySelector('[data-nobeds-inbox]');
  if(inbox)inbox.onclick=()=>post('inbox-run',{},L('正在收件…','Collecting…','Sedang mengutip…'),L('收件完成。','Collected.','Selesai.'));
  const sendToggle=panel.querySelector('[data-nobeds-send]');
