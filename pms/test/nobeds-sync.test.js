@@ -75,7 +75,7 @@ test('Nobeds HTTP: scoped admin, encrypted config, blank save, GET-only report a
  const saved=await admin('/api/nobeds/config',{propertyId,token});
  assert.equal(saved.status,200);
  assert.deepEqual(await staff(channelUrl),{status:200,body:{state:'channelTrialPending'}});
- assert.deepEqual(Object.keys(saved.body),['configured','updatedAt','lastReport']);
+ assert.deepEqual(Object.keys(saved.body),['configured','updatedAt','lastReport','messages']);
  const readRow=()=>store.db.prepare('SELECT * FROM nobeds_config').get();
  const row=readRow();
  assert.ok(!JSON.stringify(row).includes(token));

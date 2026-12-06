@@ -6,6 +6,24 @@ export function ensureNobedsTable(db) {
     property_id TEXT PRIMARY KEY REFERENCES properties(id),
     sealed_token TEXT NOT NULL, updated_at TEXT NOT NULL, last_report TEXT
   )`);
+  // OTA 聊天：Nobeds 酒店编号（从订单里读到）、是否允许从 JOVIAN 回复、最近一次收件结果。
+  const cols = db.prepare('PRAGMA table_info(nobeds_config)').all().map(c => c.name);
+  if (!cols.includes('hotel_id')) db.exec('ALTER TABLE nobeds_config ADD COLUMN hotel_id INTEGER');
+  if (!cols.includes('messages_send')) db.exec('ALTER TABLE nobeds_config ADD COLUMN messages_send INTEGER NOT NULL DEFAULT 0');
+  if (!cols.includes('inbox_report')) db.exec('ALTER TABLE nobeds_config ADD COLUMN inbox_report TEXT');
+}
+
+// 设置页保存的令牌，供 OTA 聊天使用（只有 Booking.com 和 Airbnb 的聊天能经 Nobeds 收发）。
+export function nobedsMessagingConfig(store, propertyId) {
+  if (!store.integrationKey) return null;
+  const row = config(store, propertyId);
+  if (!row || !row.hotel_id) return null;
+  return { hotelId: row.hotel_id, token: open(store.integrationKey, row.sealed_token, aad(propertyId)), channels: ['booking', 'airbnb'], sendEnabled: row.messages_send === 1 };
+}
+export function nobedsToken(store, propertyId) {
+  const row = config(store, propertyId);
+  if (!row || !store.integrationKey) return null;
+  return open(store.integrationKey, row.sealed_token, aad(propertyId));
 }
 
 function requireAdmin(store, user, propertyId) {
@@ -25,7 +43,17 @@ export function nobedsStatus(store, user, propertyId) {
   return row ? {
     configured: true, updatedAt: row.updated_at,
     lastReport: row.last_report ? JSON.parse(row.last_report) : null,
+    messages: { hotelId: row.hotel_id ?? null, sendEnabled: row.messages_send === 1, lastInbox: row.inbox_report ? JSON.parse(row.inbox_report) : null },
   } : { configured: false };
+}
+
+// 是否允许从 JOVIAN 回复 OTA 客人（经 Nobeds 发到 Booking.com / Airbnb 聊天）。默认关闭，管理员打开。
+export function setNobedsMessagesSend(store, user, { propertyId, enabled } = {}) {
+  requireAdmin(store, user, propertyId);
+  if (typeof enabled !== 'boolean') throw new ServiceError(400, 'input');
+  if (!config(store, propertyId)) throw new ServiceError(404, 'not_configured');
+  store.db.prepare('UPDATE nobeds_config SET messages_send=? WHERE property_id=?').run(enabled ? 1 : 0, propertyId);
+  return nobedsStatus(store, user, propertyId);
 }
 
 // The channel workspace exposes only a property-scoped summary of the saved read check.

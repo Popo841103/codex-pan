@@ -4,7 +4,8 @@ import {lookup} from 'node:dns/promises';
 import {request as httpsRequest} from 'node:https';
 import {isIP} from 'node:net';
 import {CheckinError} from './self-checkin.js';
-import {nobedsChannelStatus,nobedsStatus,saveNobedsConfig,runNobedsDryRun} from './nobeds-sync.js';
+import {nobedsChannelStatus,nobedsStatus,saveNobedsConfig,runNobedsDryRun,setNobedsMessagesSend} from './nobeds-sync.js';
+import {runNobedsInbox} from './nobeds-inbox.js';
 import {MessagingError} from './nobeds-messages.js';
 import {smartOrderStatus,saveSmartOrderConfig,runSmartOrderFromWeb,SmartOrderConfigError} from './smartorder-sync.js';
 import {SupportError} from './support.js';
@@ -551,6 +552,8 @@ export function makeServer(store, { publicOrigin, recovery = null, listingReader
         if(path==='/api/nobeds'&&req.method==='GET')return json(res,200,nobedsStatus(store,session.user,url.searchParams.get('propertyId')));
         if(path==='/api/nobeds/config'&&req.method==='POST')return json(res,200,saveNobedsConfig(store,session.user,await body(req)));
         if(path==='/api/nobeds/run'&&req.method==='POST')return json(res,200,await runNobedsDryRun(store,session.user,await body(req),{fetchImpl:nobedsFetch}));
+        if(path==='/api/nobeds/messages-send'&&req.method==='POST')return json(res,200,setNobedsMessagesSend(store,session.user,await body(req)));
+        if(path==='/api/nobeds/inbox-run'&&req.method==='POST'){const input=await body(req);nobedsStatus(store,session.user,input?.propertyId);return json(res,200,await runNobedsInbox(store,input.propertyId,{fetchImpl:nobedsFetch}));}
         if(path==='/api/state'&&req.method==='GET')return json(res,200,store.read(session.user));
         if(path==='/api/commands'&&req.method==='POST')return json(res,200,store.command(session.user,await body(req)));
         if(path==='/api/logout'&&req.method==='POST'){
