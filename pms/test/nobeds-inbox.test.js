@@ -56,6 +56,8 @@ test('OTA 聊天：按 OTA 订单号自动关联 Booking.com 会话并收件；A
  // 收件箱里能看到，并且有未读
  const view=store.guest.read(user,propertyId,{});
  assert.equal(view.threads.length,1);assert.equal(view.threads[0].channel,'booking');assert.equal(view.threads[0].unread,1);
+ assert.deepEqual(store.guest.unread(user,propertyId),{unread:1});
+ assert.deepEqual(store.guest.unread({id:'nobody'},propertyId),{unread:0});
 });
 
 test('OTA 聊天：回复默认关闭，管理员打开后用设置页的令牌经 Nobeds 发出',async t=>{

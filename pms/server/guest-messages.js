@@ -41,6 +41,12 @@ export class GuestMessages {
     const rows=this.db.prepare("SELECT o.id,o.thread_id FROM ota_outgoing o JOIN ota_threads t ON t.id=o.thread_id WHERE t.property_id=? AND o.status='sending' AND o.started_at<?").all(propertyId,new Date(Date.now()-120000).toISOString());
     if(rows.length)this.store.transaction(()=>{for(const row of rows){const changed=this.db.prepare("UPDATE ota_outgoing SET status='unknown',updated_at=? WHERE id=? AND status='sending'").run(new Date().toISOString(),row.id).changes;if(changed)this.audit(row.thread_id,null,'send_uncertain',{outgoingId:row.id});}});
   }
+  // 顶部“客人消息”按钮上的未读数：本门店所有 OTA 会话里还没处理的客人来信条数。
+  unread(user,propertyId){
+    try{this.actor(user,propertyId);}catch{return {unread:0};}
+    const n=this.db.prepare("SELECT COUNT(*) n FROM ota_messages m JOIN ota_threads t ON t.id=m.thread_id WHERE t.property_id=? AND m.direction='in' AND m.rowid>t.last_handled_seq").get(propertyId).n;
+    return {unread:n};
+  }
   read(user,propertyId,{threadId,search='',channel='all'}={}){
     this.actor(user,propertyId);this.expireSending(propertyId);
     if(typeof search!=='string'||search.length>100||!['all','booking','airbnb'].includes(channel))fail(400,'messages_input');

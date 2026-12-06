@@ -2260,6 +2260,16 @@ const noticePoll=setInterval(async ()=>{
 // Outside a browser this timer would keep the process alive; in a browser it is a plain
 // number and this does nothing.
 noticePoll?.unref?.();
+// 顶部“客人消息”按钮显示 OTA 未读数（Booking.com / Airbnb 经 Nobeds 每分钟收件）。
+async function updateGuestBadge(){
+  const button=$('#guest-messages');if(!button||!backend.shared||!backend.user||!propertyId)return;
+  try{const r=await backend.request('/api/guest-messages/unread?'+new URLSearchParams({propertyId}));
+    if(r.unread>0){button.dataset.count=String(r.unread);button.title=rateLabel(`${r.unread} 条 OTA 客人消息未处理`,`${r.unread} unhandled OTA guest messages`,`${r.unread} mesej tetamu`);}
+    else{delete button.dataset.count;button.removeAttribute('title');}
+  }catch(e){}
+}
+const guestBadgePoll=setInterval(updateGuestBadge,60000);guestBadgePoll?.unref?.();
+setTimeout(updateGuestBadge,3000);
 
 function splitBillRow() {
   return '<div data-split-row class="form-row">'+

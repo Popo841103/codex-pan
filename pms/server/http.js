@@ -518,6 +518,7 @@ export function makeServer(store, { publicOrigin, recovery = null, listingReader
         const token=cookie(req),session=store.session(token);
         if(req.method==='POST'&&req.headers['x-csrf-token']!==session.csrf)throw new ServiceError(403,'csrf');
         if(path==='/api/session'&&req.method==='GET')return json(res,200,session);
+        if(path==='/api/guest-messages/unread'&&req.method==='GET')return json(res,200,store.guest.unread(session.user,url.searchParams.get('propertyId')));
         if(path==='/api/guest-messages'&&req.method==='GET')return json(res,200,store.guest.read(session.user,url.searchParams.get('propertyId'),{threadId:url.searchParams.get('threadId')||undefined,search:url.searchParams.get('search')||'',channel:url.searchParams.get('channel')||'all'}));
         if(path==='/api/guest-messages/commands'&&req.method==='POST')return json(res,200,await store.guest.command(session.user,await body(req)));
         if(path==='/api/smart-lock'&&req.method==='GET')return json(res,200,store.checkin.lockRead(session.user,url.searchParams.get('propertyId'),url.searchParams.get('orderId')));
