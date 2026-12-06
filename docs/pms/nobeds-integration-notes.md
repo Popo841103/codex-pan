@@ -73,3 +73,12 @@ Nobeds 卡片和详情继续显示本门店保存的只读检查结果。门店�
 - 服务端每分钟（`MAIL_INBOX_MINUTES`）用 IMAP 读新邮件（只读，不删除、不标已读），按邮件主题 / 正文里的 OTA 订单号匹配 `source` 为 agoda / tripcom 的订单，挂进「客人消息」会话；对不上的在报告里列出主题。
 - 回复默认关闭；打开后用 SMTP 从这个邮箱发到平台转发地址（In-Reply-To 引用原邮件）。
 - 没有第三方依赖：`server/mail-client.js` 是自带的极简 IMAP / SMTP 客户端。
+
+## Nobeds 订单导入（2026-12-06）
+
+- 「设置 → Nobeds 同步」→「OTA 订单导入」：先试运行读到 Nobeds 房源，再把每个房源对应到 JOVIAN 房型并保存；可以「试运行导入」（只看不写）；「打开自动导入」后每分钟（`NOBEDS_ORDERS_MINUTES`）拉一次。
+- 拉取窗口：入住日期 今天−30 天 ～ 今天+365 天。每张 Nobeds 订单写成一条 `external_sync`（provider `nobeds`，订单号 `nb-<order_id>-1`），沿用镜像规则：日期、价格、客人、取消跟 Nobeds；前台已办的入住、收款、同房型换房不被覆盖；不指定房间。
+- 过渡期去重：同一渠道 + 同一 OTA 订单号（`referral_order_id`）已经在 JOVIAN（SmartOrder 镜像或手工录入）就不再建单，报告列出。
+- 房型满了：未入住的单放进订单盒子，报告列出订单号。
+- 「转为本地订单」只处理 SmartOrder 镜像，不动 Nobeds 订单。
+- Nobeds 的 OpenAPI 里房态房价写入（POST availability）只有 room_id、date、price、available、min_stay，没有分渠道价格字段：渠道加价 / 减价要在 Nobeds 后台按渠道设置。
