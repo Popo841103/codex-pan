@@ -18,6 +18,7 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { ServiceError } from './store.js';
+import { financeExportEnabled, financeKeysEqual } from '../src/hotel-ledger.js';
 const root=fileURLToPath(new URL('../',import.meta.url));
 // Shared brand tokens are read from the existing deployed stylesheet, not copied.
 const brandTokens=readFileSync(new URL('../web/style.css',import.meta.url),'utf8').match(/:root\{--brand-primary:[^}]+\}/)?.[0]||'';
@@ -283,8 +284,27 @@ export function validatePublicOrigin(value) {
     throw new Error('PMS_PUBLIC_ORIGIN must be an HTTPS origin without credentials or a path');
   return parsed.origin;
 }
-export function makeServer(store, { publicOrigin, recovery = null, listingReader=readPublicListing, nobedsFetch } = {}) {
-  publicOrigin=validatePublicOrigin(publicOrigin);
+function presentedFinanceKeys(req){
+  const keys=[];
+  if(Object.hasOwn(req.headers,'x-pms-finance-key')){
+    const value=req.headers['x-pms-finance-key'];
+    if(typeof value!=='string')return null;
+    keys.push(value);
+  }
+  if(Object.hasOwn(req.headers,'authorization')){
+    const value=req.headers.authorization;
+    const match=typeof value==='string'?/^Bearer (\S+)$/.exec(value):null;
+    if(!match)return null;
+    keys.push(match[1]);
+  }
+  return keys;
+}
+export function makeServer(store, options = {}) {
+  const { recovery = null, listingReader=readPublicListing, nobedsFetch } = options;
+  // Absent option reads the environment at process start. Tests pass financeApiKey
+  // explicitly, including '' to force the disabled response.
+  const financeApiKey=Object.hasOwn(options,'financeApiKey')?options.financeApiKey:process.env.PMS_FINANCE_API_KEY;
+  const publicOrigin=validatePublicOrigin(options.publicOrigin);
   const secureCookie=publicOrigin ? '; Secure' : '';
   const attempts=new Map();
   const json=(res,status,value)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(value));};
@@ -340,6 +360,18 @@ export function makeServer(store, { publicOrigin, recovery = null, listingReader
         }
         if(fromHub)res.setHeader('Access-Control-Allow-Origin',hubOrigin);
         return json(res,200,store.readonlyOps(url.searchParams.get('p')));
+      }
+      // Hotel ledger trial export. Not the public ops route: no CORS, and no amounts
+      // are added to /api/readonly/v1/ops. Unset PMS_FINANCE_API_KEY => 503.
+      if(path==='/api/finance/v1/hotel-ledger'){
+        if(!financeExportEnabled(financeApiKey))return json(res,503,{error:'disabled'});
+        if(req.method!=='GET'){res.setHeader('Allow','GET');throw new ServiceError(405,'method');}
+        const presented=presentedFinanceKeys(req);
+        if(!presented?.length||presented.some(key=>!financeKeysEqual(key,financeApiKey)))throw new ServiceError(401,'unauthorized');
+        return json(res,200,store.hotelLedger(url.searchParams.get('p'),{
+          from:url.searchParams.get('from'),to:url.searchParams.get('to'),
+          month:url.searchParams.get('month'),basis:url.searchParams.get('basis'),
+        }));
       }
       if(req.method!=='GET'&&(req.headers.origin!==origin||req.headers['sec-fetch-site']==='cross-site'))throw new ServiceError(403,'origin');
       if(path==='/api/mode'&&req.method==='GET')return json(res,200,{mode:'shared-development',version:'0.10.0'});

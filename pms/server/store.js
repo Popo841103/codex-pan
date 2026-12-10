@@ -1,4 +1,5 @@
 import { propertyOpsStatus } from '../src/ops-status.js';
+import { hotelLedgerExport, LedgerInputError } from '../src/hotel-ledger.js';
 import {smartLockActions} from '../src/demo-store.js';
 import {SelfCheckin,checkinPermissions} from './self-checkin.js';
 import {GuestMessages,guestPermissions} from './guest-messages.js';
@@ -226,6 +227,17 @@ export class Store {
         return propertyOpsStatus(state, state.properties[0]);
       }),
     };
+  }
+  // Hotel-ledger trial export. Separate from readonlyOps: it can include amounts.
+  hotelLedger(propertyId, query = {}) {
+    if (typeof propertyId !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(propertyId)) error(400, 'input');
+    const row = this.db.prepare('SELECT body FROM properties WHERE id=?').get(propertyId);
+    if (!row) error(404, 'not_found');
+    let state;
+    try { state = JSON.parse(row.body); }
+    catch { error(500, 'internal_error'); }
+    try { return hotelLedgerExport(state, { ...query, propertyId }); }
+    catch (e) { if (e instanceof LedgerInputError) error(400, 'input'); throw e; }
   }
   seedTestProperties() {
     return this.transaction(() => {
