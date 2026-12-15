@@ -4,7 +4,7 @@ from lxml import html, etree
 from urllib.parse import urlencode
 import html as H, json
 R=Path(__file__).resolve().parents[1]
-VERSION='20261027-food1'
+VERSION='20261215-food'
 def t(tag,en,zh,ms,attrs=''):
  esc=H.escape
  ms=ms.replace('。','.')
@@ -288,9 +288,10 @@ old=cafe.xpath('./div[contains(@class,"cafe-art")] | ./div[contains(@class,"cafe
 gallery='<div class="cafe-gallery">'
 for cls,src,alt,captions,href in [
  ('cafe-photo-main','assets/coffee/cohub-latte-hero.png','Warm latte with delicate rosetta latte art',['Your next favourite cup.','一杯香浓，值得停留。','Secawan kopi untuk dinikmati.'],'https://eats.jovianhome.com/menu.html?c=cohubkl'),
- ('cafe-photo-food','assets/coffee/cohub-cafe-asam-pedas-pasta.jpg','Asam pedas pasta from the CO-HUB menu',['Asam pedas pasta','亚参辣意面','Pasta asam pedas'],'https://eats.jovianhome.com/menu.html?c=cohubkl'),
+ ('cafe-photo-food','assets/coffee/cohub-cafe-orange-chicken-rice.jpg','',['Orange Chicken Rice','橙味鸡饭','Nasi Ayam Oren'],'https://eats.jovianhome.com/menu.html?c=cohubkl'),
  ('cafe-photo-pastry','assets/coffee/cohub-cafe-croissant-egg-sandwich.jpg','Croissant egg sandwich from the CO-HUB menu',['Croissant egg sandwich','可颂炒蛋三明治','Sandwic telur croissant'],'https://eats.jovianhome.com/menu.html?c=cohubkl')]:
- gallery+='<a class="cafe-photo '+cls+'" href="'+H.escape(href,quote=True)+'" target="_blank" rel="noopener noreferrer"><img src="'+src+'" alt="'+alt+'" loading="lazy" decoding="async" width="800" height="800">'+t('span',*captions,attrs='class="cafe-photo-caption"')+'</a>'
+ width,height=(1200,900) if cls=='cafe-photo-food' else (800,800)
+ gallery+='<a class="cafe-photo '+cls+'" href="'+H.escape(href,quote=True)+'" target="_blank" rel="noopener noreferrer"><img src="'+src+'" alt="'+alt+'" loading="lazy" decoding="async" width="'+str(width)+'" height="'+str(height)+'">'+t('span',*captions,attrs='class="cafe-photo-caption"')+'</a>'
 gallery+='</div>'
 old.getparent().replace(old,html.fromstring(gallery))
 (R/'index.html').write_text('<!doctype html>\n'+html.tostring(tree,encoding='unicode',method='html'))
