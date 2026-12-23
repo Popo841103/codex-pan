@@ -1,0 +1,156 @@
+{
+  "beer-01": {
+    "case": 27000,
+    "single": 2400
+  },
+  "beer-02": {
+    "case": 22000,
+    "single": 1800
+  },
+  "beer-03": {
+    "case": 39000,
+    "single": 3200
+  },
+  "beer-04": {
+    "case": 34000,
+    "single": 2800
+  },
+  "beer-05": {
+    "case": 41200,
+    "single": 3600
+  },
+  "beer-06": {
+    "case": 42500,
+    "single": 3600
+  },
+  "beer-07": {
+    "case": 35000,
+    "single": 2800
+  },
+  "beer-08": {
+    "case": 23500,
+    "single": 1900
+  },
+  "beer-09": {
+    "case": 41200,
+    "single": 3600
+  },
+  "beer-10": {
+    "case": 45000,
+    "single": 3800
+  },
+  "beer-11": {
+    "case": 21600,
+    "single": 2500
+  },
+  "beer-12": {
+    "case": 21600,
+    "single": 2500
+  },
+  "beer-13": {
+    "case": 31000,
+    "single": 2600
+  },
+  "beer-14": {
+    "case": 34000,
+    "single": 2800
+  },
+  "beer-15": {
+    "case": 25800,
+    "single": 2100
+  },
+  "beer-16": {
+    "case": 29800,
+    "single": 2400
+  },
+  "beer-18": {
+    "case": 36000,
+    "single": 2900
+  },
+  "beer-19": {
+    "case": 32500,
+    "single": 2700
+  },
+  "beer-20": {
+    "case": 56000,
+    "single": 4500
+  },
+  "beer-21": {
+    "case": 45000,
+    "single": 3800
+  },
+  "beer-22": {
+    "case": 32500,
+    "single": 2700
+  },
+  "beer-23": {
+    "case": 45000,
+    "single": 3800
+  },
+  "beer-24": {
+    "case": 40000,
+    "single": 3500
+  },
+  "beer-25": {
+    "case": 56000,
+    "single": 4500
+  },
+  "beer-27": {
+    "case": 24900,
+    "single": 2000
+  },
+  "beer-28": {
+    "case": 29900,
+    "single": 2500
+  },
+  "beer-29": {
+    "case": 21200,
+    "single": 2000
+  },
+  "beer-30": {
+    "case": 27000,
+    "single": 2300
+  },
+  "beer-31": {
+    "case": 26500,
+    "single": 2200
+  },
+  "beer-32": {
+    "case": 27000,
+    "single": 2300
+  },
+  "beer-33": {
+    "case": 26600,
+    "single": 2200
+  },
+  "beer-34": {
+    "single": 26800
+  },
+  "beer-36": {
+    "case": 16000,
+    "single": 1500
+  },
+  "beer-37": {
+    "case": 11000,
+    "single": 1000
+  },
+  "coffee-01": {
+    "250g": 4800,
+    "1kg": 15600
+  },
+  "coffee-02": {
+    "250g": 4200,
+    "1kg": 14400
+  },
+  "coffee-03": {
+    "250g": 3600,
+    "1kg": 12000
+  },
+  "coffee-04": {
+    "250g": 3600,
+    "1kg": 12000
+  },
+  "coffee-05": {
+    "box10": 4000
+  }
+}

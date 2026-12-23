@@ -66,3 +66,22 @@ header nav{gap:16px}.nav-book{display:inline-flex;align-items:center;gap:8px;whi
  .hero-order,.cafe-actions .button,.faq-order{scroll-margin-bottom:150px}
  .cafe-actions .button{width:100%;padding:15px 12px}
 }
+
+/* Airwallex */
+.stay-payment{margin-top:32px;display:grid;gap:24px;grid-template-columns:minmax(0,3fr) minmax(0,2fr);align-items:start}
+.stay-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.stay-fields label{display:grid;gap:7px;font-size:14px;min-width:0}
+.stay-fields label:first-child{grid-column:1/-1}
+.stay-fields :is(input,select){font:inherit;min-width:0;width:100%;padding:12px 8px;border:1px solid #32271e40;border-radius:5px;background:#fffdf7;color:var(--ink)}
+.stay-fields input:disabled{background:#eee9de;opacity:1}
+.secure-panel{padding:clamp(18px,3vw,36px);background:#e1e9e6;border-radius:10px;overflow-wrap:anywhere}
+.secure-panel h2{font-size:clamp(24px,3vw,36px);margin:0;letter-spacing:normal}
+.secure-panel p,.secure-panel strong{display:block;font-size:15px;line-height:1.55;margin:18px 0}
+.secure-panel .button:disabled{border:0;background:#52696a;cursor:not-allowed;white-space:normal}
+.shop-pay.button{margin-top:12px;width:100%;border:1px solid #52696a;color:#314d4d;background:transparent;cursor:pointer;white-space:normal;overflow-wrap:anywhere}
+.shop-pay.button:hover{background:#e1e9e6}
+.shop-pay.button:disabled{cursor:wait;opacity:.65}
+.shop-pay.button[hidden]{display:none}
+.shop-error{color:#873619;font-size:14px}
+@media(max-width:760px){.stay-payment{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:440px){.stay-fields{grid-template-columns:minmax(0,1fr)}}
