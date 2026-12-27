@@ -1121,7 +1121,7 @@ function render() {
   const blocked = state.blocks.filter(b=>b.propertyId===propertyId && b.start<=date && b.end>date);
   const available = resources.filter(r=>!active.some(p=>p.atoms.some(a=>r.atoms.includes(a))) && !blocked.some(b=>b.atoms.some(a=>r.atoms.includes(a)))).length;
   const stat = (label,n,sub) => `<div class="stat"><span>${t(label)}</span><strong>${n}</strong><small>${escape(sub)}</small></div>`;
-  const stats = `<div class="stats">${stat('total',resources.length,t('salesAlternatives'))}${stat('booked',active.length,date)}${stat('available',available,t('salesAlternatives'))}${stat('unassigned',orders.filter(o=>o.status==='confirmed'&&!isBoxed(o)&&!o.resourceId).length,t('allocation'))}</div>`;
+  const stats = `<div class="stats">${stat('total',resources.length,t('salesAlternatives'))}${stat('booked',active.filter(p=>p.demandId).length,date)}${stat('available',available,t('salesAlternatives'))}${stat('unassigned',orders.filter(o=>o.status==='confirmed'&&!isBoxed(o)&&!o.resourceId).length,t('allocation'))}</div>`;
   if(view==='home') { const scoped=nightAuditState();$('#content').innerHTML=(!scoped.businessDate&&can('business_date_init')?`<section class=panel data-business-date-prompt><p>开始营业前，请确认本店首个营业日（Asia/Kuala_Lumpur）；不会自动夜审。</p><input id=business-date-init type=date value="${localDay(new Date().toISOString())}"><button id=business-date-save>启用今日营业日</button></section>`:'')+dashboardPage(state,propertyId,date,lang,t,currency,can,{items:homeShortcuts(),memoText:memoDrafts.get(propertyId),businessDate:scoped.businessDate,lastAudit:(scoped.nightAudits||[]).slice().sort((a,b)=>b.at.localeCompare(a.at))[0]||null}); }
   else if(['dataCenter','business','cashflow','comparison','managerDaily','guestLedger','roomCharge','roomBusiness','roomMovement','extraCharge','cancellation','occupants','registration','commission','arLedger','arReports'].includes(view)) { $('#content').innerHTML=financialSummary(view); }
   else if(['nightAudit','nightAuditSettings'].includes(view)) { $('#content').innerHTML=nightAuditPage(nightAuditState(),propertyId,{t,escape,currency,can,lang,settings:view==='nightAuditSettings'}); }
@@ -1921,7 +1921,7 @@ function roomStatusRows(){
     }
     return rows.map(row=>{
       const resource=resources.find(r=>r.id===row.resourceId);
-      const roomType=state.roomTypes.find(r=>r.id===(row.roomTypeId||resource?.roomTypeId));
+      const roomType=state.roomTypes.find(r=>r.propertyId===propertyId&&r.id===(row.roomTypeId||resource?.roomTypeId));
       return {...row,roomLabel:row.roomLabel||resource?.label,roomTypeName:row.roomTypeNames?.[lang]||typeName(roomType,lang,'—'),actor:event.actor,at:event.at};
     });
   });
@@ -2054,7 +2054,7 @@ function homeShortcuts(){
   try{const saved=JSON.parse(localStorage.getItem(shortcutKey()));if(Array.isArray(saved)&&saved.length&&new Set(saved).size===saved.length&&saved.every(id=>shortcuts.some(r=>r[0]===id)))return saved;}catch{}
   return shortcuts.filter(r=>r[3]!==false).map(r=>r[0]);
 }
-function groupPaymentHistory(stays){
+function groupPaymentHistory(stays,partialScope=false){
   const groups=new Map();
   const reversed=new Set(stays.flatMap(stay=>(stay.transactions||[]).map(row=>row.reversesBatchId).filter(Boolean)));
   for(const stay of stays){
@@ -2072,16 +2072,16 @@ function groupPaymentHistory(stays){
     groupsByDate.map(({entry,amount,rows})=>'<details><summary>'+escape(entry.at.slice(0,16))+' UTC · '+
       currency(amount)+' · '+t(entry.method)+(entry.reference?' · '+escape(entry.reference):'')+'</summary>'+
       '<p>'+escape(entry.batchId)+(reversed.has(entry.batchId)?' · '+t('groupPaymentReversed'):'')+'</p><ul>'+rows.map(({stay,amount})=>{
-        const label=state.resources.find(r=>r.id===stay.resourceId)?.label||t('unassigned');
+        const label=state.resources.find(r=>r.propertyId===propertyId&&r.id===stay.resourceId)?.label||t('unassigned');
         return '<li>'+escape(label)+' · '+escape(stay.start)+' → '+escape(stay.end)+' · '+currency(amount)+
           ' <button type="button" data-open-stay="'+escape(stay.id)+'">'+t('details')+'</button></li>';
-      }).join('')+'</ul>'+(!reversed.has(entry.batchId)&&can('undo_reservation_payment')&&rows.every(({stay})=>!stay.folioClosed&&!stay.splitBills)?
+      }).join('')+'</ul>'+(!partialScope&&!reversed.has(entry.batchId)&&can('undo_reservation_payment')&&rows.every(({stay})=>!stay.folioClosed&&!stay.splitBills)?
         '<form data-undo-group-payment="'+escape(entry.batchId)+'"><label>'+t('folioReopenReason')+'<input name="reason" required maxlength="500"></label><button>'+t('undo_reservation_payment')+'</button></form>':'')+'</details>').join('')+'<p role="alert" id="group-payment-history-error"></p></section>';
 }
 function folioCreditPanel(stays){
   const eligible=stays.filter(o=>!o.folioClosed&&!o.splitBills&&!o.arMoves?.length);
   const from=eligible.filter(o=>folio(o).due<0),to=eligible.filter(o=>folio(o).due>0);
-  const label=o=>state.resources.find(r=>r.id===o.resourceId)?.label||t('unassigned');
+  const label=o=>state.resources.find(r=>r.propertyId===propertyId&&r.id===o.resourceId)?.label||t('unassigned');
   const options=orders=>orders.map(o=>'<option value="'+escape(o.id)+'">'+escape(label(o))+
     ' · '+escape(o.start)+' · '+escape(o.id.slice(0,8))+' · '+currency(Math.abs(folio(o).due))+'</option>').join('');
   const reversed=new Set(stays.flatMap(o=>(o.folioTransfers||[]).map(row=>row.reverses).filter(Boolean)));
@@ -2089,8 +2089,9 @@ function folioCreditPanel(stays){
   const entries=stays.flatMap(o=>(o.folioTransfers||[]).filter(row=>row.amount>0&&!row.reverses));
   const history=entries.length?'<h3>'+t('transfer_folio_credit')+'</h3><ul>'+entries.map(row=>{
     const source=stays.find(o=>o.id===row.fromId), target=stays.find(o=>o.id===row.toId);
-    return '<li>'+escape(row.businessDate)+' · '+escape(source?label(source):row.fromId)+' → '+
-      escape(target?label(target):row.toId)+' · '+currency(row.amount)+' · '+escape(row.reason)+
+    const other=rateLabel('其他授权范围','Outside your room types','Di luar jenis bilik anda');
+    return '<li>'+escape(row.businessDate)+' · '+escape(source?label(source):row.partialScope?other:row.fromId)+' → '+
+      escape(target?label(target):row.toId)+' · '+currency(row.amount)+' · '+escape(row.reason||'')+
       (reversed.has(row.id)?' · '+t('groupPaymentReversed'):'')+
       (can('transfer_folio_credit')&&eligible.includes(source)&&eligible.includes(target)&&latest(source)?.id===row.id&&latest(target)?.id===row.id?
         '<form data-credit-reverse="'+escape(row.id)+'" data-from="'+escape(row.fromId)+'" data-to="'+escape(row.toId)+'"><label>'+t('folioReopenReason')+'<input name="reason" maxlength="500" required></label><button>'+t('reverseFolioCredit')+'</button></form>':'')+'</li>';
@@ -2107,7 +2108,7 @@ function groupPaymentForm(stays){
   const eligible=stays.filter(stay=>!stay.folioClosed&&!stay.splitBills&&folio(stay).due>0);
   if(!can('payment_reservation')||eligible.length<2)return '';
   const allocations=eligible.map((stay,index)=>{
-    const label=state.resources.find(r=>r.id===stay.resourceId)?.label||t('unassigned');
+    const label=state.resources.find(r=>r.propertyId===propertyId&&r.id===stay.resourceId)?.label||t('unassigned');
     const due=folio(stay).due;
     return '<label>'+escape(label)+' · '+(index+1)+' · '+stay.start+' → '+stay.end+' · '+currency(due)+
       '<input type="number" step=".01" min="0" max="'+(due/100)+'" value="0" required data-payment-stay="'+escape(stay.id)+'"></label>';
@@ -2122,13 +2123,18 @@ function openReservation(id){
   const parent=state.reservations.find(r=>r.id===id&&r.propertyId===propertyId);if(!parent)return;
   const summary=reservationSummary(state,parent,folio);$('#detail-dialog').close();
   const pending=summary.stays.filter(stay=>!stay.folioClosed);
-  const canBatch=summary.stays.length>1&&can('settle_reservation');
+  const scopeNotice=parent.partialScope?`<p role="status" class="badge" data-limited-reservation>${rateLabel(
+    '仅显示获授权的住宿项和小计。整单结账与合并收款冲销需查看完整订单。',
+    'Only permitted stays and subtotals are shown. Settling the reservation or reversing a group receipt requires access to the full booking.',
+    'Hanya penginapan dan jumlah kecil yang dibenarkan dipaparkan. Akses kepada seluruh tempahan diperlukan untuk penyelesaian penuh atau pembalikan terimaan berkumpulan.'
+  )}</p>`:'';
+  const canBatch=!parent.partialScope&&summary.stays.length>1&&can('settle_reservation');
   const ready=pending.length>0&&pending.every(stay=>{
     const totals=folio(stay);
     return !stay.splitBills&&totals.due===0&&totals.deposit===0;
   });
   const batch=canBatch&&pending.length?'<p>'+t('batchSettlementNote')+'</p><button id="settle-reservation" '+(ready?'':'disabled')+'>'+t('settle_reservation')+'</button><p role="alert" id="batch-settle-error"></p>':'';
-  openUtility('reservationDetails',`<h3>${escape(parent.guest)}</h3><p>${t(parent.bookingKind)} ${escape(parent.companyName||'')}</p><p>${t('reservationNo')}: ${escape(parent.id)}</p><div class="folio-grid">${Object.entries(summary.totals).map(([key,value])=>`<div><span>${t(key)}</span><strong>${currency(value)}</strong></div>`).join('')}</div><div class="actions">${['box_stays','restore_stays'].map(action=>`<button data-parent-box="${action}" ${can(action)&&summary.stays.some(o=>o.status==='confirmed'&&!o.locked&&isBoxed(o)===(action==='restore_stays'))?'':'disabled'}>${t(action)}</button>`).join('')}</div>${groupPaymentForm(summary.stays)}${groupPaymentHistory(summary.stays)}${folioCreditPanel(summary.stays)}${batch}<h3>${t('partialState')}</h3><p>${t('openBalances')}: ${summary.unsettledStays}</p><p>${Object.entries(summary.counts).map(([key,value])=>`${t(key)}: ${value}`).join(' · ')}</p>${summary.stays.map(stay=>`<section class="stay-card"><div class="panel-head"><strong>${escape(state.resources.find(r=>r.id===stay.resourceId)?.label||t('unassigned'))}</strong><button data-open-stay="${escape(stay.id)}">${t('details')}</button></div><p>${stay.start} ${escape(stay.arrivalTime||'15:00')} → ${stay.end} ${escape(stay.departureTime||'12:00')} · ${t(stay.status)} · ${t(inventoryState(stay))}</p><p>${t('guestCount')}: ${(stay.adults||1)+(stay.children||0)+(stay.infants||0)} · ${t('charge')}: ${currency(folio(stay).charge)} · ${t('due')}: ${currency(folio(stay).due)}</p></section>`).join('')}<h3>${t('reminders')}</h3><p class="muted">${t('reminderNote')}</p>${parent.reminders.map(r=>`<p>${escape(r.when)} · ${escape(r.text)}</p>`).join('')}`);
+  openUtility('reservationDetails',`<h3>${escape(parent.guest)}</h3>${scopeNotice}<p>${t(parent.bookingKind)} ${escape(parent.companyName||'')}</p><p>${t('reservationNo')}: ${escape(parent.id)}</p><div class="folio-grid">${Object.entries(summary.totals).map(([key,value])=>`<div><span>${t(key)}</span><strong>${currency(value)}</strong></div>`).join('')}</div><div class="actions">${['box_stays','restore_stays'].map(action=>`<button data-parent-box="${action}" ${can(action)&&summary.stays.some(o=>o.status==='confirmed'&&!o.locked&&isBoxed(o)===(action==='restore_stays'))?'':'disabled'}>${t(action)}</button>`).join('')}</div>${groupPaymentForm(summary.stays)}${groupPaymentHistory(summary.stays,parent.partialScope)}${folioCreditPanel(summary.stays)}${batch}<h3>${t('partialState')}</h3><p>${t('openBalances')}: ${summary.unsettledStays}</p><p>${Object.entries(summary.counts).map(([key,value])=>`${t(key)}: ${value}`).join(' · ')}</p>${summary.stays.map(stay=>`<section class="stay-card"><div class="panel-head"><strong>${escape(state.resources.find(r=>r.propertyId===propertyId&&r.id===stay.resourceId)?.label||t('unassigned'))}</strong><button data-open-stay="${escape(stay.id)}">${t('details')}</button></div><p>${stay.start} ${escape(stay.arrivalTime||'15:00')} → ${stay.end} ${escape(stay.departureTime||'12:00')} · ${t(stay.status)} · ${t(inventoryState(stay))}</p><p>${t('guestCount')}: ${(stay.adults||1)+(stay.children||0)+(stay.infants||0)} · ${t('charge')}: ${currency(folio(stay).charge)} · ${t('due')}: ${currency(folio(stay).due)}</p></section>`).join('')}<h3>${t('reminders')}</h3><p class="muted">${t('reminderNote')}</p>${parent.reminders.map(r=>`<p>${escape(r.when)} · ${escape(r.text)}</p>`).join('')}`);
   $('#utility-body').querySelectorAll('[data-undo-group-payment]').forEach(form=>form.onsubmit=async event=>{
     event.preventDefault();
     try{
@@ -2216,7 +2222,7 @@ function matchingReservations(){
     for(const o of group.stays)allowed.add(o.id);
   }
   for(const r of state.reservations){
-    if(r.propertyId===propertyId)include({id:r.id,parent:true,guest:r.guest,stays:r.stayIds.map(id=>byId.get(id)).filter(Boolean)});
+    if(r.propertyId===propertyId)include({id:r.id,parent:true,partialScope:r.partialScope,guest:r.guest,stays:r.stayIds.map(id=>byId.get(id)).filter(Boolean)});
   }
   for(const o of stays)if(!o.reservationId)include({id:o.id,parent:false,guest:o.guest,stays:[o]});
   return {groups,details:matches.filter(o=>allowed.has(o.id))};
@@ -2257,6 +2263,7 @@ function reservationList(){
     <span class="head-actions"><button data-list-reset>${L('重置筛选','Reset filters','Tetapkan semula penapis')}</button><button data-order-columns>${t('columnSettings')}</button><button data-order-export>${L('导出明细','Export','Eksport')}</button></span></div>
     <div class="order-tabs" role="tablist">${orderTabs.map(id=>`<button role="tab" aria-selected="${orderFilters.tab===id}" data-order-tab="${id}">${t(id)}</button>`).join('')}</div>
     ${reservationFilters()}
+    ${visible.some(g=>g.partialScope)?`<p data-scope-totals>${L('列表含部分可见的整单。金额和导出只含获授权的住宿项。','Some reservations are partially visible. Totals and exports include only permitted stays.','Sesetengah tempahan hanya dapat dilihat sebahagian. Jumlah dan eksport merangkumi penginapan yang dibenarkan sahaja.')}</p>`:''}
     ${renderOrderTable(visible,selectedColumns,{lang,folio,currency,t,propertyId,resources:state.resources,roomTypes:state.roomTypes,ratePlans:state.ratePlans,roomGroups:displayPreferences().groups||[]})}
     ${visible.length?'':`<p class="empty">${t('empty')}</p>`}
     ${pages>1?`<div class="head-actions"><button data-list-page="-1" ${orderPage===1?'disabled':''}>${L('上一页','Previous','Sebelumnya')}</button><span>${orderPage} / ${pages}</span><button data-list-page="1" ${orderPage===pages?'disabled':''}>${L('下一页','Next','Seterusnya')}</button></div>`:''}</section>`;
@@ -3032,7 +3039,8 @@ $('#detail-body').addEventListener('click',event=>{
  const stay=state.orders.find(o=>o.id===button.dataset.reservationHistory&&o.propertyId===propertyId);if(!stay)return;
  const siblings=state.orders.filter(o=>o.propertyId===propertyId&&(stay.reservationId?o.reservationId===stay.reservationId:o.id===stay.id));
  const ids=new Set(siblings.map(o=>o.id));
- openUtility(rateLabel('整单住宿与日志','Reservation stays and history','Penginapan dan sejarah tempahan'),`<section data-reservation-history-query><p>${siblings.map(o=>escape(staffReportValue('orderId',o.id,state,lang)+' · '+o.start+' → '+o.end+' · '+o.status+' · '+(staffReportValue('resourceId',o.resourceId,state,lang)||'—'))).join('<br>')}</p><table><tbody>${state.audit.filter(a=>a.propertyId===propertyId&&(ids.has(a.orderId)||a.reservationId&&a.reservationId===stay.reservationId)).map(a=>`<tr><td>${escape(a.at)}</td><td>${escape(a.actor)}</td><td>${escape(a.type)}</td><td>${escape(a.orderId||'')}</td></tr>`).join('')}</tbody></table></section>`);
+ const scoped=reportScope(state,propertyId);
+ openUtility(rateLabel('整单住宿与日志','Reservation stays and history','Penginapan dan sejarah tempahan'),`<section data-reservation-history-query><p>${siblings.map(o=>escape(staffReportValue('orderId',o.id,scoped,lang)+' · '+o.start+' → '+o.end+' · '+o.status+' · '+(staffReportValue('resourceId',o.resourceId,scoped,lang)||'—'))).join('<br>')}</p><table><tbody>${state.audit.filter(a=>a.propertyId===propertyId&&(ids.has(a.orderId)||a.stayIds?.some(id=>ids.has(id))||a.reservationId&&a.reservationId===stay.reservationId)).map(a=>`<tr><td>${escape(a.at)}</td><td>${escape(a.actor)}</td><td>${escape(a.type)}</td><td>${escape(a.orderId||'')}</td></tr>`).join('')}</tbody></table></section>`);
 });
 
 $('#content').addEventListener('click',event=>{

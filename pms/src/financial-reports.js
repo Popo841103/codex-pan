@@ -913,7 +913,8 @@ export function parityReport(state,q){
    const resources=saleResources(state,q.propertyId).filter(r=>r.roomTypeId===type.id),stays=allOrders.filter(o=>o.roomTypeId===type.id),active=stays.filter(o=>occupiesInventory(o)&&o.start<=date&&(o.end>date||o.status==='checked_in'&&o.end<=q.businessDate&&date>=q.businessDate));
    const blocks=(state.blocks||[]).filter(b=>b.propertyId===q.propertyId&&b.start<=date&&b.end>date);
    const blocked=(r,kind)=>blocks.some(b=>(b.blockType||'maintenance')===kind&&r.atoms.some(a=>b.atoms.includes(a)));
-   const shared=resources.filter(r=>allOrders.some(o=>o.resourceId!==r.id&&occupiesInventory(o)&&o.start<=date&&(o.end>date||o.status==='checked_in'&&o.end<=q.businessDate&&date>=q.businessDate)&&saleResources(state,q.propertyId).some(u=>u.id===o.resourceId&&u.atoms.some(a=>r.atoms.includes(a)))));
+   const otherOccupancy=(state.sharedOccupancy||[]).filter(row=>!row.provisional&&row.propertyId===q.propertyId&&row.start<=date&&(row.end>date||row.inHouse&&row.end<=q.businessDate&&date>=q.businessDate));
+   const shared=resources.filter(r=>otherOccupancy.some(row=>row.atoms.some(a=>r.atoms.includes(a)))||allOrders.some(o=>o.resourceId!==r.id&&occupiesInventory(o)&&o.start<=date&&(o.end>date||o.status==='checked_in'&&o.end<=q.businessDate&&date>=q.businessDate)&&saleResources(state,q.propertyId).some(u=>u.id===o.resourceId&&u.atoms.some(a=>r.atoms.includes(a)))));
    const units=list=>new Set(list.map(o=>o.resourceId||o.id)).size;
    rows.push({date,roomTypeId:type.id,productId:type.productId,capacity:resources.length,sellable:resources.filter(r=>!blocked(r,'maintenance')&&!blocked(r,'out_of_service')&&!shared.includes(r)).length,occupied:units(active),staying:units(active.filter(o=>o.end!==date)),departing:stays.filter(o=>!isBoxed(o)&&o.status!=='cancelled'&&o.end===date).length,arriving:stays.filter(o=>occupiesInventory(o)&&o.start===date).length,unassigned:active.filter(o=>!o.resourceId).length,boxed:stays.filter(o=>isBoxed(o)&&o.start<=date&&o.end>date).length,cancelled:stays.filter(o=>o.status==='cancelled'&&o.start<=date&&o.end>date).length,hold:resources.filter(r=>blocked(r,'hold')).length,maintenance:resources.filter(r=>blocked(r,'maintenance')).length,outOfService:resources.filter(r=>blocked(r,'out_of_service')).length,linkedClosed:shared.length,clean:resources.filter(r=>r.cleaning==='clean').length,dirty:resources.filter(r=>r.cleaning==='dirty').length,available:rateAvailability(state,q.propertyId,type.id,date,q.businessDate),channelOccupied:allSource?units(active):units(active.filter(o=>o.source===q.source))});
   }
@@ -1202,7 +1203,11 @@ export function occupancyIcal(state,{propertyId,resourceId,from,to}){
  // Overdue in-house stays also have no known future departure interval.
  if(relevant.some(o=>!o.resourceId)||orders.some(o=>o.status==='checked_in'&&o.end<=to))throw Error('ical_unresolved');
  const rows=relevant.filter(o=>overlaps(resources.find(r=>r.id===o.resourceId)?.atoms)).map(o=>({start:o.start,end:o.end}));
- for(const block of state.blocks||[])if(block.propertyId===propertyId&&block.start<=to&&block.end>from&&overlaps(block.atoms))rows.push({start:block.start,end:block.end});
+ for(const slot of state.sharedOccupancy||[]){
+  if(slot.propertyId!==propertyId||!overlaps(slot.atoms))continue;
+  if(slot.inHouse&&slot.end<=to||slot.provisional&&slot.start<=to&&slot.end>from)throw Error('ical_unresolved');
+ }
+ for(const block of [...(state.blocks||[]),...(state.sharedOccupancy||[])])if(block.propertyId===propertyId&&block.start<=to&&block.end>from&&overlaps(block.atoms))rows.push({start:block.start,end:block.end});
  const unique=[...new Map(rows.map(r=>[r.start+'|'+r.end,r])).values()];
  const compact=d=>d.replaceAll('-','');
  return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//JOVIAN//Occupancy fixture//EN',...unique.flatMap(r=>['BEGIN:VEVENT',`UID:occupancy-${icalUid(propertyId+'|'+resourceId+'|'+r.start+'|'+r.end)}@jovian.invalid`,'DTSTAMP:20000101T000000Z',`DTSTART;VALUE=DATE:${compact(r.start)}`,`DTEND;VALUE=DATE:${compact(r.end)}`,'SUMMARY:Unavailable','END:VEVENT']),'END:VCALENDAR',''].join('\r\n');

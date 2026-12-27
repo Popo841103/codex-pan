@@ -5,6 +5,7 @@ import {readFileSync,writeFileSync} from 'node:fs';
 import {dirname,posix,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {seed,apply} from '../src/demo-store.js';
+import {offlineRoomFixture} from './room-scope-fixture.mjs';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const read=path=>readFileSync(resolve(root,path),'utf8');
 const imports={};
@@ -31,6 +32,8 @@ const room=state.resources.find(r=>r.productId==='room').roomTypeId,bed=state.re
 for(const [code,name,roomTypeIds,extra] of [['STD','Standard',[room,bed]],['WK','Week',[room]],['DER','Linked',[room],{parentCode:'STD',adjustmentMode:'percent',adjustment:1000}]]){
   state=apply(state,{type:'rate_plan_save',propertyId,id:'fixture-'+code,at:'2027-01-01T00:00:00Z',actor:'offline-test',code,name,roomTypeIds,...extra});
 }
+const visible=offlineRoomFixture();
+state.orders.push(...visible.orders);state.reservations.push(visible.reservation);
 function offlineTest(initial,entry){
   if(location.protocol!=='file:')throw Error('Offline files only');
   let step='start';
@@ -165,6 +168,17 @@ function offlineTest(initial,entry){
     click('[data-list-reset]');
     input('#list-room','TEST-KL-R1');
     assert(document.querySelectorAll('#content tbody tr').length===1);
+    step='limited reservation';
+    click('[data-order-tab=all]');
+    click('[data-list-reset]');
+    const partial=data().reservations.find(r=>r.partialScope);
+    assert(partial&&partial.stayIds.length===2);
+    click(`[data-open-reservation="${partial.id}"]`);
+    assert(get('#utility-body [data-limited-reservation]').textContent.trim());
+    assert(document.querySelectorAll('#utility-body .stay-card').length===2);
+    assert(!document.querySelector('#settle-reservation'));
+    assert(get('#utility-body').textContent.includes('175.50')&&!get('#utility-body').textContent.includes('248.75'));
+    get('#utility-dialog').close();
     step='draft';
     click('#new');
     input('[data-row="0"] [data-field=end]','2028-01-02');
@@ -192,7 +206,7 @@ function offlineTest(initial,entry){
     click('[data-item-apply]');
     assert(get('#reservation-total').textContent.includes('157.75'));
     for(const k of ['orders','resources','blocks'])assert(JSON.stringify(data()[k])===JSON.stringify(initial[k]));
-    status('PASS | '+(navigator.userAgent.includes('Edg/')?'Edge':'Chromium')+' | shortcuts | colour | 20 changes | 6 tabs | 152.50 + 5.25 | room 120.00 | receipt 35.25');
+    status('PASS | '+(navigator.userAgent.includes('Edg/')?'Edge':'Chromium')+' | scope 175.50 | shortcuts | 20 changes | 6 tabs | 152.50 + 5.25 | room 120.00 | receipt 35.25');
   }
   run().catch(e=>status('FAIL '+step+' '+e.name+' '+String(e.message).slice(0,90)));
 }

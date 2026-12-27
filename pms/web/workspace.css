@@ -800,3 +800,16 @@ main td button,dialog td button{white-space:nowrap}
 [data-receipt-totals] strong{display:block;font-size:18px;margin:6px 0 0;font-variant-numeric:tabular-nums}
 [data-parity-results] td,[data-parity-results] th{white-space:nowrap;font-variant-numeric:tabular-nums}
 [data-room-charge-totals]{line-height:1.9;font-variant-numeric:tabular-nums}
+#utility-body [data-limited-reservation],[data-scope-totals]{
+ display:block;max-width:100%;white-space:normal;overflow-wrap:anywhere;
+ background:var(--brand-soft);color:var(--brand-link);padding:10px 12px;
+ border-inline-start:3px solid currentColor;border-radius:4px;line-height:1.6;
+}
+#utility-body .folio-grid{grid-template-columns:repeat(auto-fit,minmax(min(152px,100%),1fr))}
+#utility-body .folio-grid>div:last-child{grid-column:auto;min-height:72px;padding:12px 14px}
+#utility-body .folio-grid strong{white-space:normal;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+@media(max-width:520px){
+ #utility-body .folio-grid{grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr));gap:8px}
+ #utility-body .folio-grid>div,#utility-body .folio-grid>div:last-child{padding:10px}
+ #utility-body .folio-grid strong{font-size:16px!important}
+}

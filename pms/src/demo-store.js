@@ -361,7 +361,13 @@ export function preview(state, propertyId) {
     });
   });
   const available = new Set(saleResources(state, propertyId).map(r => r.id));
-  return planInventory({ propertyId, resources: state.resources.filter(r => r.propertyId === propertyId).map(r => ({ ...r, archived: !available.has(r.id) })), demands, blocks: state.blocks.filter(b => b.propertyId === propertyId) }).map(p=>({...p,demandId:owners.get(p.demandId)}));
+  // Read-only occupation of shared atoms by other room types carries no
+  // stay reference. Reserve it in the planner and shade it on the calendar.
+  const shared=(state.sharedOccupancy||[]).filter(row=>row.propertyId===propertyId);
+  const blocks=state.blocks.filter(b=>b.propertyId===propertyId).concat(shared);
+  const plan=planInventory({propertyId,resources:state.resources.filter(r=>r.propertyId===propertyId)
+    .map(r=>({...r,archived:!available.has(r.id)})),demands,blocks});
+  return plan.map(p=>({...p,demandId:owners.get(p.demandId)})).concat(shared);
 }
 // Mutations are copy-on-write: a failed operation leaves the original state intact.
 // Shared mode wraps this pure reducer in Store's authorized database transaction.

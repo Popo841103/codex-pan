@@ -7,6 +7,7 @@ import {randomUUID} from 'node:crypto';
 import {Store} from '../server/store.js';
 import {makeServer} from '../server/http.js';
 import {localDay,addDays} from '../src/dashboard.js';
+import {mixedRoomFixture} from './room-scope-fixture.mjs';
 const {chromium}=await import(pathToFileURL(resolve(process.argv[2])).href);
 const output=resolve(process.argv[3]);
 mkdirSync(output,{recursive:true});
@@ -204,6 +205,38 @@ try{
   assert.deepEqual(errors,[]);
   const after=store.read(user);
   for(const key of ['orders','revisions','blocks','resources','businessDates'])assert.deepEqual(after[key],before[key]);
+  const {username,password:deskPass,reservation}=mixedRoomFixture(store,user,today,addDays(today,1));
+  const original=store.read(user);
+  const desk=await browser.newPage({viewport:{width:1440,height:940},serviceWorkers:'block'});
+  await desk.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
+  desk.on('pageerror',e=>errors.push(e.message));desk.setDefaultTimeout(12000);
+  await desk.goto(base+'/web/');
+  await desk.fill('#login-form [name=username]',username);
+  await desk.fill('#login-form [name=password]',deskPass);
+  await desk.click('#login-form button');await desk.click('[data-property="TEST-KL"]');
+  await desk.click('#global-nav [data-view=orders]');
+  await desk.locator('[data-scope-totals]').waitFor({state:'visible'});
+  await desk.click(`[data-open-reservation="${reservation.id}"]`);
+  const message=desk.locator('#utility-dialog [data-limited-reservation]');
+  await message.waitFor({state:'visible'});
+  assert.equal(await desk.locator('#utility-dialog .stay-card').count(),2);
+  assert.equal(await desk.locator('#settle-reservation').count(),0);
+  const content=await desk.locator('#utility-body').textContent();
+  assert.match(content,/175\.50/);assert.doesNotMatch(content,/73\.25|248\.75|TEST B1/);
+  await desk.screenshot({path:join(output,'visible-stays.png'),animations:'disabled'});
+  await desk.setViewportSize({width:390,height:844});
+  await message.scrollIntoViewIfNeeded();
+  assert(await message.evaluate(el=>el.getBoundingClientRect().right<=innerWidth&&el.scrollWidth<=el.clientWidth+1),'scope notice overflows');
+  assert.equal(await desk.locator('#utility-body .folio-grid strong').count(),4);
+  assert(await desk.locator('#utility-body .folio-grid>div').evaluateAll(cards=>
+    cards.every(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=innerWidth)
+  ),'mobile reservation amounts must fit');
+  await desk.screenshot({path:join(output,'mobile-visible-stays.png'),animations:'disabled'});
+  assert.deepEqual(errors,[]);
+  assert.deepEqual(store.read(user).revisions,original.revisions);
+  assert.deepEqual(store.read(user).orders,original.orders);
+  await desk.close();
+  console.log('Scoped shared desk passed at desktop and mobile widths');
   console.log('Read-only UI walkthrough passed');
 }finally{
   await browser?.close();

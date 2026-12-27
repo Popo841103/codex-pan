@@ -1574,6 +1574,7 @@ export function dailyStayPage({state,propertyId,date,dailyGroup='product',showOc
  const onDay=r=>r.start<=date&&date<r.end;
  const blocks=state.blocks.filter(b=>b.propertyId===propertyId&&onDay(b));
  const active=(plan??dailyPlan(state,propertyId)).filter(p=>onDay(p)&&booked.has(p.demandId));
+ const sharedOccupancy=(state.sharedOccupancy||[]).filter(p=>p.propertyId===propertyId&&(onDay(p)||p.inHouse&&p.end<=date));
  const plannedType=new Map(active.map(p=>[p.demandId,units.get(p.resourceId)?.roomTypeId]));
  const states={
    clean:L('净房','Clean','Bersih'),dirty:L('脏房','Dirty','Kotor'),blocked:L('关房','Blocked','Disekat'),
@@ -1599,6 +1600,7 @@ export function dailyStayPage({state,propertyId,date,dailyGroup='product',showOc
    const list=new Set([cleaning(r)].filter(Boolean));
    for(const b of blocks)if(overlapsAtoms(r,b)){list.add('blocked');list.add(blockType(b));}
    if(r.productId==='suite')list.add('bundle');
+   if(sharedOccupancy.some(p=>overlapsAtoms(r,p)))list.add('shared');
    for(const {room,flag} of departures)if(overlapsAtoms(r,room))list.add(room.id===r.id?flag:'shared');
    for(const p of active){
      if(!overlapsAtoms(r,p))continue;
