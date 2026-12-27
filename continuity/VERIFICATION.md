@@ -1,5 +1,33 @@
 # JOVIAN PMS · 验证与发布核验清单
 
+## 2026-12-27　前台工作流复核与测试站发布
+
+[运行时 9784e8c](https://github.com/Popo841103/codex-pan/commit/9784e8c4cd78fafa2e170b70d268ecdad429ae99) 在 9e69c95 基础上增量修改。[Actions 52081369420](https://github.com/Popo841103/codex-pan/actions/runs/52081369420) 的检查与实际部署均成功。Ubuntu Node 24 通过 727/727，Python 通过 5/5。本地 Windows Node 26 通过 725/727，保留 NOBEDS 私有配置和客人加密密钥两项文件权限失败，未降低校验。Python 5/5、合成 DOM 41/41、Chromium 桌面与手机窗口检查通过。
+
+公网 /healthz 返回 HTTP 200、jovian-pms、test-only。app.js、dashboard-ui.js、reservation-ui.js、workspace-ui.js、order-columns.js、workspace.css 的页面标识与统一换行后的全文 SHA-256 均和运行时提交一致。仅核对公开资源，未通过公网读取服务端文件，未操作在线订单、账务、客人消息或门锁。
+
+从仓库根目录运行。JSDOM_API 指向已安装的 jsdom/lib/api.js，PLAYWRIGHT_API 指向 Playwright 的 index.mjs。CHROME_PATH 可指定本机 Chromium 可执行文件。浏览器验证仅使用本地内存库和一次性浏览器上下文。
+
+```bash
+(cd pms && node --test)
+python3 -m unittest discover -s pms/test -p 'test_*.py' -v
+for file in pms/verification/dom-*.mjs pms/verification/communications-dom.mjs
+do
+  node "$file" "$JSDOM_API" || exit 1
+done
+node pms/verification/dom-folio-split.mjs "$JSDOM_API" --amend
+node pms/verification/dom-folio-split.mjs "$JSDOM_API" --lines
+node pms/verification/browser-ui-review.mjs "$PLAYWRIGHT_API" ../outputs/JOVIAN-ui-review
+# 先确认目标提交的 Actions 已部署，再用同一提交的文件核对测试站
+node pms/verification/verify-ui-review.mjs
+```
+
+新增 DOM 覆盖 dom-home-parity、dom-day-parity、dom-bulk-parity、dom-composer-parity、dom-settings-parity。旧脚本更新了当前数据中心的导航、角色门店复选框、姓名拆栏、异步回显时序及 32 个对照视图的断言。权限及业务校验仍保留。
+
+[证据边界和页面矩阵](../docs/pms/smartorder-ui-review-2026-12-27.md)。部署后检查仅证实健康与静态资源。已登录业务写入、真实第三方服务及 SmartOrder 真实表单提交均未测试。
+
+---
+
 最新批次18（2026-11-11）：运行时 `27a8ec0`；Actions `43003098392` 测试及实际部署成功，Node24 **620/620**、Python **5/5**、DOM/通讯/分账 **36/36**。按每把锁完整有效窗口生成合成码，17:00后至次日05:00缓冲期可生成/重开显示，到期拒绝；线上41资源及sage/字标/Logo核验通过。详见本文末批次18节与 `pms/verification/batch18-passcode-window.md`。
 
 最新批次16（2026-11-11）：功能 `962a04d`、样式 `a2f36bf`、最终测试/发布 `cea399d362cdbfedb5ddb1dd416d739900285296`；Actions `42998081874` 测试及实际部署成功，Node24 **614/614**、Python **5/5**、DOM/通讯/分账 **36/36**。已提供智能锁集成设置、19品牌入口、TTLock合成绑定/加密测试密码与房卡帮助；真实锁云端/硬件/开门均未接入，9.12及9.15仍部分。详情见本文末尾批次16节及 `pms/verification/batch16-smart-lock.md`。

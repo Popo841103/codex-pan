@@ -1,5 +1,17 @@
 # JOVIAN WorkBuddy continuation — 2026-11-11
 
+## 2026-12-27　前台工作流复核与测试站发布
+
+[运行时 9784e8c](https://github.com/Popo841103/codex-pan/commit/9784e8c4cd78fafa2e170b70d268ecdad429ae99) 在 9e69c95 基础上增量修改。[Actions 52081369420](https://github.com/Popo841103/codex-pan/actions/runs/52081369420) 的检查与实际部署均成功。Ubuntu Node 24 通过 727/727，Python 通过 5/5。本地 Windows Node 26 通过 725/727，保留 NOBEDS 私有配置和客人加密密钥两项文件权限失败，未降低校验。Python 5/5、合成 DOM 41/41、Chromium 桌面与手机窗口检查通过。
+
+公网 /healthz 返回 HTTP 200、jovian-pms、test-only。app.js、dashboard-ui.js、reservation-ui.js、workspace-ui.js、order-columns.js、workspace.css 的页面标识与统一换行后的全文 SHA-256 均和运行时提交一致。仅核对公开资源，未通过公网读取服务端文件，未操作在线订单、账务、客人消息或门锁。
+
+[逐页调研及 24 项报表定位](docs/pms/smartorder-ui-review-2026-12-27.md) 记录本次只读实见与旧记录的区别。首页营业总览进数据中心，流水汇总进财务，房情表进房型汇总，夜审仍进工作台。日历提供房型多选及分步批量操作，单日房态增加四队列和房床卡。新增订单按住宿项显示手工和计划报价，未完成批量草稿时不允许直接提交。字段设置增加四列，前台规则整理为五个页签。现有权限目录补显 rate_plan_update，不修改角色授权。
+
+本次未加载 REA。因客人消息浮窗未截取 SmartOrder 页面，空白新增订单依据 10 月和 11 月记录。下一步需在脱敏环境核对空白新增的最新样式、批量下一步、报表明细及受限配置。保留独立品牌、已有金额和夜审保护，未验证 NOBEDS、支付、TTHotel 实连。
+
+---
+
 最新批次18（2026-11-11）：运行时 `27a8ec0`；Actions `43003098392` 测试及实际部署成功，Node24 **620/620**、Python **5/5**、DOM/通讯/分账 **36/36**。按每把锁完整有效窗口生成合成码，17:00后至次日05:00缓冲期可生成/重开显示，到期拒绝；线上41资源及sage/字标/Logo核验通过。详见本文末批次18节与 `pms/verification/batch18-passcode-window.md`。
 
 最新批次17（2026-11-11）：运行时 `e9e4c57`；Actions `42999835806` 测试/实际部署成功，Node24 **617/617**、Python **5/5**、DOM/通讯/分账 **36/36**。六项智能锁UI及小时密码窗口修复完成；线上41资源一致、sage/字标/官方黑Logo保留；远程拒绝、无云端/外发密码，9.12仍部分。详见本文末批次17节与 `pms/verification/batch17-smart-lock-fixes.md`。
