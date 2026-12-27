@@ -1462,7 +1462,48 @@ export function roomTypeSummary({state,propertyId,date,plan,lang,t,escape:esc}){
     'Availability excludes occupied, held and blocked units. Rooms, beds and suites may share inventory. In-house includes departures due today. Cleaning status is current.',
     'Ketersediaan menolak unit ditempah, dipegang dan disekat. Bilik, katil dan suite boleh berkongsi inventori. Penginap termasuk yang akan berlepas hari ini. Kebersihan ialah status semasa.')}</p></section>`;
 }
-export function dailyStayPage({state,propertyId,date,query='',status='',roomType='',roomGroup='',source='',roomState='',queue='',lang,escape:esc,t=k=>k,plan}){
+// A view selects its grouping independently. Both views use the property's
+// existing display ranks. Never sort the inventory or the preference lists in place.
+export function roomDisplayOrder(state,propertyId,mode='product'){
+ const pref=state.properties?.find(p=>p.id===propertyId)?.displayPreferences||{};
+ const ranks=ids=>new Map((ids||[]).map((id,index)=>[id,index]));
+ const typeRanks=ranks(pref.roomTypeOrder),roomRanks=ranks(pref.roomOrder),groupRanks=ranks(pref.groupOrder);
+ const byGroup=new Map((pref.groups||[]).flatMap(g=>g.roomIds.map(id=>[id,g])));
+ const local=rows=>new Map((rows||[]).filter(r=>r.propertyId===propertyId).map(r=>[r.id,r]));
+ const rooms=local(state.physicalRooms),types=local(state.roomTypes);
+ const compare=new Intl.Collator('en',{numeric:true}).compare;
+ // When labels collate equally (e.g. 2 and 02), compare the keys too so each
+ // rowspan on the calendar still covers one uninterrupted group.
+ const key=(a,b)=>a===b?0:compare(a,b)||(a<b?-1:1);
+ const ranked=(map,a,b)=>(map.get(a)??map.size)-(map.get(b)??map.size);
+ const room=r=>r.roomId||r.id;
+ const roomLabel=r=>rooms.get(room(r))?.label||(!r.roomId&&r.label)||room(r);
+ const type=r=>r.roomTypeId||r.productId+'-'+r.gender;
+ return (a,b)=>{
+   const x=room(a),y=room(b);
+   if(mode==='group'){
+     const ga=byGroup.get(x),gb=byGroup.get(y);
+     if(Boolean(ga)!==Boolean(gb))return ga?-1:1;
+     if(ga&&ga.id!==gb.id)return ranked(groupRanks,ga.id,gb.id)||compare(ga.name,gb.name)||key(ga.id,gb.id);
+   }else if(mode!=='room'){
+     const ta=type(a),tb=type(b);
+     if(ta!==tb)return ranked(typeRanks,ta,tb)||(types.get(ta)?.sortOrder||0)-(types.get(tb)?.sortOrder||0)||key(ta,tb);
+   }
+   if(x!==y)return ranked(roomRanks,x,y)||compare(roomLabel(a),roomLabel(b))||key(x,y);
+   return (a.sortOrder||0)-(b.sortOrder||0)||compare(a.label,b.label)||key(a.id,b.id);
+ };
+}
+
+export function stayDisplayName(order,showOccupant=false){
+ if(showOccupant&&Array.isArray(order.occupants)){
+   for(const person of order.occupants){
+     if(typeof person?.name==='string'&&person.name.trim())return person.name.trim();
+   }
+ }
+ return order.guest||'';
+}
+
+export function dailyStayPage({state,propertyId,date,dailyGroup='product',showOccupant=false,query='',status='',roomType='',roomGroup='',source='',roomState='',queue='',lang,escape:esc,t=k=>k,plan}){
  const L=(zh,en,ms)=>({zh,en,ms}[lang]||en);
  const all=L('全部','All','Semua'),rooms=saleResources(state,propertyId);
  const types=(state.roomTypes||[]).filter(r=>r.propertyId===propertyId);
@@ -1526,7 +1567,7 @@ export function dailyStayPage({state,propertyId,date,query='',status='',roomType
    const r=selectedUnit(o);
    return (!status||o.status===status)&&(!source||o.source===source)
       &&matchesUnit(r,r?.roomTypeId||o.roomTypeId||plannedType.get(o.id))
-      &&matchesTerm([o.id,o.reservationId,o.guest,o.email,o.phone,o.notes,o.channelOrderId,o.source,o.resourceId,r?.label]);
+      &&matchesTerm([o.id,o.reservationId,o.guest,stayDisplayName(o,showOccupant),o.email,o.phone,o.notes,o.channelOrderId,o.source,o.resourceId,r?.label]);
  });
  const selectedDay=filtered.filter(o=>o.start<=date&&departureDate(o)>=date);
  const queueLabels={arrivals:L('今日预抵','Arrivals today','Ketibaan hari ini'),departures:L('今日预离','Departures today','Berlepas hari ini'),
@@ -1534,7 +1575,7 @@ export function dailyStayPage({state,propertyId,date,query='',status='',roomType
  const queues=new Map(Object.keys(queueLabels).map(key=>[key,queueOrders({orders:selectedDay},propertyId,date,key)]));
  const orders=queues.get(queue)||selectedDay;
  const matchedRooms=new Set(orders.map(o=>selectedUnit(o)?.id).filter(Boolean));
- const cards=rooms.filter(r=>matchesUnit(r,r.roomTypeId)&&(matchedRooms.has(r.id)||(!source&&!status&&!queue&&matchesTerm([r.label,r.id]))));
+ const cards=rooms.filter(r=>matchesUnit(r,r.roomTypeId)&&(matchedRooms.has(r.id)||(!source&&!status&&!queue&&matchesTerm([r.label,r.id])))).sort(roomDisplayOrder(state,propertyId,dailyGroup));
  const select=(name,label,items,value)=>`<label>${label}<select name="${name}"><option value="">${all}</option>${items.map(([key,title])=>`<option value="${esc(key)}" ${key===value?'selected':''}>${esc(title)}</option>`).join('')}</select></label>`;
  const unitLabel=r=>typeLabel(types.find(type=>type.id===r.roomTypeId)||r);
  const queueButton=(key,label,count)=>`<button type="submit" form="daily-stay-query" data-daily-queue="${key}" aria-pressed="${queue===key}">${label} <strong>${count}</strong></button>`;
@@ -1547,13 +1588,14 @@ export function dailyStayPage({state,propertyId,date,query='',status='',roomType
     <span>${cardLabels(flags.get(r.id))||'—'}</span></article>`;
  const row=o=>{
    const r=selectedUnit(o);
-   return `<tr><td><button data-open-stay="${esc(o.id)}">${esc([o.guest,r?.label||'—'].join(' · '))}</button></td><td>${esc(o.guest)}</td>
+   const name=stayDisplayName(o,showOccupant);
+   return `<tr><td><button data-open-stay="${esc(o.id)}">${esc([name,r?.label||'—'].join(' · '))}</button></td><td>${esc(name)}</td>
      <td>${esc(r?.label||'—')}</td><td>${esc(o.source?t(o.source):'—')}</td>
      <td>${esc(o.hourly?o.start+' '+o.hourly.startTime+'–'+o.hourly.endTime:o.start+' → '+o.end)}</td>
      <td>${esc(parityLabel(o.status,lang))}</td><td>${states[cleaning(r)]||'—'}</td></tr>`;
  };
  return `<section class="panel" data-daily-stays>
-   <div class="calendar-mode"><button data-cal-view="calendar">${L('日历','Calendar','Kalendar')}</button><button class="selected" aria-current="page" disabled>${L('单日','Single day','Satu hari')}</button></div>
+   <div class="calendar-mode"><button data-cal-view="calendar">${L('日历','Calendar','Kalendar')}</button><button class="selected" aria-current="page" disabled>${L('单日','Single day','Satu hari')}</button><button type="button" data-cal-tool="display">${esc(t('displaySettings'))}</button></div>
    <h2>${L('单日房态','Daily room status','Status harian bilik')}</h2>
    <p class="muted">${L('包含当日离店，逾期在住另列。清洁显示当前状态，房间、床位与整套可能共用空间。下列状态不代表可售库存。选择日期不改营业日。','Includes departures. Overdue stays appear separately. Cleaning is current. Rooms, beds and suites may share space. Status does not indicate availability. Selecting a date leaves the business date unchanged.','Termasuk keberangkatan. Penginapan lewat disenaraikan berasingan. Kebersihan ialah keadaan semasa. Bilik, katil dan suite boleh berkongsi ruang. Status tidak menunjukkan ketersediaan. Pilihan tarikh tidak mengubah hari operasi.')}</p>
    <div class="daily-queues">${queueButton('',all,selectedDay.length)}${[...queues].map(([key,items])=>queueButton(key,queueLabels[key],items.length)).join('')}</div>
@@ -1573,7 +1615,7 @@ export function dailyStayPage({state,propertyId,date,query='',status='',roomType
    <div class="table-wrap"><table><thead><tr>${[L('住宿','Stay','Penginapan'),L('住客','Guest','Tetamu'),L('资源','Unit','Unit'),L('来源','Source','Sumber'),L('到离','Arrival / departure','Tiba / berlepas'),L('状态','Status','Status'),L('当前清洁','Current cleaning','Kebersihan semasa')].map(k=>`<th>${k}</th>`).join('')}</tr></thead>
     <tbody>${orders.map(row).join('')}</tbody></table></div>
    <h3>${L('逾期在住（不等于可售）','Overdue in-house (not availability)','Masih menginap lewat (bukan ketersediaan)')}</h3>
-   ${filtered.filter(o=>o.status==='checked_in'&&departureDate(o)<date).map(o=>`<p>${esc(o.guest)} · ${esc(selectedUnit(o)?.label||'—')}</p>`).join('')}
+   ${filtered.filter(o=>o.status==='checked_in'&&departureDate(o)<date).map(o=>`<p>${esc(stayDisplayName(o,showOccupant))} · ${esc(selectedUnit(o)?.label||'—')}</p>`).join('')}
  </section>`;
 }
 

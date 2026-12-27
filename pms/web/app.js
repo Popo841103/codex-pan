@@ -4,7 +4,7 @@ import {planDefaultAmount,previewRateBatch} from '../src/rates.js';
 import {smartLockBrands,ttLockBrand,smartLockConfig,stayLocks,smartLockName} from '../src/demo-store.js';
 import {bookingPreparationPanel,stayMorePanel} from './workspace-ui.js';
 import {auditReadPanel,rateHistoryPage} from './workspace-ui.js';
-import {internalSourcePanel,dailyStayPage,roomTypeSummary,directorySettingPage,bindFrontDeskTabs} from './workspace-ui.js';
+import {roomDisplayOrder,stayDisplayName,internalSourcePanel,dailyStayPage,roomTypeSummary,directorySettingPage,bindFrontDeskTabs} from './workspace-ui.js';
 import {channelSources,messageDrafts,isDate,importLog} from '../src/demo-store.js';
 import {importKinds,importTemplates,parseCsv,toCsv,buildImport,splitImport} from '../src/import-center.js';
 import {deskReplies,deskSettings,deskTasks,hourlyInventory,housekeepingTasks,frontDeskRules,lateCheckoutMinutes,taxSettings,tourismTaxStatus,printSettings,invoiceSettings,invoices,nextInvoiceNumber,printPapers,printDocuments} from '../src/demo-store.js';
@@ -33,7 +33,7 @@ import { Backend } from './backend.js';
 import { seed, apply, preview, folio, folioSplitLines } from '../src/demo-store.js';
 import { upgradeCatalog, saleResources, typeName } from '../src/catalog.js';
 import { catalogWords, catalogPage, bindCatalog } from './catalog-ui.js';
-import { dashboardWords, dashboardPage, shortcuts, todayOverview } from './dashboard-ui.js';
+import { dashboardWords, dashboardPage, shortcuts, bindShortcutEditor, todayOverview } from './dashboard-ui.js';
 import { queueOrders, localDay, departureDate } from '../src/dashboard.js';
 import { reservationSummary } from '../src/reservations.js';
 import { reservationWords, createComposer } from './reservation-ui.js';
@@ -64,8 +64,76 @@ const calendarLeadDays=2;
 const calendarStartFor=day=>new Date(Date.parse(day+'T00:00:00Z')-calendarLeadDays*86400000).toISOString().slice(0,10);
 let displaySource=true, displayBalance=true, displayAvailability=true, compactRows=false;
 const calendarSchemes=['status','channel','statusOnly','channelOnly'];
-let displayPrice=(()=>{try{return localStorage.getItem('jovian.calendarPrice')==='1';}catch{return false;}})();
-let calendarScheme=(()=>{try{const v=localStorage.getItem('jovian.calendarScheme');return calendarSchemes.includes(v)?v:'status';}catch{return 'status';}})();
+const displayStatuses=['confirmed','checked_in','maintenance','out_of_service','hold'];
+const statusPalette=['default','aqua','green','peach','violet','red','slate'];
+let displayPrice=false,calendarScheme='status',calendarTone='light',dailyGroup='product',showOccupant=false;
+let calendarColors={},lastDisplayKey='';
+function displayKey(){return 'jovian.calendar.v2.'+JSON.stringify([backend.user?.id||'local',propertyId]);}
+function loadCalendarDisplay(){
+  const key=displayKey();
+  if(key===lastDisplayKey)return;
+  let saved={},legacyScheme,legacyPrice=false;
+  try{
+    legacyScheme=localStorage.getItem('jovian.calendarScheme');
+    legacyPrice=localStorage.getItem('jovian.calendarPrice')==='1';
+    saved=JSON.parse(localStorage.getItem(key))||{};
+  }catch{}
+  const validGroup=value=>['product','room','group'].includes(value)?value:'product';
+  calendarGroup=validGroup(saved.group);dailyGroup=validGroup(saved.dailyGroup);
+  calendarSpan=[7,14,30].includes(saved.span)?saved.span:30;
+  calendarScheme=[saved.scheme,legacyScheme,'status'].find(s=>calendarSchemes.includes(s));
+  calendarTone=saved.tone==='dark'?'dark':'light';
+  displayPrice=typeof saved.price==='boolean'?saved.price:legacyPrice;
+  showOccupant=saved.occupants===true;
+  displaySource=saved.source!==false;displayBalance=saved.balance!==false;
+  displayAvailability=saved.availability!==false;compactRows=saved.compact===true;
+  calendarColors=Object.fromEntries(displayStatuses.map(k=>[k,statusPalette.includes(saved.colors?.[k])?saved.colors[k]:'default']));
+  lastDisplayKey=key;
+}
+function openCalendarDisplay(){
+  const key=displayKey(),L=rateLabel;
+  const select=(name,title,value,list)=>`<label>${escape(title)}<select name="${name}">${list.map(([id,label])=>`<option value="${id}" ${id===value?'selected':''}>${escape(label)}</option>`).join('')}</select></label>`;
+  const grouping=[['product',t('roomTypes')],['room',t('physicalRoom')],['group',t('roomGroups')]];
+  const hues=[L('默认','Default','Lalai'),L('青','Aqua','Hijau biru'),L('绿','Green','Hijau'),L('橙','Orange','Jingga'),L('紫','Purple','Ungu'),L('红','Red','Merah'),L('灰','Slate','Kelabu')];
+  const flags=[['price',displayPrice,t('showPrice')],['occupants',showOccupant,L('优先显示入住人','Prefer occupant name','Utamakan nama penghuni')],['source',displaySource,t('source')],['balance',displayBalance,t('due')],['availability',displayAvailability,t('dailyAvailable')],['compact',compactRows,t('compactRows')]];
+  openUtility('displaySettings',`<form id="display-form" data-calendar-preferences>
+    <div class="display-pairs">
+    ${select('group',L('日历排序','Calendar order','Susunan kalendar'),calendarGroup,grouping)}
+    ${select('dailyGroup',L('单日排序','Day view order','Susunan harian'),dailyGroup,grouping)}
+    ${select('scheme',t('colourScheme'),calendarScheme,calendarSchemes.map(v=>[v,t('scheme_'+v)]))}
+    ${select('tone',L('底色与文字','Background and text','Latar dan teks'),calendarTone,[['light',L('浅色黑字','Light, black text','Cerah, teks hitam')],['dark',L('深色白字','Dark, white text','Gelap, teks putih')]])}
+    ${select('span',t('windowDays'),calendarSpan,[7,14,30].map(n=>[n,String(n)]))}
+    <button type="button" id="open-operations-display">${t('operationsDisplay')}</button></div>
+    <fieldset class="display-pairs"><legend>${L('显示内容','Display options','Pilihan paparan')}</legend>
+    ${flags.map(([name,checked,label])=>`<label class="check-label"><input type="checkbox" name="${name}" ${checked?'checked':''}>${escape(label)}</label>`).join('')}</fieldset>
+    <details data-display-colors><summary>${L('状态颜色','Status colours','Warna status')}</summary><div class="display-pairs">
+    ${displayStatuses.map(k=>`<div data-status-sample="${k}"><span aria-hidden="true"></span>${select('color-'+k,t(k),calendarColors[k],statusPalette.map((id,i)=>[id,hues[i]]))}</div>`).join('')}</div></details>
+    <p class="muted">${L('显示偏好仅在本浏览器对当前账号和门店生效。','Display preferences apply to this account and property in this browser.','Pilihan paparan untuk akaun dan hartanah ini dalam pelayar ini sahaja.')}</p>
+    <div class="actions"><button type="button" data-display-cancel>${L('取消','Cancel','Batal')}</button><button class="primary" type="submit">${t('apply')}</button></div>
+  </form>`);
+  const form=$('#display-form'),f=form.elements;
+  const samples=()=>{
+    for(const item of form.querySelectorAll('[data-status-sample]')){
+      const color=f['color-'+item.dataset.statusSample].value;
+      item.className=`tone-${f.tone.value} status-${color}`;
+    }
+  };
+  form.onchange=samples;samples();
+  $('#open-operations-display').onclick=()=>goView('operationsDisplay');
+  form.querySelector('[data-display-cancel]').onclick=()=>$('#utility-dialog').close();
+  form.onsubmit=e=>{
+    e.preventDefault();
+    if(key!==displayKey())return $('#utility-dialog').close();
+    const next={span:Number(f.span.value),group:f.group.value,dailyGroup:f.dailyGroup.value,scheme:f.scheme.value,tone:f.tone.value,
+      colors:Object.fromEntries(displayStatuses.map(k=>[k,f['color-'+k].value])),
+      ...Object.fromEntries(flags.map(([name])=>[name,f[name].checked]))};
+    try{localStorage.setItem(key,JSON.stringify(next));}catch{$('#utility-error').textContent=t('storage');return;}
+    lastDisplayKey='';loadCalendarDisplay();
+    $('#utility-dialog').close();
+    const daily=view==='dailyStays'&&$('[data-daily-query]');
+    if(daily)daily.requestSubmit();else render();
+  };
+}
 let calendarSpan=30, calendarProduct='all', calendarGender='all', calendarRoomType='all', calendarRoomGroup='all', calendarQuery='', calendarGroup='product';
 const $ = s => document.querySelector(s);
 const t = k => words[lang][k] || k;
@@ -1011,9 +1079,11 @@ function openCheckout(orderId,{thenSettle=false}={}){
  openUtility('checkout',`<form id="checkout-review"><p>${escape(o.guest)} · ${o.start} → ${o.end}</p>${late?`<p class="warning" data-late-checkout>${rateLabel('延迟退房','Late check-out','Daftar keluar lewat')}：${rateLabel(`超过默认退房时间 ${late} 分钟，将记在订单上；如需收取延迟退房费，请在账单里另加一笔消费。`,`${late} minutes past the default check-out time. It will be recorded on the booking; add a charge to the bill if a late fee applies.`,`${late} minit lewat.`)}</p>`:''}<label>实际退房日期 / Checkout date<input name="date" type="date" value="${date}" required></label><label>提前退房房费 / Early departure pricing<select name="earlyChoice"><option value="keep">保留已约定房费 / Keep agreed total</option><option value="recompute">不收取 · 仅收已住晚数 / No fee</option><option value="half">收半日房费 / Half-day fee</option><option value="day">收全日房费 / Full-day fee</option></select></label><p>提前退房按最少一晚计费；当天离店保留一晚账期并立即释放房间。保留总价时剩余房费归入最后住宿晚；半日 / 全日房费按第一晚释放房价的一半 / 全额计入最后住宿晚。选择减少房费，请先退还预计超收款。押金须独立退清。不会自动收退款。</p><label><input type="checkbox" required name="confirmed">确认日期、价格及余额 / Confirm date, price and balance</label><button>确认退房</button></form>`);
  const form=$('#checkout-review');form.onsubmit=async event=>{event.preventDefault();const b=form.querySelector('button');b.disabled=true;try{await commit({type:'checkout',orderId,date:form.elements.date.value,earlyChoice:form.elements.earlyChoice.value,confirmed:true,checkoutReviewed:true});$('#utility-dialog').close();if(thenSettle){detailTab='bill';openDetail(orderId);$('#settle-form,#payment-form')?.scrollIntoView({block:'nearest'});}else if($('#detail-dialog').open)openDetail(orderId);}catch(error){$('#utility-error').textContent=errorText(error);}finally{b.disabled=false;}};
 }
+
 function can(action){if(!backend.shared)return true;const scoped=backend.user?.allowedActionsByProperty?.[propertyId];return !!(scoped||backend.user?.allowedActions||[]).includes(action);}
 function button(action, id, label) { return `<button ${action!=='details'&&!can(action==='release-unit'?'bulk_unblock':action)?'disabled':''} data-action="${action}" data-id="${escape(id)}">${escape(t(label||action))}</button>`; }
 function render() {
+  if(view==='calendar'||view==='dailyStays')loadCalendarDisplay();
   const channelToolsOpen = view==='channels' && $('.channel-tools')?.open;
   state=upgradeCatalog(state);
   $('#session-label').textContent=backend.shared ? (backend.user ? backend.user.username+' · '+backend.user.role : t('login')) : t('local');
@@ -1090,7 +1160,7 @@ function render() {
  else if(view==='bookingRequests') { $('#content').innerHTML=bookingRequestsPage({requests:state.bookingRequests||[],events:state.bookingRequestEvents||[],roomTypes:state.roomTypes,propertyId,can,t,escape,currency}); }
  else if(view==='dataCleanup') { $('#content').innerHTML=dataMaintenancePage({orders:state.orders,reservations:state.reservations||[],propertyId,can,t,escape}); }
   else if(view==='rates'){const from=ratePageDates.get(propertyId)||businessDate();$('#content').innerHTML='<section class="panel"><p>'+rateLabel('可售量按每日及房型独立计算，整套与床位不能相加；跨日连续库存以提交校验为准。','Availability is per day and type; suites and beds cannot be added together. Continuous stays are validated on submission.','Ketersediaan mengikut hari dan jenis; suite dan katil tidak boleh dijumlah. Penginapan berterusan disemak semasa hantar.')+'</p><div class="panel-head"><h2>'+t('rateInventory')+'</h2><div class="actions"><button data-rates-open>'+rateLabel('计划管理','Manage plans','Urus pelan')+'</button><button class="primary" data-rate-batch-open '+(can('rates_bulk_update')?'':'disabled')+'>'+rateLabel('批量更新','Bulk update','Kemas kini pukal')+'</button></div></div><label>'+rateLabel('日历开始日期','Calendar start','Tarikh mula kalendar')+'<input id="rate-page-date" type="date" value="'+escape(from)+'" required></label>'+rateCalendar(state,{propertyId,lang,start:from,currency,t,availability:(id,day)=>rateAvailability(state,propertyId,id,day,businessDate())})+'</section>';}
-  else if(view==='dailyStays') { $('#content').innerHTML=dailyStayPage({state,propertyId,date:dailyDate||businessDate(),plan,t,lang,escape}); }
+  else if(view==='dailyStays') { $('#content').innerHTML=dailyStayPage({dailyGroup,showOccupant,state,propertyId,date:dailyDate||businessDate(),plan,t,lang,escape}); }
   else if(view==='calendar') { $('#content').innerHTML = calendar(resources,orders,plan,calendarDate); } else if(view==='overview' || view==='tasks') {
     $('#content').innerHTML = (view==='overview'?stats+roomTypeSummary({state,propertyId,date,plan,lang,t,escape}):'') + ['room','bed','suite'].map(product=>`<section class="panel"><div class="panel-head"><h2>${t(product==='room'?'rooms':product==='bed'?'beds':'suite')}</h2><span class="muted">${resources.filter(r=>r.productId===product).length} ${t(product)}</span></div><div class="grid">${resources.filter(r=>r.productId===product).map(r=>{
       const b = blocked.find(b=>b.atoms.some(a=>r.atoms.includes(a)));
@@ -1324,7 +1394,9 @@ function toMinor(value) {
 function calendar(resources,orders,plan,date) {
   const auditedThrough=(state.nightAudits||[]).filter(a=>!a.propertyId||a.propertyId===propertyId).at(-1)?.businessDate;
   const days=Array.from({length:calendarSpan},(_,i)=>new Date(Date.parse(date+'T00:00:00Z')+i*86400000).toISOString().slice(0,10));
-  const matches=o=>(calendarStatus==='all'||o.status===calendarStatus)&&(calendarSource==='all'||o.source===calendarSource)&&(!calendarQuery||[o.guest,o.id,o.email,o.phone,o.notes,o.channelOrderId].join(' ').toLowerCase().includes(calendarQuery.toLowerCase()));
+  const labelFor=o=>stayDisplayName(o,showOccupant);
+  const statusColor=key=>'status-'+(calendarColors[key]||'default');
+  const matches=o=>(calendarStatus==='all'||o.status===calendarStatus)&&(calendarSource==='all'||o.source===calendarSource)&&(!calendarQuery||[o.guest,labelFor(o),o.id,o.email,o.phone,o.notes,o.channelOrderId].join(' ').toLowerCase().includes(calendarQuery.toLowerCase()));
 
   const preferences=state.properties?.find(p=>p.id===propertyId)?.displayPreferences||{};
   const groups=preferences.groups||[];
@@ -1333,20 +1405,11 @@ function calendar(resources,orders,plan,date) {
   const roomOf=r=>r.roomId||r.id;
   const memberOf=r=>membership.get(roomOf(r));
   const rank=(order,id)=>{const index=order?.indexOf(id)??-1;return index<0?Number.MAX_SAFE_INTEGER:index;};
-  const roomRank=r=>rank(preferences.roomOrder,roomOf(r));
-  const typeRank=r=>rank(preferences.roomTypeOrder,r.roomTypeId);
-  const groupRank=r=>rank(preferences.groupOrder,memberOf(r)?.id);
-  const naturalRoom=(a,b)=>a.label.localeCompare(b.label,undefined,{numeric:true});
-  const catalogType=r=>state.roomTypes?.find(t=>t.id===r.roomTypeId)?.sortOrder||0;
-  const compareRows=(a,b)=>{
-    if(calendarGroup==='room'&&preferences.roomOrder?.length)return roomRank(a)-roomRank(b)||naturalRoom(a,b);
-    if(calendarGroup==='group')return groupRank(a)-groupRank(b)||groupOf(a).localeCompare(groupOf(b))||roomRank(a)-roomRank(b)||naturalRoom(a,b);
-    return typeRank(a)-typeRank(b)||catalogType(a)-catalogType(b)||groupOf(a).localeCompare(groupOf(b),undefined,{numeric:true})||roomRank(a)-roomRank(b)||a.sortOrder-b.sortOrder||naturalRoom(a,b);
-  };
+  const compareRows=roomDisplayOrder(state,propertyId,calendarGroup);
   const matchingType=id=>calendarRoomType==='all'||(Array.isArray(calendarRoomType)?calendarRoomType.includes(id):id===calendarRoomType);
   const eligible=resources.filter(r=>(chosenGroup==='all'||(memberOf(r)?.id||'ungrouped')===chosenGroup)&&(calendarProduct==='all'||r.productId===calendarProduct)&&(calendarGender==='all'||r.gender===calendarGender)&&matchingType(r.roomTypeId));
   const groupOf=r=>calendarGroup==='group'?(memberOf(r)?.id||'ungrouped'):calendarGroup==='room'?(r.roomId||r.id):(r.roomTypeId||r.productId+'-'+r.gender);
-  const labelOf=r=>calendarGroup==='group'?(memberOf(r)?.name||t('ungrouped')):calendarGroup==='room'?(state.physicalRooms?.find(room=>room.id===r.roomId)?.label||r.label):typeName(state.roomTypes?.find(type=>type.id===r.roomTypeId),lang,r.roomTypeName||t(r.productId)+' · '+t(r.gender));
+  const labelOf=r=>calendarGroup==='group'?(memberOf(r)?.name||t('ungrouped')):calendarGroup==='room'?(state.physicalRooms?.find(room=>room.propertyId===propertyId&&room.id===r.roomId)?.label||r.label):typeName(state.roomTypes?.find(type=>type.propertyId===propertyId&&type.id===r.roomTypeId),lang,r.roomTypeName||t(r.productId)+' · '+t(r.gender));
   const visible=eligible.filter(r=>!calendarQuery&&calendarStatus==='all'&&calendarSource==='all'||orders.some(o=>matches(o)&&plan.some(p=>p.demandId===o.id&&p.resourceId===r.id))||calendarStatus==='all'&&calendarSource==='all'&&r.label.toLowerCase().includes(calendarQuery.toLowerCase())).sort(compareRows);
   // Legacy unassigned stays may have a planned resource but no stored roomTypeId.
   const typeByUnit=new Map(resources.map(r=>[r.id,r.roomTypeId]));
@@ -1375,18 +1438,18 @@ function calendar(resources,orders,plan,date) {
       // A sibling resource can share atoms with this row (whole dorm vs a bed).
       const shared=!order&&plan.some(p=>p.start<=d&&p.end>d&&p.atoms.some(a=>r.atoms.includes(a)));
       const hourlyOrders=plan.filter(p=>p.resourceId===r.id&&p.start<=d&&p.end>d).map(p=>orders.find(o=>o.id===p.demandId)).filter(o=>o?.hourly);
-      if(hourlyOrders.length){cells+=`<td class="hour-slot-cell">${hourlyOrders.sort((a,b)=>a.hourly.startTime.localeCompare(b.hourly.startTime)).map(o=>`<button class="hour-slot" style="margin-left:${Number(o.hourly.startTime.slice(0,2))/24*100}%;width:${Math.max(o.hourly.hours/24*100,15)}%" data-action="details" data-id="${escape(o.id)}" title="${escape(o.guest)} ${o.hourly.startTime}–${o.hourly.endTime}">${o.hourly.startTime}–${o.hourly.endTime}<small>${escape(o.guest)}</small></button>`).join('')}</td>`;i++;}
+      if(hourlyOrders.length){cells+=`<td class="hour-slot-cell">${hourlyOrders.sort((a,b)=>a.hourly.startTime.localeCompare(b.hourly.startTime)).map(o=>`<button class="hour-slot ${statusColor(o.status)} ${o.status} src-${escape(o.source||'direct')}" style="margin-left:${Number(o.hourly.startTime.slice(0,2))/24*100}%;width:${Math.max(o.hourly.hours/24*100,15)}%" data-action="details" data-id="${escape(o.id)}" title="${escape(labelFor(o))} ${o.hourly.startTime}–${o.hourly.endTime}">${o.hourly.startTime}–${o.hourly.endTime}<small>${escape(labelFor(o))}</small></button>`).join('')}</td>`;i++;}
       else if(order){
         let span=1;while(i+span<days.length&&days[i+span]<reservation.end)span++;
-        cells+=`<td colspan="${span}"><button class="calendar-booking ${order.resourceId?'':'provisional'} ${order.status} color-${escape(order.color||'default')} src-${escape(order.source||'direct')}" data-action="details" data-id="${escape(order.id)}" ${can('assign')&&order.resourceId&&!order.locked&&(!auditedThrough||order.start>auditedThrough)?'draggable="true" data-stay-drag':''} title="${escape(order.guest+' · '+order.start+' → '+order.end+' · '+t(order.status))}"><strong>${order.start<date?'◀ ':''}${escape(order.guest)} ${order.locked?'🔒':''}</strong><small>${displaySource?escape(t(order.source||'direct')):''}${order.end>nextDay(days.at(-1))?' ▶':''}</small>${displayBalance&&folio(order).due>0?`<span class="booking-balance" title="${escape(t('due')+': '+currency(folio(order).due))}">●<span class="sr-only">${currency(folio(order).due)}</span></span>`:''}</button></td>`;i+=span;
-      }else if(block||shared){cells+=block?`<td class="calendar-block"><button class="calendar-block-button block-${blockType(block)}" data-block-cell="${escape(r.id)}" data-day="${d}" title="${escape(block.summary||block.reason||t(blockType(block)))}"><span aria-hidden="true">⊖</span>${t(blockType(block))}${block.summary?' · '+escape(block.summary):''}</button></td>`:`<td class="calendar-block">${t('sharedOccupied')}</td>`;i++;}
-      else{cells+=`<td><button class="calendar-empty" ${can('create_reservation')||can('bulk_block')?'':'disabled'} data-cell="${escape(r.id)}" data-day="${d}" aria-label="${escape(r.label+' '+d+' '+t('emptyCell'))}">＋${(typeof displayPrice!=='undefined'&&displayPrice)?(()=>{const type=(state.roomTypes||[]).find(x=>x.id===r.roomTypeId),code=type?.defaultRatePlanCode;if(!code)return '';const cell=(state.rateCells||[]).find(c=>c.propertyId===propertyId&&c.planCode===code&&c.roomTypeId===type.id&&c.date===d),plan=(state.ratePlans||[]).find(p=>p.propertyId===propertyId&&p.code===code),amount=cell?.amount??planDefaultAmount(plan,d);return cell?.sale==='closed'?`<span class="cell-price closed">${t('closedSale')}</span>`:Number.isSafeInteger(amount)?`<span class="cell-price">${escape((amount/100).toLocaleString('en-MY',{maximumFractionDigits:2}))}</span>`:'';})():''}</button></td>`;i++;}
+        cells+=`<td colspan="${span}"><button class="calendar-booking ${statusColor(order.status)} ${order.resourceId?'':'provisional'} ${order.status} color-${escape(order.color||'default')} src-${escape(order.source||'direct')}" data-action="details" data-id="${escape(order.id)}" ${can('assign')&&order.resourceId&&!order.locked&&!(order.roomSegments?.length>1)&&(!auditedThrough||order.start>auditedThrough)?'draggable="true" data-stay-drag':''} title="${escape(labelFor(order)+' · '+order.start+' → '+order.end+' · '+t(order.status))}"><strong>${reservation.start<date?'◀ ':''}${escape(labelFor(order))} ${order.locked?'🔒':''}</strong><small>${displaySource?escape(t(order.source||'direct')):''}${reservation.end>nextDay(days.at(-1))?' ▶':''}</small>${displayBalance&&folio(order).due>0?`<span class="booking-balance" title="${escape(t('due')+': '+currency(folio(order).due))}">●<span class="sr-only">${currency(folio(order).due)}</span></span>`:''}</button></td>`;i+=span;
+      }else if(block||shared){cells+=block?`<td class="calendar-block"><button class="calendar-block-button ${statusColor(blockType(block))} block-${blockType(block)}" data-block-cell="${escape(r.id)}" data-day="${d}" title="${escape(block.summary||block.reason||t(blockType(block)))}"><span aria-hidden="true">⊖</span>${t(blockType(block))}${block.summary?' · '+escape(block.summary):''}</button></td>`:`<td class="calendar-block">${t('sharedOccupied')}</td>`;i++;}
+      else{cells+=`<td><button class="calendar-empty" ${can('create_reservation')||can('bulk_block')?'':'disabled'} data-cell="${escape(r.id)}" data-day="${d}" aria-label="${escape(r.label+' '+d+' '+t('emptyCell'))}">＋${(typeof displayPrice!=='undefined'&&displayPrice)?(()=>{const type=(state.roomTypes||[]).find(x=>x.propertyId===propertyId&&x.id===r.roomTypeId),code=type?.defaultRatePlanCode;if(!code)return '';const cell=(state.rateCells||[]).find(c=>c.propertyId===propertyId&&c.planCode===code&&c.roomTypeId===type.id&&c.date===d),plan=(state.ratePlans||[]).find(p=>p.propertyId===propertyId&&p.code===code),amount=cell?.amount??planDefaultAmount(plan,d);return cell?.sale==='closed'?`<span class="cell-price closed">${t('closedSale')}</span>`:Number.isSafeInteger(amount)?`<span class="cell-price">${escape((amount/100).toLocaleString('en-MY',{maximumFractionDigits:2}))}</span>`:'';})():''}</button></td>`;i++;}
     }
     return `<tr>${heading}<th class="unit-cell ${r.cleaning==='dirty'?'unit-dirty':''}" scope="row"><strong>${escape(r.label)}</strong><small title="${t(r.cleaning)}">${r.cleaning==='dirty'?'✦':''}<span class="sr-only">${t(r.cleaning)}</span></small></th>${cells}</tr>`;
   }).join('');
   const counts=(product,d)=>eligible.filter(r=>r.productId===product&&!plan.some(p=>p.start<=d&&p.end>d&&p.atoms.some(a=>r.atoms.includes(a)))&&!state.blocks.some(b=>b.propertyId===propertyId&&b.start<=d&&b.end>d&&b.atoms.some(a=>r.atoms.includes(a)))).length;
   const weekday=d=>new Intl.DateTimeFormat(lang==='zh'?'zh-CN':lang==='ms'?'ms-MY':'en-GB',{weekday:'short',timeZone:'UTC'}).format(new Date(d+'T00:00:00Z'));
-  return `<section class="panel calendar-panel"><div class="calendar-controls"><div class="calendar-mode"><button data-cal-view="calendar" class="selected">${t('navCalendar')}</button><button data-cal-view="dailyStays">${t('singleDay')}</button></div><input id="calendar-search" value="${escape(calendarQuery)}" placeholder="${t('calendarSearch')}" aria-label="${t('calendarSearch')}">${bulkMenu('batchCleaning',['dirty','clean'])}${bulkMenu('batchRoomState',['block','unblock'])}</div><div class="calendar-toolbox"><button type="button" class="calendar-toolbox-toggle" data-toolbox-toggle aria-expanded="false" aria-controls="calendar-tool-grid"><span aria-hidden="true" class="toolbox-glyph">▦</span><span>${t('calendarTools')}</span></button><div class="calendar-actions" id="calendar-tool-grid" hidden><button data-new-order ${can('create_reservation')?'':'disabled'}>${t('new')}</button><button data-cal-view="overview">${t('overview')}</button><button data-cal-tool="quick">${t('quickOrder')}</button><button data-cal-tool="today-overview">${typeof rateLabel==='function'?rateLabel('今日概览','Today','Hari ini'):'今日概览'}</button><button data-cal-tool="share">${typeof rateLabel==='function'?rateLabel('房态分享','Share availability','Kongsi'):'房态分享'}</button><button data-cal-tool="bundle">${typeof rateLabel==='function'?rateLabel('包栋','Bundle','Pakej'):'包栋'}</button><button data-cal-tool="queue">${t('unassignedQueue')} (${queue.length})</button><button data-cal-tool="box">${t('boxTitle')} (${orders.filter(isBoxed).filter(o=>o.status==='confirmed').length})</button><button data-range-toggle aria-pressed="false">${t('selectRange')}</button><button data-cal-tool="display">${t('displaySettings')}</button><button data-cal-view="audit">${t('audit')}</button><button data-cal-tool="legend">${t('legend')}</button><button data-cal-tool="room-logs">${t('roomLogs')}</button><button data-cal-tool="smart-lock">${t('smartLockList')}</button><button data-cal-tool="batch-print">${t('batchPrint')}</button><button id="export">${t('export')}</button><details class="calendar-guide"><summary>${t('viewInstructions')}</summary><p>${t('rangeHint')}</p><p>${t('roomDragHint')}</p><p>${t('holdExplanation')}</p></details></div></div><details class="calendar-filters" ${calendarQuery||calendarProduct!=='all'||calendarGender!=='all'||calendarRoomType!=='all'||chosenGroup!=='all'||calendarStatus!=='all'||calendarSource!=='all'?'open':''}><summary>${t('filters')}</summary><div class="calendar-toolbar"><button type="button" data-filter-toggle aria-haspopup="dialog">${t('roomTypes')}…</button>${select('calendar-product','product',['all','room','bed','suite'],calendarProduct)}<label class="compact-label">${t('roomTypes')}<select id="calendar-room-type">${Array.isArray(calendarRoomType)?`<option disabled selected>${t('roomTypes')} (${calendarRoomType.length})</option>`:''}<option value="all">${t('all')}</option>${(state.roomTypes||[]).filter(type=>type.propertyId===propertyId).sort((a,b)=>a.sortOrder-b.sortOrder).map(type=>`<option value="${escape(type.id)}" ${type.id===calendarRoomType?'selected':''}>${escape(typeName(type,lang,t(type.productId)+' · '+t(type.gender)))}</option>`).join('')}</select></label><label class="compact-label">${t('roomGroups')}<select id="calendar-room-group"><option value="all">${t('all')}</option><option value="ungrouped" ${chosenGroup==='ungrouped'?'selected':''}>${t('ungrouped')}</option>${groups.slice().sort((a,b)=>rank(preferences.groupOrder,a.id)-rank(preferences.groupOrder,b.id)).map(group=>`<option value="${escape(group.id)}" ${group.id===chosenGroup?'selected':''}>${escape(group.name)}</option>`).join('')}</select></label>${select('calendar-gender','gender',['all','female','male','any'],calendarGender)}${select('calendar-status','status',['all','confirmed','checked_in'],calendarStatus)}${select('calendar-source','source',['all',...sourceValues],calendarSource)}<button data-cal-tool="reset">${t('resetFilters')}</button></div></details><div class="calendar-wrap"><table class="calendar ${compactRows?'compact':''} scheme-${typeof calendarScheme==='string'?calendarScheme:'status'}" data-span="${calendarSpan}"><colgroup><col class="type-column"><col class="resource-column">${days.map(()=>'<col class="day-column">').join('')}</colgroup><thead><tr><th colspan="2" class="calendar-date-cell"><div><input id="calendar-date" type="date" value="${date}" aria-label="${t('viewStart')}" required><button data-cal-tool="today" title="${t('backToBusiness')}">${t('todayShort')}</button></div><div class="calendar-date-navigation"><button data-calendar-step="-1" aria-label="${t('previous')}">‹</button><span>${date.slice(5)} - ${days.at(-1).slice(5)}</span><button data-calendar-step="1" aria-label="${t('next')}">›</button></div></th>${days.map(d=>`<th class="date-heading ${d===businessDate()?'business-day':d<businessDate()?'past-day':''} ${[5,6].includes(new Date(d+'T00:00:00Z').getUTCDay())?'weekend':''}"><span class="unassigned-count" title="${t('unassignedQueue')}">${queue.filter(o=>o.start<=d&&o.end>d).length}</span><span>${d===businessDate()?t('today'):d.slice(5).replace('-','/')+'('+weekday(d)+')'}</span></th>`).join('')}</tr>${displayAvailability?`<tr class="availability"><th class="type-cell"><button data-filter-toggle aria-haspopup="dialog">${t('filters')}${calendarRoomType==='all'?'':' ('+(Array.isArray(calendarRoomType)?calendarRoomType.length:1)+')'} ▽</button></th><th class="unit-cell"><button data-collapse-rooms aria-expanded="${!collapsed}">${t(collapsed?'openGroups':'closeGroups')} ${collapsed?'⌄':'⌃'}</button></th>${days.map(d=>{const full=`${t('available')}: ${t('room')} ${counts('room',d)} / ${t('bed')} ${counts('bed',d)} / ${t('suite')} ${counts('suite',d)}`;const kinds=['room','bed','suite'].filter(k=>visible.some(r=>r.productId===k));const shown=kinds.length===1?String(counts(kinds[0],d)):kinds.map(k=>t(k)+' '+counts(k,d)).join(' · ');return `<th class="availability-count" title="${escape(full)}" aria-label="${escape(full)}">${shown||'0'}</th>`;}).join('')}</tr>`:''}</thead><tbody>${rows}</tbody></table></div>${visible.length?'':`<p>${t('noMatchingResources')}</p>`}<details id="calendar-queue"><summary>${t('unassignedQueue')} (${queue.length})</summary><p class="muted">${t('holdExplanation')}</p><div class="calendar-queue">${queue.map(o=>`<button data-action="details" data-id="${escape(o.id)}">${escape(o.guest)} · ${o.start} → ${o.end} · ${t(o.productId)}</button>`).join('')||t('empty')}</div></details></section>`;
+  return `<section class="panel calendar-panel"><div class="calendar-controls"><div class="calendar-mode"><button data-cal-view="calendar" class="selected">${t('navCalendar')}</button><button data-cal-view="dailyStays">${t('singleDay')}</button></div><input id="calendar-search" value="${escape(calendarQuery)}" placeholder="${t('calendarSearch')}" aria-label="${t('calendarSearch')}">${bulkMenu('batchCleaning',['dirty','clean'])}${bulkMenu('batchRoomState',['block','unblock'])}</div><div class="calendar-toolbox"><button type="button" class="calendar-toolbox-toggle" data-toolbox-toggle aria-expanded="false" aria-controls="calendar-tool-grid"><span aria-hidden="true" class="toolbox-glyph">▦</span><span>${t('calendarTools')}</span></button><div class="calendar-actions" id="calendar-tool-grid" hidden><button data-new-order ${can('create_reservation')?'':'disabled'}>${t('new')}</button><button data-cal-view="overview">${t('overview')}</button><button data-cal-tool="quick">${t('quickOrder')}</button><button data-cal-tool="today-overview">${typeof rateLabel==='function'?rateLabel('今日概览','Today','Hari ini'):'今日概览'}</button><button data-cal-tool="share">${typeof rateLabel==='function'?rateLabel('房态分享','Share availability','Kongsi'):'房态分享'}</button><button data-cal-tool="bundle">${typeof rateLabel==='function'?rateLabel('包栋','Bundle','Pakej'):'包栋'}</button><button data-cal-tool="queue">${t('unassignedQueue')} (${queue.length})</button><button data-cal-tool="box">${t('boxTitle')} (${orders.filter(isBoxed).filter(o=>o.status==='confirmed').length})</button><button data-range-toggle aria-pressed="false">${t('selectRange')}</button><button data-cal-tool="display">${t('displaySettings')}</button><button data-cal-view="audit">${t('audit')}</button><button data-cal-tool="legend">${t('legend')}</button><button data-cal-tool="room-logs">${t('roomLogs')}</button><button data-cal-tool="smart-lock">${t('smartLockList')}</button><button data-cal-tool="batch-print">${t('batchPrint')}</button><button id="export">${t('export')}</button><details class="calendar-guide"><summary>${t('viewInstructions')}</summary><p>${t('rangeHint')}</p><p>${t('roomDragHint')}</p><p>${t('holdExplanation')}</p></details></div></div><details class="calendar-filters" ${calendarQuery||calendarProduct!=='all'||calendarGender!=='all'||calendarRoomType!=='all'||chosenGroup!=='all'||calendarStatus!=='all'||calendarSource!=='all'?'open':''}><summary>${t('filters')}</summary><div class="calendar-toolbar"><button type="button" data-filter-toggle aria-haspopup="dialog">${t('roomTypes')}…</button>${select('calendar-product','product',['all','room','bed','suite'],calendarProduct)}<label class="compact-label">${t('roomTypes')}<select id="calendar-room-type">${Array.isArray(calendarRoomType)?`<option disabled selected>${t('roomTypes')} (${calendarRoomType.length})</option>`:''}<option value="all">${t('all')}</option>${(state.roomTypes||[]).filter(type=>type.propertyId===propertyId).sort((a,b)=>a.sortOrder-b.sortOrder).map(type=>`<option value="${escape(type.id)}" ${type.id===calendarRoomType?'selected':''}>${escape(typeName(type,lang,t(type.productId)+' · '+t(type.gender)))}</option>`).join('')}</select></label><label class="compact-label">${t('roomGroups')}<select id="calendar-room-group"><option value="all">${t('all')}</option><option value="ungrouped" ${chosenGroup==='ungrouped'?'selected':''}>${t('ungrouped')}</option>${groups.slice().sort((a,b)=>rank(preferences.groupOrder,a.id)-rank(preferences.groupOrder,b.id)).map(group=>`<option value="${escape(group.id)}" ${group.id===chosenGroup?'selected':''}>${escape(group.name)}</option>`).join('')}</select></label>${select('calendar-gender','gender',['all','female','male','any'],calendarGender)}${select('calendar-status','status',['all','confirmed','checked_in'],calendarStatus)}${select('calendar-source','source',['all',...sourceValues],calendarSource)}<button data-cal-tool="reset">${t('resetFilters')}</button></div></details><div class="calendar-wrap"><table class="calendar tone-${calendarTone} ${compactRows?'compact':''} scheme-${typeof calendarScheme==='string'?calendarScheme:'status'}" data-span="${calendarSpan}"><colgroup><col class="type-column"><col class="resource-column">${days.map(()=>'<col class="day-column">').join('')}</colgroup><thead><tr><th colspan="2" class="calendar-date-cell"><div><input id="calendar-date" type="date" value="${date}" aria-label="${t('viewStart')}" required><button data-cal-tool="today" title="${t('backToBusiness')}">${t('todayShort')}</button></div><div class="calendar-date-navigation"><button data-calendar-step="-1" aria-label="${t('previous')}">‹</button><span>${date.slice(5)} - ${days.at(-1).slice(5)}</span><button data-calendar-step="1" aria-label="${t('next')}">›</button></div></th>${days.map(d=>`<th class="date-heading ${d===businessDate()?'business-day':d<businessDate()?'past-day':''} ${[5,6].includes(new Date(d+'T00:00:00Z').getUTCDay())?'weekend':''}"><span class="unassigned-count" title="${t('unassignedQueue')}">${queue.filter(o=>o.start<=d&&o.end>d).length}</span><span>${d===businessDate()?t('today'):d.slice(5).replace('-','/')+'('+weekday(d)+')'}</span></th>`).join('')}</tr>${displayAvailability?`<tr class="availability"><th class="type-cell"><button data-filter-toggle aria-haspopup="dialog">${t('filters')}${calendarRoomType==='all'?'':' ('+(Array.isArray(calendarRoomType)?calendarRoomType.length:1)+')'} ▽</button></th><th class="unit-cell"><button data-collapse-rooms aria-expanded="${!collapsed}">${t(collapsed?'openGroups':'closeGroups')} ${collapsed?'⌄':'⌃'}</button></th>${days.map(d=>{const full=`${t('available')}: ${t('room')} ${counts('room',d)} / ${t('bed')} ${counts('bed',d)} / ${t('suite')} ${counts('suite',d)}`;const kinds=['room','bed','suite'].filter(k=>visible.some(r=>r.productId===k));const shown=kinds.length===1?String(counts(kinds[0],d)):kinds.map(k=>t(k)+' '+counts(k,d)).join(' · ');return `<th class="availability-count" title="${escape(full)}" aria-label="${escape(full)}">${shown||'0'}</th>`;}).join('')}</tr>`:''}</thead><tbody>${rows}</tbody></table></div>${visible.length?'':`<p>${t('noMatchingResources')}</p>`}<details id="calendar-queue"><summary>${t('unassignedQueue')} (${queue.length})</summary><p class="muted">${t('holdExplanation')}</p><div class="calendar-queue">${queue.map(o=>`<button data-action="details" data-id="${escape(o.id)}">${escape(labelFor(o))} · ${o.start} → ${o.end} · ${t(o.productId)}</button>`).join('')||t('empty')}</div></details></section>`;
 }
 
 $('#content').addEventListener('change',e=>{
@@ -1599,11 +1662,7 @@ $('#content').addEventListener('click',e=>{
   if(tool==='legend'){
     openUtility('legend',`<p>${t('legendExplanation')}</p><ul class="legend-list"><li><span class="legend-swatch confirmed"></span>${t('confirmed')}</li><li><span class="legend-swatch checked_in"></span>${t('checked_in')}</li><li><span class="legend-swatch provisional"></span>${t('provisional')}</li><li><span class="legend-swatch blocked"></span>${t('blocked')}</li><li>🔒 ${t('lockedLabel')}</li></ul><p>${t('holdExplanation')}</p><p>${t('colorExplanation')}</p>`);return;
   }
-  if(tool==='display'){
-    openUtility('displaySettings',`<form id="display-form"><button type="button" id="open-operations-display">${t('operationsDisplay')}</button><label>${t('windowDays')}<select name="span">${[7,14,30].map(n=>`<option ${calendarSpan===n?'selected':''}>${n}</option>`).join('')}</select></label><label>${t('groupBy')}<select name="group"><option value="product" ${calendarGroup==='product'?'selected':''}>${t('salesGroup')}</option><option value="room" ${calendarGroup==='room'?'selected':''}>${t('physicalRoom')}</option><option value="group" ${calendarGroup==='group'?'selected':''}>${t('roomGroups')}</option></select></label><label>${t('colourScheme')}<select name="scheme">${calendarSchemes.map(v=>`<option value="${v}" ${calendarScheme===v?'selected':''}>${t('scheme_'+v)}</option>`).join('')}</select></label>${[['price',displayPrice,'showPrice'],['source',displaySource,'source'],['balance',displayBalance,'due'],['availability',displayAvailability,'dailyAvailable'],['compact',compactRows,'compactRows']].map(([name,checked,label])=>`<label class="check-label"><input type="checkbox" name="${name}" ${checked?'checked':''}>${t(label)}</label>`).join('')}<button class="primary">${t('apply')}</button></form>`);
-    $('#open-operations-display').onclick=()=>goView('operationsDisplay');
-    $('#display-form').onsubmit=e=>{e.preventDefault();const f=e.target.elements;calendarSpan=Number(f.span.value);calendarGroup=f.group.value;displaySource=f.source.checked;displayBalance=f.balance.checked;displayAvailability=f.availability.checked;compactRows=f.compact.checked;displayPrice=f.price.checked;try{localStorage.setItem('jovian.calendarPrice',displayPrice?'1':'0');}catch{}calendarScheme=calendarSchemes.includes(f.scheme.value)?f.scheme.value:'status';try{localStorage.setItem('jovian.calendarScheme',calendarScheme);}catch{}render();$('#utility-dialog').close();};return;
-  }
+  if(tool==='display'){openCalendarDisplay();return;}
   if(tool==='bulk'){
     const op=target.dataset.bulkMode,scope=propertyId;
     const commands={dirty:'bulk_clean',clean:'bulk_clean',block:'bulk_block',unblock:'bulk_unblock'};
@@ -1800,7 +1859,7 @@ $('#content').addEventListener('dragend',()=>{draggedStay=null;});
 function roomDrop(e){
   const cell=e.target.closest('[data-cell]');
   const stay=state.orders.find(o=>o.id===draggedStay&&o.propertyId===propertyId);
-  if(!cell||!stay||stay.locked||!can('assign')||stay.start!==cell.dataset.day||stay.resourceId===cell.dataset.cell)return null;
+  if(!cell||!stay||stay.roomSegments?.length>1||stay.locked||!can('assign')||stay.start!==cell.dataset.day||stay.resourceId===cell.dataset.cell)return null;
   const room=saleResources(state,propertyId).find(r=>r.id===cell.dataset.cell&&r.productId===stay.productId&&(!stay.roomTypeId||r.roomTypeId===stay.roomTypeId));
   return room?{stay,room,date:cell.dataset.day}:null;
 }
@@ -1809,8 +1868,25 @@ $('#content').addEventListener('drop',e=>{
   const target=roomDrop(e);draggedStay=null;if(!target)return;
   e.preventDefault();
   const {stay,room,date}=target;
-  openUtility('moveStay',`<p>${escape(stay.guest)} · ${escape(room.label)} · ${escape(date)}</p><button class="primary" id="confirm-room-drag">${t('moveStay')}</button>`);
-  $('#confirm-room-drag').onclick=async e=>{const button=e.target;button.disabled=true;try{await commit({type:'assign',orderId:stay.id,resourceId:room.id,dragDate:date});$('#utility-dialog').close();}catch(error){$('#utility-error').textContent=errorText(error);button.disabled=false;}};
+  const command={type:'assign',orderId:stay.id,resourceId:room.id,dragDate:date};
+  const heading=`<p>${escape(stayDisplayName(stay,showOccupant))} · ${escape(room.label)} · ${escape(date)} → ${escape(stay.end)}</p>`;
+  // Validate the full range without retaining the preview state. Commit rechecks
+  // permissions, audit boundary, occupancy and shared revision on the server.
+  const scope=propertyId;
+  try{
+    apply(state,{...command,propertyId,id:'room-drag-preview',date:businessDate(),at:new Date().toISOString()});
+  }catch(error){
+    openUtility('moveStay',heading);
+    $('#utility-error').textContent=errorText(error);
+    return;
+  }
+  openUtility('moveStay',heading+`<button class="primary" id="confirm-room-drag">${t('moveStay')}</button>`);
+  $('#confirm-room-drag').onclick=async e=>{
+    if(scope!==propertyId)return $('#utility-dialog').close();
+    const button=e.target;button.disabled=true;
+    try{await commit(command);$('#utility-dialog').close();}
+    catch(error){$('#utility-error').textContent=errorText(error);button.disabled=false;}
+  };
 });
 
 const referenceTools={
@@ -1973,8 +2049,9 @@ function showStayPreview(kind,tab='general',orderId){
 
 const memoDrafts=new Map();
 // List filters are scoped to the selected property below.
+function shortcutKey(){return `jovian-shortcuts-${backend.user?.id||'local'}-${propertyId}`;}
 function homeShortcuts(){
-  try{const saved=JSON.parse(localStorage.getItem(`jovian-shortcuts-${backend.user?.id||'local'}-${propertyId}`));if(Array.isArray(saved)&&saved.length&&new Set(saved).size===saved.length&&saved.every(id=>shortcuts.some(r=>r[0]===id)))return saved;}catch{}
+  try{const saved=JSON.parse(localStorage.getItem(shortcutKey()));if(Array.isArray(saved)&&saved.length&&new Set(saved).size===saved.length&&saved.every(id=>shortcuts.some(r=>r[0]===id)))return saved;}catch{}
   return shortcuts.filter(r=>r[3]!==false).map(r=>r[0]);
 }
 function groupPaymentHistory(stays){
@@ -2472,12 +2549,14 @@ $('#content').addEventListener('click',async event=>{
   if(['cashflow','nightAudit','cashNotes','rateHistory','hkList','enterprises','parityWorkspace'].includes(action)){view=action;render();return;}
   if(action==='save-memo'){const text=$('#home-memo').value;target.disabled=true;try{await commit({type:'memo_save',text});memoDrafts.delete(propertyId);render();}catch(error){$('#memo-status').textContent=errorText(error);target.disabled=!can('memo_save');}return;}
   if(action==='configure'){
-    const selected=new Set(homeShortcuts()),order=[...selected,...shortcuts.map(s=>s[0]).filter(id=>!selected.has(id))];
-    function form(){openUtility('commonFunctions',`<p>${t('shortcutsNote')}</p><form id="shortcut-form">${order.map((id,i)=>`<div class="shortcut-config"><label class="check-label"><input type="checkbox" name="shortcut" value="${id}" ${selected.has(id)?'checked':''}>${t(shortcuts.find(s=>s[0]===id)[1])}</label><button type="button" data-move="${i}" data-direction="-1" ${i===0?'disabled':''}>${t('moveUp')}</button><button type="button" data-move="${i}" data-direction="1" ${i===order.length-1?'disabled':''}>${t('moveDown')}</button></div>`).join('')}<button class="primary">${t('apply')}</button></form>`);
-      $('#shortcut-form').onchange=event=>{if(event.target.checked)selected.add(event.target.value);else selected.delete(event.target.value);};
-      $('#shortcut-form').onclick=event=>{const b=event.target.closest('[data-move]');if(!b)return;const i=Number(b.dataset.move),j=i+Number(b.dataset.direction);[order[i],order[j]]=[order[j],order[i]];form();};
-      $('#shortcut-form').onsubmit=event=>{event.preventDefault();const items=new FormData(event.target).getAll('shortcut');if(!items.length){$('#utility-error').textContent=t('minimumOne');return;}try{localStorage.setItem(`jovian-shortcuts-${backend.user?.id||'local'}-${propertyId}`,JSON.stringify(items));$('#utility-dialog').close();render();}catch{$('#utility-error').textContent=t('storage');}};
-    }form();
+    const scope=propertyId,key=shortcutKey();
+    openUtility('commonFunctions','<form id="shortcut-form"></form>');
+    const close=()=>$('#utility-dialog').close(),error=text=>$('#utility-error').textContent=text;
+    bindShortcutEditor($('#shortcut-form'),homeShortcuts(),lang,t,items=>{
+      if(scope!==propertyId||key!==shortcutKey())return close();
+      try{localStorage.setItem(key,JSON.stringify(items));}catch{return error(t('storage'));}
+      close();render();
+    },close,error);
   }
 });
 calendarInteractions=bindCalendarActions({root:$('#content'),getState:()=>state,getProperty:()=>propertyId,getPlan:()=>preview(state,propertyId),businessDate,t,can,commit,openUtility,closeUtility:()=>$('#utility-dialog').close(),openComposer:options=>composer.open(options),errorText});
@@ -3058,7 +3137,7 @@ $('#content').addEventListener('click',event=>{const button=event.target.closest
 
 $('#content').addEventListener('submit',async event=>{
  const form=event.target;
- if(form.matches('[data-daily-query]')){event.preventDefault();const data=Object.fromEntries(new FormData(form));if(!isDate(data.date))return;dailyDate=data.date;$('#content').innerHTML=dailyStayPage({state,propertyId,date:dailyDate,query:data.query,status:data.status,roomType:data.roomType,roomGroup:data.roomGroup,source:data.source,roomState:data.roomState,queue:event.submitter?.dataset.dailyQueue??data.queue,t,lang,escape});return;}
+ if(form.matches('[data-daily-query]')){event.preventDefault();const data=Object.fromEntries(new FormData(form));if(!isDate(data.date))return;dailyDate=data.date;$('#content').innerHTML=dailyStayPage({dailyGroup,showOccupant,state,propertyId,date:dailyDate,query:data.query,status:data.status,roomType:data.roomType,roomGroup:data.roomGroup,source:data.source,roomState:data.roomState,queue:event.submitter?.dataset.dailyQueue??data.queue,t,lang,escape});return;}
  if(!form.matches('[data-source-command]'))return;
  event.preventDefault();const data=Object.fromEntries(new FormData(form));if(data.active!==undefined)data.active=data.active==='true';
  const output=form.querySelector('output');try{await commit({type:form.dataset.sourceCommand,...data});}catch(error){output.textContent=errorText(error);}

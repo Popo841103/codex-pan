@@ -5,13 +5,14 @@ import assert from 'node:assert/strict';
 
 const site='https://pms.jovianhome.com';
 const files={
-  'app.js':['data-calendar-types','data-bulk-next','data-reservation-box','data-stay-drag','data-rate-batch-open','data-remove-rate-range','data-rate-preview','data-rate-target','todayOverview','data-order-filters','list-cash','list-exception','matchingReservations','data-today-tab','data-today-filters'],
-  'dashboard-ui.js':['data-home-turnover','data-home-queue','data-home-metric','data-today-summary','data-today-tab','data-today-filters'],
-  'reservation-ui.js':['data-bulk-total','data-stay-charge','bulk-stage','data-daily-prices','daily-prices-dialog','data-daily-price='],
-  'workspace-ui.js':['data-daily-queue','data-room-type-summary','data-frontdesk-tab','data-booking-preparation','data-night-audit-workbench','data-rate-history-row','data-history-detail','departureDate'],
+  'app.js':['data-calendar-types','data-bulk-next','data-reservation-box','data-stay-drag','data-rate-batch-open','data-remove-rate-range','data-rate-preview','data-rate-target','todayOverview','data-order-filters','list-cash','list-exception','matchingReservations','data-calendar-preferences','data-display-colors','room-drag-preview','data-today-tab','data-today-filters'],
+  'dashboard-ui.js':['data-home-turnover','data-home-queue','data-home-metric','data-shortcut-count','data-shortcut-selected','data-source-window','data-today-summary','data-today-tab','data-today-filters'],
+  'reservation-ui.js':['data-bulk-total','data-stay-charge','bulk-stage','data-daily-prices','daily-prices-dialog','data-daily-price=','reservation-item-dialog','data-item-apply','data-extra-line'],
+  'workspace-ui.js':['data-daily-queue','data-room-type-summary','data-frontdesk-tab','data-booking-preparation','data-night-audit-workbench','data-rate-history-row','data-history-detail','departureDate','stayDisplayName','roomDisplayOrder'],
   'order-columns.js':['roomGroup','roomType','ratePlan','bundle','departureDate'],
-  'workspace.css':['.daily-queues','.calendar-bulk','#composer-bulk','.home-layout .period-totals','.rate-batch','.rate-tree','daily-prices-dialog','data-today-summary'],
+  'workspace.css':['.daily-queues','.calendar-bulk','#composer-bulk','.home-layout .period-totals','.rate-batch','.rate-tree','daily-prices-dialog','data-today-summary','tone-dark','data-status-sample'],
   'rate-calendar.js':['data-rate-view','data-rate-default','data-rate-multi'],
+  'src/demo-store.js':['segmented_stay','command.dragDate'],
   'src/dashboard.js':['departureDate','queueOrders','overviewQueues'],
   'src/order-filters.js':['departureDate','queueOrders','creator','stayType'],
   'src/rates.js':['previewRateBatch','rateItemChanged'],

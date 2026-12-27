@@ -632,6 +632,8 @@ export function apply(state, command) {
       if(lastClosed&&command.auditOverride!==true&&(order.start<=lastClosed||command.dragDate<=lastClosed))reject('audited');
       // Drag is a room change; rescheduling uses the existing edit and pricing flow.
       if(!order.resourceId||command.dragDate!==order.start)reject('date');
+      // A whole-stay drag would replace the earlier rooms of a split stay.
+      if(order.roomSegments?.length>1)reject('segmented_stay');
     }
     const from=command.fromDate||order.start;
     if(!isDate(from)||from<order.start||from>=order.end||order.hourly&&from!==order.start)reject('date');

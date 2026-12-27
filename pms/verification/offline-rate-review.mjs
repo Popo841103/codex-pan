@@ -111,6 +111,25 @@ function offlineTest(initial,entry){
     };
     input('#date','2027-12-31');
     click('#global-nav [data-view=home]');
+    step='shortcuts';
+    click('[data-home=configure]');
+    assert(get('[data-shortcut-count]').textContent==='6');
+    click('[data-shortcut-id=orders] [data-direction="-1"]');
+    click('#shortcut-form .primary');
+    assert(document.querySelectorAll('.shortcut-grid [data-home]')[2].dataset.home==='orders');
+    click('[data-home=calendar]');
+    step='display';
+    click('[data-cal-tool=display]');
+    input('#display-form [name=dailyGroup]','room');
+    input('#display-form [name=tone]','dark');
+    input('#display-form [name=color-confirmed]','violet');
+    click('#display-form .primary');
+    assert(get('.calendar.tone-dark .calendar-booking.status-violet'));
+    click('[data-cal-view=dailyStays]');click('[data-cal-tool=display]');
+    assert(get('#display-form [name=dailyGroup]').value==='room');
+    click('[data-display-cancel]');
+    click('#global-nav [data-view=home]');
+    step='overview';
     click('[data-home-queue=arrivals]');
     assert(document.querySelectorAll('[data-today-tab]').length===6);
     assert(get('[data-today-count=orders]').textContent==='1');
@@ -140,8 +159,19 @@ function offlineTest(initial,entry){
     input(price,'82.50');
     click('[data-daily-apply]');
     assert(get('#reservation-total').textContent.includes('152.50'));
+    step='items';
+    click('#reservation-form [data-command=extra]');
+    input('[data-extra-line] [name=name]','TEST');
+    input('[data-extra-line] [name=unitAmount]','5.25');
+    click('[data-item-cancel]');
+    assert(get('#reservation-total').textContent.includes('152.50'));
+    click('#reservation-form [data-command=extra]');
+    input('[data-extra-line] [name=name]','TEST');
+    input('[data-extra-line] [name=unitAmount]','5.25');
+    click('[data-item-apply]');
+    assert(get('#reservation-total').textContent.includes('157.75'));
     for(const k of ['orders','resources','blocks'])assert(JSON.stringify(data()[k])===JSON.stringify(initial[k]));
-    status('PASS | '+(navigator.userAgent.includes('Edg/')?'Edge':'Chromium')+' | 2 batches | 20 changes | 4 CTA groups | 6 tabs | filters | draft 152.50');
+    status('PASS | '+(navigator.userAgent.includes('Edg/')?'Edge':'Chromium')+' | shortcuts | colour | 20 changes | 6 tabs | 152.50 + 5.25');
   }
   run().catch(e=>status('FAIL '+step+' '+e.name+' '+String(e.message).slice(0,90)));
 }

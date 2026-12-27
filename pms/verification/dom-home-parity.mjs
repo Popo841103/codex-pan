@@ -66,9 +66,40 @@ try {
   $('#global-nav [data-view="home"]').click();
   $('[data-home="configure"]').click();
   assert.equal(all('#shortcut-form input:checked').length,6);
+  assert.equal($('#shortcut-form [data-shortcut-count]').textContent,'6');
+  assert(!document.querySelector('#shortcut-form input[value=nightAudit]'));
+  const chosen=()=>all('[data-shortcut-selected] input:checked').map(n=>n.value);
+  const drag=(source,target)=>{
+    const transfer={setData(){}};
+    for(const [node,type] of [[source,'dragstart'],[target,'dragover'],[target,'drop'],[source,'dragend']]){
+      const e=new dom.window.Event(type,{bubbles:true,cancelable:true});
+      Object.defineProperty(e,'dataTransfer',{value:transfer});node.dispatchEvent(e);
+    }
+  };
+  drag($('[data-shortcut-id=orders]'),$('[data-shortcut-id=calendar]'));
+  assert.deepEqual(chosen().slice(0,2),['orders','calendar']);
+  $('[data-shortcut-cancel]').click();
+  assert.equal(tileLabels()[0],'日历房态');
+  $('[data-home=configure]').click();
+  for(const id of chosen())set('#shortcut-form input[value="'+id+'"]',false);
+  assert.equal($('#shortcut-form [data-shortcut-count]').textContent,'0');
+  $('#shortcut-form button.primary').click();
+  assert($('#utility-dialog').open);assert($('#utility-error').textContent.trim());
+  $('#utility-close').click();
+  $('[data-home=configure]').click();
+  drag($('[data-shortcut-id=orders]'),$('[data-shortcut-id=calendar]'));
+  $('[data-shortcut-id=calendar] [data-direction="-1"]').click();
+  assert.equal(chosen()[0],'calendar');
+  $('[data-shortcut-id=orders] [data-direction="-1"]').click();
   set('#shortcut-form input[value="rateHistory"]',true);
   $('#shortcut-form button.primary').click();
   assert.equal(tileLabels().length,8);
+  assert.equal(tileLabels()[0],'住宿订单');
+  assert.equal(tileLabels().at(-1),'夜审');
+  assert.equal($('[data-source-window]').textContent.trim().includes('2027-01-03'),true);
+  assert.equal($('[data-source-window]').textContent.trim().includes('2027-01-09'),true);
+  $('[data-source-help] summary').click();assert($('[data-source-help]').open);
+  assert.equal(revision(),before);
   set('#language','en');
   assert($('[data-home="rateHistory"]'));
   $('[data-home="orders"]').click();

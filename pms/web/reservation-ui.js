@@ -20,6 +20,9 @@ export function createStayDraft({day,end,type,resource}={}) {
   return {roomTypeId:type?.id||'',productId:type?.productId||'room',gender:type?.gender||'any',resourceId:resource?.id||'',start:day,end:end,arrivalTime:'15:00',departureTime:'12:00',adults:1,children:0,infants:0,occupants:[{name:'',gender:type?.gender||'any'}],nightly:type?.defaultRatePlanCode?String((type.defaultAmount||0)/100):'0',ratePlanCode:type?.defaultRatePlanCode||'',rates:{},extraCharges:[],group:''};
 }
 Object.assign(reservationWords.zh,{
+  itemAdd:'添加项目',itemRemove:'移除项目',itemClear:'清空',itemNoColor:'无特殊色',
+  itemInvalid:'请输入项目名称、1 至 100 的整数数量和有效单价。单价为 0 至 1,000,000，最多两位小数。',
+  reminderInvalid:'请填写有效的提醒日期时间以及 1 至 200 字的提醒内容。',
   dailyAdvanced:'高级模式',dailyWeekday:'星期',dailyDate:'日期',dailyLatest:'最新房价',dailyOrder:'订单房价',
   dailyTotal:'总房费',dailyClosed:'停售',dailyDone:'完成',
   dailyDefault:'最新房价参考 JOVIAN 房型默认计划，不改变手工报价',
@@ -29,6 +32,9 @@ Object.assign(reservationWords.zh,{
   dailyInvalid:'请填写每晚房价。金额为 0 至 1,000,000，最多两位小数。'
 });
 Object.assign(reservationWords.en,{
+  itemAdd:'Add item',itemRemove:'Remove item',itemClear:'Clear',itemNoColor:'No colour',
+  itemInvalid:'Enter a name, a whole quantity of 1 to 100 and a unit price of 0 to 1,000,000 with up to two decimal places.',
+  reminderInvalid:'Enter a valid reminder date and time and a message of 1 to 200 characters.',
   dailyAdvanced:'Advanced mode',dailyWeekday:'Day',dailyDate:'Date',dailyLatest:'Latest rate',dailyOrder:'Order rate',
   dailyTotal:'Total room charge',dailyClosed:'Closed',dailyDone:'Done',
   dailyDefault:'The default JOVIAN room type plan is shown for reference. Manual rates stay unchanged',
@@ -38,6 +44,9 @@ Object.assign(reservationWords.en,{
   dailyInvalid:'Enter a rate from 0 to 1,000,000 for each night, with up to two decimal places.'
 });
 Object.assign(reservationWords.ms,{
+  itemAdd:'Tambah item',itemRemove:'Buang item',itemClear:'Kosongkan',itemNoColor:'Tiada warna',
+  itemInvalid:'Masukkan nama item, kuantiti bulat 1 hingga 100 dan harga unit 0 hingga 1,000,000 dengan maksimum dua tempat perpuluhan.',
+  reminderInvalid:'Masukkan tarikh dan masa yang sah serta teks peringatan sepanjang 1 hingga 200 aksara.',
   dailyAdvanced:'Mod lanjutan',dailyWeekday:'Hari',dailyDate:'Tarikh',dailyLatest:'Kadar terkini',dailyOrder:'Kadar tempahan',
   dailyTotal:'Jumlah caj bilik',dailyClosed:'Jualan ditutup',dailyDone:'Selesai',
   dailyDefault:'Pelan lalai jenis bilik JOVIAN dipaparkan sebagai rujukan. Kadar manual kekal',
@@ -66,7 +75,7 @@ export function dailyPriceReference(state,propertyId,row) {
 }
 export function createComposer({getState,getProperty,getLanguage,businessDate,t,can,commit,currency,onSaved,sources}) {
   const dialog=document.createElement('dialog');dialog.id='reservation-dialog';document.body.append(dialog);
-  let draft=null,dirty=false,saving=false,dailyEditor=null;
+  let draft=null,dirty=false,saving=false,dailyEditor=null,itemEditor=null;
   const sourceOptions=()=>typeof sources==='function'?sources():sources;
   const types=()=>getState().roomTypes.filter(type=>type.propertyId===getProperty()&&saleResources(getState(),getProperty()).some(r=>r.roomTypeId===type.id));
   const newStay=(day,resource,end)=>{const type=types().find(t=>t.id===resource?.roomTypeId)||types()[0],plan=getState().ratePlans?.find(p=>p.propertyId===getProperty()&&p.code===type?.defaultRatePlanCode&&!p.archived);const times=deskSettings(getState(),getProperty()).frontdesk?.values||{};const draftStay=createStayDraft({day,end,resource,type:plan?{...type,defaultAmount:planDefaultAmount(plan,day)}:type?{...type,defaultRatePlanCode:''}:type});if(times.checkinTime)draftStay.arrivalTime=times.checkinTime;if(times.checkoutTime)draftStay.departureTime=times.checkoutTime;return draftStay;};
@@ -102,6 +111,124 @@ export function createComposer({getState,getProperty,getLanguage,businessDate,t,
       total.textContent=`${t('reservationTotal')}: ${currency(room+extras)} · ${t('roomCharge')}: ${currency(room)} · ${t('extraCharge')}: ${currency(extras)}`;
     }catch{total.textContent=t('reservationTotal')+': —';}
   };
+  function closeItem(){
+    if(!itemEditor)return;
+    itemEditor.close();
+    itemEditor.remove();
+    itemEditor=null;
+  }
+  function openItem(action,i,trigger){
+    if(saving||itemEditor||dailyEditor)return;
+    const scope=getProperty(),owner=draft,stay=draft.stays[i];
+    const panel=document.createElement('dialog');
+    panel.id='reservation-item-dialog';
+    panel.setAttribute('aria-labelledby','reservation-item-heading');
+    const kinds=['charge','discount'],colors=['','peach','blue','green','violet'];
+    const header={extra:'addExtra',reminder:'addReminder',color:'specialColor'}[action];
+    const limit=action==='extra'?20-stay.extraCharges.length:1;
+    if(limit<=0||action==='reminder'&&draft.reminders.length>=10)return;
+    const line=()=>`<div data-extra-line class="composer-grid">
+      <label>${t('extraCharge')}<select name="kind">${kinds.map(k=>option(k,t(k==='charge'?'feeItem':k),'charge')).join('')}</select></label>
+      <label>${t('itemName')}<input name="name" required maxlength="100"></label>
+      <label>${t('quantity')}<input name="quantity" type="number" required value="1" min="1" max="100" step="1"></label>
+      <label>${t('unitAmount')}<input name="unitAmount" type="number" inputmode="decimal" required min="0" max="1000000" step="0.01"></label>
+      <button type="button" data-item-remove>${t('itemRemove')}</button>
+    </div>`;
+    let content;
+    if(action==='extra'){
+      content=`<p class="muted">${t('extraNote')} <time data-item-date>${esc(stay.start)}</time></p>
+        <div data-item-lines>${line()}</div>
+        <div class="actions"><button type="button" data-item-add>＋ ${t('itemAdd')}</button>
+        <strong>${t('extraCharge')} <output data-item-summary></output></strong></div>`;
+    }else if(action==='reminder'){
+      // Reminder defaults follow the clock in Malaysia, not the draft's business day.
+      const parts=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',
+        day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date());
+      const now=Object.fromEntries(parts.map(p=>[p.type,p.value]));
+      content=`<p class="muted">${t('reminderNote')}</p>
+        <label>${t('reminderTime')}<input type="datetime-local" name="when" required value="${now.year}-${now.month}-${now.day}T${now.hour}:${now.minute}"></label>
+        <label>${t('reminderText')}<input name="text" maxlength="200" required></label>`;
+    }else{
+      content=`<label>${t('specialColor')}<select name="color">${colors.map(k=>option(k,k?t(k):t('itemNoColor'),draft.color)).join('')}</select></label>
+        <button type="button" data-item-clear>${t('itemClear')}</button>`;
+    }
+    panel.innerHTML=`<form novalidate><h2 id="reservation-item-heading">${t(header)}</h2>${content}
+      <p role="alert"></p><div class="actions">
+      <button type="button" data-item-cancel>${t('cancelBatch')}</button>
+      <button type="submit" class="primary" data-item-apply>${t('dailyDone')}</button></div></form>`;
+    const get=selector=>panel.querySelector(selector);
+    const form=get('form'),msg=get('[role=alert]');
+    const lines=()=>Array.from(panel.querySelectorAll('[data-extra-line]'));
+    function dismiss(){
+      closeItem();
+      trigger.focus({preventScroll:true});
+    }
+    function readLines(){
+      const rows=lines();
+      if(!rows.length||rows.length>limit)throw Error('itemInvalid');
+      return rows.map(row=>{
+        const value=name=>row.querySelector('[name="'+name+'"]').value;
+        const kind=value('kind'),name=value('name').trim(),quantity=Number(value('quantity')),unitAmount=value('unitAmount');
+        if(!kinds.includes(kind)||!name||name.length>100||!Number.isSafeInteger(quantity)||quantity<1||quantity>100)throw Error('itemInvalid');
+        minor(unitAmount);
+        return {kind,name,quantity,unitAmount};
+      });
+    }
+    function refresh(){
+      msg.textContent='';
+      if(action!=='extra')return;
+      const count=lines().length;
+      get('[data-item-add]').disabled=count>=limit;
+      for(const b of panel.querySelectorAll('[data-item-remove]'))b.disabled=count<=1;
+      let summary='—';
+      try{summary=currency(readLines().reduce((sum,c)=>sum+(c.kind==='charge'?1:-1)*minor(c.unitAmount)*c.quantity,0));}
+      catch{/* Incomplete lines have no subtotal. */}
+      get('[data-item-summary]').textContent=summary;
+    }
+    panel.addEventListener('cancel',e=>{e.preventDefault();dismiss();});
+    get('[data-item-cancel]').onclick=dismiss;
+    panel.oninput=refresh;
+    if(action==='extra'){
+      get('[data-item-add]').onclick=()=>{
+        if(lines().length>=limit)return;
+        get('[data-item-lines]').insertAdjacentHTML('beforeend',line());
+        refresh();
+        lines().at(-1).querySelector('[name=name]').focus();
+      };
+      get('[data-item-lines]').onclick=e=>{
+        const remove=e.target.closest('[data-item-remove]');
+        if(remove&&lines().length>1){remove.closest('[data-extra-line]').remove();refresh();}
+      };
+    }else if(action==='color'){
+      get('[data-item-clear]').onclick=()=>{get('[name=color]').value='';};
+    }
+    form.onsubmit=e=>{
+      e.preventDefault();
+      if(saving||itemEditor!==panel||getProperty()!==scope||owner!==draft||!trigger.isConnected)return;
+      if(action==='extra'){
+        if(draft.stays[i]!==stay)return;
+        try{stay.extraCharges.push(...readLines());}
+        catch{msg.textContent=t('itemInvalid');return;}
+      }else if(action==='reminder'){
+        const when=get('[name=when]').value,text=get('[name=text]').value.trim();
+        if(!text||text.length>200||when.length!==16||!form.checkValidity()){
+          msg.textContent=t('reminderInvalid');return;
+        }
+        draft.reminders.push({when,text});
+      }else{
+        const color=get('[name=color]').value;
+        if(!colors.includes(color))return;
+        draft.color=color;
+      }
+      dirty=true;
+      dismiss();
+      render();
+    };
+    refresh();
+    itemEditor=panel;
+    document.body.append(panel);
+    panel.showModal();
+  }
   function closeDailyPrices(){
     if(!dailyEditor)return;
     const panel=dailyEditor;
@@ -298,14 +425,14 @@ export function createComposer({getState,getProperty,getLanguage,businessDate,t,
       <details><summary>${t('dailyRates')} · ${days.length} ${t('nights')} · ${t('roomCharge')} <output data-stay-charge></output></summary>
       ${days.length>1?`<button type="button" data-command="daily-prices" data-daily-prices aria-haspopup="dialog">${t('dailyAdvanced')}</button>`:''}
       <div class="nightly-inputs">${days.map(date=>`<label>${weekday.format(new Date(date+'T00:00:00Z'))} ${date}<input data-rate="${date}" ${priceAttrs} value="${esc(display.rates[date]??display.nightly)}"></label>`).join('')}</div></details><h4>${t('occupants')}</h4><div class="composer-grid">${row.occupants.map((person,n)=>`<div class="occupant-input" data-person="${n}"><label>${t('occupantName')} ${n+1}<input data-person-field="name" value="${esc(person.name)}" maxlength="100"></label><label>${t('gender')}<select data-person-field="gender">${['any','female','male'].map(k=>option(k,t(k),person.gender)).join('')}</select></label></div>`).join('')}</div><details><summary>${t('extraCharge')}</summary><p class="muted">${t('extraNote')}</p>${row.extraCharges.map((charge,n)=>`<div class="composer-extra" data-extra="${n}"><select data-extra-field="kind">${['charge','discount'].map(k=>option(k,t(k==='charge'?'feeItem':k),charge.kind)).join('')}</select><input data-extra-field="name" aria-label="${t('itemName')}" value="${esc(charge.name)}" maxlength="100" required><input type="number" data-extra-field="quantity" aria-label="${t('quantity')}" value="${charge.quantity}" min="1" max="100" required><input type="number" data-extra-field="unitAmount" aria-label="${t('unitAmount')}" value="${esc(charge.unitAmount)}" min="0" max="1000000" step="0.01" required><button type="button" data-command="remove-extra" aria-label="${t('close')}">×</button></div>`).join('')}<button type="button" data-command="extra" ${row.extraCharges.length>=20?'disabled':''}>＋ ${t('addExtra')}</button></details></article>`;
-    }).join('')}</section><h3>${t('reminders')}</h3><p class="muted">${t('reminderNote')}</p>${draft.reminders.map((r,i)=>`<div class="composer-extra" data-reminder="${i}"><input data-reminder-field="when" type="datetime-local" value="${esc(r.when)}" aria-label="${t('reminderTime')}" required><input data-reminder-field="text" value="${esc(r.text)}" aria-label="${t('reminderText')}" maxlength="200" required><button type="button" data-command="remove-reminder" aria-label="${t('close')}">×</button></div>`).join('')}<button type="button" data-command="reminder" ${draft.reminders.length>=10?'disabled':''}>＋ ${t('addReminder')}</button><label>${t('notes')}<textarea data-field="notes" maxlength="2048">${esc(draft.notes)}</textarea></label><label>${t('specialColor')}<select data-field="color">${['','peach','blue','green','violet'].map(k=>option(k,t(k),draft.color)).join('')}</select></label><p class="muted">${t('attachmentsPending')}</p><label class="check-label"><input type="checkbox" data-field="autoAssign" ${draft.autoAssign?'checked':''}>${t('autoAssign')}</label></div><div class="composer-footer"><div id="reservation-error" role="alert"></div><strong id="reservation-total"></strong><div class="actions"><button type="submit" name="mode" value="checkin" ${draft.stays.every(r=>r.start<=businessDate()&&r.end>businessDate())?(can('checkin')?'':'disabled'):'disabled hidden'}>${t('directCheckin')}</button><button type="submit" name="mode" value="reserve" class="primary" ${can('create_reservation')?'':'disabled'}>${t('submitReservation')}</button></div></div></form>`;
+    }).join('')}</section><h3>${t('reminders')}</h3><p class="muted">${t('reminderNote')}</p>${draft.reminders.map((r,i)=>`<div class="composer-extra" data-reminder="${i}"><input data-reminder-field="when" type="datetime-local" value="${esc(r.when)}" aria-label="${t('reminderTime')}" required><input data-reminder-field="text" value="${esc(r.text)}" aria-label="${t('reminderText')}" maxlength="200" required><button type="button" data-command="remove-reminder" aria-label="${t('close')}">×</button></div>`).join('')}<button type="button" data-command="reminder" ${draft.reminders.length>=10?'disabled':''}>＋ ${t('addReminder')}</button><label>${t('notes')}<textarea data-field="notes" maxlength="2048">${esc(draft.notes)}</textarea></label><p><button type="button" data-command="color">${t('specialColor')} · ${esc(draft.color?t(draft.color):t('itemNoColor'))}</button></p><p class="muted">${t('attachmentsPending')}</p><label class="check-label"><input type="checkbox" data-field="autoAssign" ${draft.autoAssign?'checked':''}>${t('autoAssign')}</label></div><div class="composer-footer"><div id="reservation-error" role="alert"></div><strong id="reservation-total"></strong><div class="actions"><button type="submit" name="mode" value="checkin" ${draft.stays.every(r=>r.start<=businessDate()&&r.end>businessDate())?(can('checkin')?'':'disabled'):'disabled hidden'}>${t('directCheckin')}</button><button type="submit" name="mode" value="reserve" class="primary" ${can('create_reservation')?'':'disabled'}>${t('submitReservation')}</button></div></div></form>`;
     if(pending){
       dialog.querySelector('#composer-bulk').replaceWith(pending);
       toggleBulk(true);
     }
     dialog.querySelector('.composer-scroll').scrollTop=scrollTop;[...dialog.querySelectorAll('details')].forEach((node,i)=>{if(opened.has(i))node.open=true;});
     updateTotals();
-    dialog.querySelector('form').onsubmit=async event=>{event.preventDefault();if(saving||dailyEditor||!dialog.querySelector('#composer-bulk').hidden)return;saving=true;const controls=[...dialog.querySelectorAll('input,select,textarea,button')].map(node=>[node,node.disabled]);controls.forEach(([node])=>node.disabled=true);try{const result=await commit(pricedCommand(event.submitter?.value||'reserve'));dirty=false;dialog.close();onSaved(result?.id);}catch(error){dialog.querySelector('#reservation-error').textContent=t(error.message)||error.message;}finally{saving=false;if(dialog.open){controls.forEach(([node,disabled])=>node.disabled=disabled);}}};
+    dialog.querySelector('form').onsubmit=async event=>{event.preventDefault();if(saving||dailyEditor||itemEditor||!dialog.querySelector('#composer-bulk').hidden)return;saving=true;const controls=[...dialog.querySelectorAll('input,select,textarea,button')].map(node=>[node,node.disabled]);controls.forEach(([node])=>node.disabled=true);try{const result=await commit(pricedCommand(event.submitter?.value||'reserve'));dirty=false;dialog.close();onSaved(result?.id);}catch(error){dialog.querySelector('#reservation-error').textContent=t(error.message)||error.message;}finally{saving=false;if(dialog.open){controls.forEach(([node,disabled])=>node.disabled=disabled);}}};
   }
   const discard=()=>{if(saving)return false;if(dirty&&!window.confirm(t('discardDraft')))return false;dialog.close();dirty=false;return true;};
   dialog.addEventListener('cancel',event=>{event.preventDefault();discard();});
@@ -346,7 +473,8 @@ export function createComposer({getState,getProperty,getLanguage,businessDate,t,
     updateTotals();
   }
   dialog.addEventListener('input',event=>capture(event,false));dialog.addEventListener('change',event=>capture(event,true));
-  dialog.addEventListener('click',event=>{const target=event.target.closest('[data-command]');if(!target||target.disabled)return;const action=target.dataset.command;if(action==='close'){discard();return;}const element=target.closest('[data-row]'),i=element?Number(element.dataset.row):null;
+  dialog.addEventListener('click',event=>{const target=event.target.closest('[data-command]');if(!target||target.disabled)return;const action=target.dataset.command;if(itemEditor||dailyEditor)return;if(action==='close'){discard();return;}const element=target.closest('[data-row]'),i=element?Number(element.dataset.row):null;
+    if(['extra','reminder','color'].includes(action)){openItem(action,i,target);return;}
     if(action==='daily-prices'){openDailyPrices(i,target);return;}
     if(action==='toggle-bulk'||action==='bulk-cancel'){toggleBulk(action==='toggle-bulk'&&dialog.querySelector('#composer-bulk').hidden);return;}
     dirty=true;
@@ -363,13 +491,13 @@ export function createComposer({getState,getProperty,getLanguage,businessDate,t,
     }
     if(action==='add')draft.stays.push(newStay(draft.stays.at(-1)?.start||businessDate(),undefined,draft.stays.at(-1)?.end));
     if(action==='remove')draft.stays.splice(i,1);
-    if(action==='extra')draft.stays[i].extraCharges.push({kind:'charge',name:'',quantity:1,unitAmount:'0'});
+
     if(action==='remove-extra')draft.stays[i].extraCharges.splice(Number(target.closest('[data-extra]').dataset.extra),1);
-    if(action==='reminder')draft.reminders.push({when:businessDate()+'T12:00',text:''});
+
     if(action==='remove-reminder')draft.reminders.splice(Number(target.closest('[data-reminder]').dataset.reminder),1);
     render();
   });
-  return {open({day=businessDate(),end,resourceId,mode='reserve'}={}){const resource=getState().resources.find(r=>r.id===resourceId&&r.propertyId===getProperty());draft={bookingKind:'individual',companyName:'',guest:'',guestFirst:'',guestLast:'',collection:'hotel',email:'',phone:'',country:'',guestLanguage:'',source:sourceOptions()[0]||'',channelOrderId:'',notes:'',color:'',autoAssign:false,reminders:[],stays:[newStay(day,resource)]};if(end)draft.stays[0].end=end;dirty=false;render();dialog.showModal();if(mode==='checkin')dialog.querySelector('[type=submit][value=checkin]').focus();},isOpen:()=>dialog.open,close(){closeDailyPrices();dirty=false;dialog.close();}};
+  return {open({day=businessDate(),end,resourceId,mode='reserve'}={}){const resource=getState().resources.find(r=>r.id===resourceId&&r.propertyId===getProperty());draft={bookingKind:'individual',companyName:'',guest:'',guestFirst:'',guestLast:'',collection:'hotel',email:'',phone:'',country:'',guestLanguage:'',source:sourceOptions()[0]||'',channelOrderId:'',notes:'',color:'',autoAssign:false,reminders:[],stays:[newStay(day,resource)]};if(end)draft.stays[0].end=end;dirty=false;render();dialog.showModal();if(mode==='checkin')dialog.querySelector('[type=submit][value=checkin]').focus();},isOpen:()=>dialog.open,close(){closeDailyPrices();closeItem();dirty=false;dialog.close();}};
 }
 
 Object.assign(reservationWords.zh,{hourlyInfo:'价格按已设置的钟点规则计算。时间为马来西亚当地时间，不跨午夜。',hourlySetup:'请先在房型与资源设置的内部目录中配置钟点价格。',hourlyRate:'钟点价格',usageDay:'使用日',hourlyStart:'起始时刻',hourCount:'小时数'});

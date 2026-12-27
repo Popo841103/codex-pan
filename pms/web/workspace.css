@@ -711,3 +711,80 @@ main td button,dialog td button{white-space:nowrap}
  [data-order-filters].order-filters{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
  [data-order-filters].order-filters label:first-child{grid-column:1/-1}
 }
+
+/* Local front-desk preferences and independent reservation drafts. */
+#utility-dialog:has(#shortcut-form),#utility-dialog:has(#display-form),#reservation-item-dialog{
+ width:min(760px,96vw);max-width:96vw;max-height:92dvh;overflow:auto;box-sizing:border-box
+}
+#reservation-item-dialog{border:0;border-radius:12px;padding:22px;box-shadow:0 16px 64px #11223540}
+#reservation-item-dialog::backdrop{background:#14223754}
+#reservation-item-dialog h2{font-size:20px;margin:0 0 14px}
+#reservation-item-dialog [role=alert]{color:#b72818}
+#reservation-item-dialog [data-item-summary]{color:var(--brand-primary);font-variant-numeric:tabular-nums}
+#reservation-item-dialog [data-extra-line]{display:grid;grid-template-columns:1fr 1.5fr .7fr 1fr auto;align-items:end;gap:10px;border-bottom:1px solid var(--border);padding:10px 0}
+#reservation-item-dialog [data-extra-line] label,#display-form label{font-size:14px;min-width:0;gap:6px;margin:0}
+#reservation-item-dialog :is(input,select),#display-form select{font-size:15px;width:100%;min-width:0;max-width:100%;height:40px;box-sizing:border-box}
+#reservation-item-dialog .actions,#display-form .actions,#shortcut-form .actions{display:flex;justify-content:flex-end;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px}
+#reservation-item-dialog [data-item-add]{margin-right:auto}
+#reservation-item-dialog form>.actions:last-child,#display-form .actions,#shortcut-form .actions{position:sticky;bottom:-1px;background:white;border-top:1px solid var(--border);padding:12px 0 4px;z-index:1}
+#display-form fieldset,#shortcut-form fieldset{min-width:0;margin:14px 0;padding:12px 16px;border:1px solid var(--border);border-radius:8px}
+#display-form legend,#shortcut-form legend{font-size:15px;font-weight:600;padding:0 6px}
+#shortcut-form .shortcut-config{display:flex;align-items:center;gap:8px;padding:4px 8px;border-radius:5px}
+#shortcut-form .shortcut-config label{flex:1;min-width:0;gap:10px;margin:0;cursor:pointer;font-size:15px}
+#shortcut-form .shortcut-config button{font-size:13px;padding:5px 10px}
+#shortcut-form [draggable=true]{cursor:grab}
+#shortcut-form [draggable=true]:hover,#shortcut-form [data-drop-target]{background:var(--brand-tint)}
+#shortcut-form [data-drop-target]{box-shadow:0 -2px var(--brand-primary)}
+.shortcut-grip{font-size:20px;color:var(--brand-muted)}
+#shortcut-form [data-shortcut-available],#display-form .display-pairs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end;gap:12px 18px}
+#display-form summary{cursor:pointer;font-weight:600}
+#display-form details .display-pairs{margin-top:12px}
+#display-form [data-status-sample]{display:flex;align-items:end;gap:10px}
+#display-form [data-status-sample] label{flex:1}
+#display-form [data-status-sample] span{display:block;border-radius:7px;width:32px;height:32px;margin-bottom:4px;border:1px solid #20242e30;background:var(--status-light,#e8edea)}
+#display-form .tone-dark[data-status-sample] span{background:var(--status-dark,#404a47)}
+[data-source-help]{position:relative}
+[data-source-help] summary{width:22px;height:22px;display:grid;place-items:center;cursor:pointer;border:1px solid currentColor;border-radius:50%;color:var(--brand-primary);line-height:1}
+[data-source-help] summary::-webkit-details-marker{display:none}
+[data-source-help] p{background:#fff;position:absolute;right:0;top:22px;width:min(310px,72vw);z-index:2;border:1px solid var(--border);box-shadow:0 8px 28px #1122351f;border-radius:8px;padding:12px;font-size:14px;line-height:1.6}
+.status-aqua{--status-light:#d1ece9;--status-dark:#1e5a5a}
+.status-green{--status-light:#c4ead8;--status-dark:#136448}
+.status-peach{--status-light:#ffe1c1;--status-dark:#8d4819}
+.status-violet{--status-light:#eedcf1;--status-dark:#714079}
+.status-red{--status-light:#ffd9d8;--status-dark:#983a40}
+.status-slate{--status-light:#e2e6e4;--status-dark:#394a44}
+.calendar.tone-light :is(.calendar-booking,.calendar-block-button,.hour-slot){color:#111}
+.calendar.tone-light :is(.calendar-booking,.hour-slot) small,.calendar.tone-dark :is(.calendar-booking,.hour-slot) small{color:inherit}
+.calendar.tone-dark :is(.calendar-booking,.calendar-block-button,.hour-slot){color:#fff;background:#844a1c}
+.calendar.tone-dark :is(.calendar-booking,.hour-slot).checked_in{background:#1f5e47}
+.calendar.tone-dark .calendar-block-button{background:#4b5350}
+.calendar.tone-dark .calendar-booking.color-blue{background:#1e5a5a}
+.calendar.tone-dark .calendar-booking.color-green{background:#136448}
+.calendar.tone-dark .calendar-booking.color-violet{background:#714079}
+.calendar.tone-dark .calendar-booking.color-peach{background:#8d4819}
+.calendar.tone-dark:is(.scheme-channel,.scheme-channelOnly) :is(.calendar-booking,.hour-slot){background:var(--channel-dark,#28544c)}
+.calendar :is(.src-airbnb,.src-hostelworld){--channel-dark:#983a40}
+.calendar .src-booking{--channel-dark:#1e5a5a}
+.calendar .src-agoda{--channel-dark:#843869}
+.calendar :is(.src-tripcom,.src-traveloka){--channel-dark:#11655c}
+.calendar .src-expedia{--channel-dark:#79521c}
+.calendar.tone-light:is(.scheme-status,.scheme-statusOnly) :is(.calendar-booking,.hour-slot):not(.status-default),.calendar.tone-light .calendar-block-button:not(.status-default){background:var(--status-light)}
+.calendar.tone-dark:is(.scheme-status,.scheme-statusOnly) :is(.calendar-booking,.hour-slot):not(.status-default),.calendar.tone-dark .calendar-block-button:not(.status-default){background:var(--status-dark)}
+.calendar.scheme-channel :is(.calendar-booking,.hour-slot):not(.status-default){border-left-color:var(--status-dark)}
+@media(max-width:700px){
+ #reservation-item-dialog{padding:15px}
+ #reservation-item-dialog [data-extra-line]{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #reservation-item-dialog [data-item-remove]{grid-column:1/-1;justify-self:end}
+ #shortcut-form [data-shortcut-available],#display-form .display-pairs{gap:10px}
+ #shortcut-form fieldset,#display-form fieldset{padding:8px}
+ #shortcut-form .shortcut-config{padding:5px 0;gap:4px}
+ #shortcut-form .shortcut-config button{padding:6px;font-size:12px}
+ #shortcut-form .shortcut-config label,#display-form label{font-size:13px}
+ #display-form [data-status-sample] span{width:18px;height:24px}
+ #display-form [data-status-sample]{gap:5px}
+ #display-form label:has(select[name=scheme]),#display-form #open-operations-display{grid-column:1/-1}
+ #display-form :is(input,select,button){scroll-margin-bottom:78px}
+ #display-form input[type=checkbox]{height:17px;width:17px;flex:0 0 17px}
+ #display-form .actions,#shortcut-form .actions{position:static}
+ #shortcut-form [data-shortcut-available]{grid-template-columns:1fr}
+}

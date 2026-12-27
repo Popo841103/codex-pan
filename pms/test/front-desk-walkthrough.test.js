@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {seed,apply,folio,preview} from '../src/demo-store.js';
+import {InventoryConflict} from '../src/inventory.js';
 import {dailyOperations} from '../src/financial-reports.js';
 const propertyId='TEST-KL',at='2027-04-02T03:00:00Z';let seq=0;
 const send=(s,type,extra={})=>apply(s,{propertyId,id:'walk-'+(++seq),at,date:'2027-04-02',type,...extra});
@@ -27,6 +28,43 @@ test('room move from a chosen night preserves first allocation, one folio and au
  assert.deepEqual(preview(s,propertyId).map(p=>[p.resourceId,p.start,p.end]),[['TEST-KL-R1','2027-04-01','2027-04-02'],['TEST-KL-R2','2027-04-02','2027-04-03']]);
  assert.deepEqual(folio(o),before);assert.equal(s.orders.length,1);assert.equal(s.audit[0].stayChange.after.roomSegments.length,2);
  assert.throws(()=>send(s,'assign',{orderId:'walk-stay',resourceId:'TEST-KL-R1',fromDate:'2027-04-03',reason:'invalid'}),/date/);
+});
+
+test('a calendar drag cannot erase earlier room segments or bypass locks and night audit',()=>{
+ const orderId='walk-stay',fromDate='2027-04-02',reason='Synthetic room change';
+ let s=send(checkedIn(),'payment',{orderId,kind:'payment',amount:8000,method:'cash'});
+ s=send(s,'payment',{orderId,kind:'deposit_in',amount:2000,method:'cash'});
+ s=send(s,'assign',{orderId,resourceId:'TEST-KL-R2',fromDate,reason});
+ const before=structuredClone(s),plan=preview(s,propertyId),balance=folio(s.orders[0]);
+ const drag={orderId,resourceId:'TEST-KL-R3',dragDate:'2027-04-01'};
+ const locked=send(s,'lock',{orderId,locked:true});
+ assert.throws(()=>send(locked,'assign',drag),/locked/);
+ const audited={...s,nightAudits:[{businessDate:'2027-04-01',at}]};
+ assert.throws(()=>send(audited,'assign',drag),/audited/);
+ assert.throws(()=>send(s,'assign',drag),/segmented_stay/);
+ assert.throws(()=>send(audited,'assign',{...drag,auditOverride:true}),/segmented_stay/);
+ assert.deepEqual(s,before);
+ assert.deepEqual(preview(s,propertyId),plan);
+ assert.deepEqual(folio(s.orders[0]),balance);
+ // Explicit room changes from order details still preserve the first night.
+ const moved=send(s,'assign',{orderId,resourceId:drag.resourceId,fromDate,reason});
+ assert.deepEqual(moved.orders[0].roomSegments,[before.orders[0].roomSegments[0],
+   {start:fromDate,end:'2027-04-03',resourceId:drag.resourceId}]);
+ assert.deepEqual(folio(moved.orders[0]),balance);
+});
+
+test('a room free on the arrival date cannot accept a drag over a later occupied night',()=>{
+ const start='2027-04-02',end='2027-04-05',orderId='three-nights';
+ const room={guest:'Synthetic',productId:'room',gender:'any',nightly:11000};
+ let s=send(seed(),'create',{...room,id:orderId,start,end,resourceId:'TEST-KL-R1'});
+ s=send(s,'create',{...room,id:'last-night',start:'2027-04-04',end,resourceId:'TEST-KL-R2'});
+ const before=structuredClone(s),plan=preview(s,propertyId);
+ assert.throws(()=>send(s,'assign',{orderId,resourceId:'TEST-KL-R2',dragDate:start}),InventoryConflict);
+ assert.deepEqual(s,before);
+ assert.deepEqual(preview(s,propertyId),plan);
+ const moved=send(s,'assign',{orderId,resourceId:'TEST-KL-R3',dragDate:start});
+ assert.equal(moved.orders[0].resourceId,'TEST-KL-R3');
+ assert.deepEqual(folio(moved.orders[0]),folio(s.orders[0]));
 });
 
 test('in-house future move is refused until the chosen operating day, preserving cleaning',()=>{

@@ -118,7 +118,16 @@ export function dashboard(state,propertyId,date) {
     return n+(Date.parse(b)-Date.parse(a))/86400000*(o.nightly||0);
   },0);
   const sourceCounts=new Map(),seen=new Set(),from=addDays(date,-7);
-  for(const o of valid.filter(o=>o.start<date&&o.end>from)) {const key=o.reservationId||o.id;if(seen.has(key))continue;seen.add(key);const source=state.reservations?.find(r=>r.id===o.reservationId)?.source||o.source||'direct';sourceCounts.set(source,(sourceCounts.get(source)||0)+1);}
+  const parentSources=new Map((state.reservations||[]).filter(r=>r.propertyId===propertyId).map(r=>[r.id,r.source]));
+  // Count a booking once if any eligible stay overlaps a prior business date.
+  for(const o of valid){
+    if(!(o.start<date&&o.end>from))continue;
+    const key=o.reservationId||o.id;
+    if(seen.has(key))continue;
+    seen.add(key);
+    const source=(o.reservationId&&parentSources.get(o.reservationId))||o.source||'direct';
+    sourceCounts.set(source,(sourceCounts.get(source)||0)+1);
+  }
   const transactions=orders.flatMap(o=>(o.transactions||[]).map(row=>({...row,orderId:o.id,guest:o.guest}))).filter(row=>localDay(row.at)===date);
   const sum=kind=>transactions.filter(r=>r.kind===kind).reduce((n,r)=>n+r.amount,0);
   return {today:daily(date),lastMonth:daily(comparisonDay(date,-1)),lastYear:daily(comparisonDay(date,0,-1)),

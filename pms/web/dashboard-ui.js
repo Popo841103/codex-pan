@@ -1,5 +1,5 @@
 import {icon} from './workspace-ui.js';
-import { dashboard, overviewQueues, percentageChange } from '../src/dashboard.js';
+import { dashboard, overviewQueues, percentageChange, addDays } from '../src/dashboard.js';
 import { folio } from '../src/demo-store.js';
 import {orderChargeLines,classifyOverviewLine} from '../src/financial-reports.js';
 export const dashboardWords={
@@ -120,6 +120,85 @@ export const shortcuts=[
 ];
 const defaultItems=shortcuts.filter(r=>r[3]!==false).map(r=>r[0]);
 
+export function bindShortcutEditor(form,items,lang,t,save,close,error){
+  const label=(zh,en,ms)=>lang==='zh'?zh:lang==='ms'?ms:en;
+  const options=new Map(shortcuts.map(([id,key])=>[id,t(key)]));
+  const selected=items.filter(id=>options.has(id));
+  let dragging=null;
+  function draw(focus){
+    const row=(id,i)=>{
+      const active=i>=0;
+      const title=esc(options.get(id));
+      const move=(dir,key)=>`<button type="button" data-direction="${dir}" aria-label="${esc(t(key))} ${title}" ${i+dir<0||i+dir>=selected.length?'disabled':''}>${esc(t(key))}</button>`;
+      return `<div class="shortcut-config" data-shortcut-id="${id}" ${active?'draggable="true"':''}>
+        ${active?'<span class="shortcut-grip" aria-hidden="true">⠿</span>':''}
+        <label class="check-label"><input type="checkbox" name="shortcut" value="${id}" ${active?'checked':''}>${title}</label>
+        ${active?move(-1,'moveUp')+move(1,'moveDown'):''}</div>`;
+    };
+    const extra=[...options.keys()].filter(id=>!selected.includes(id));
+    form.innerHTML=`<p class="muted">${esc(t('shortcutsNote'))}</p>
+      <fieldset data-shortcut-selected><legend>${label('已选 · 拖动排序','Selected · drag to reorder','Dipilih · seret untuk menyusun')}</legend>
+        ${selected.map(row).join('')||`<p>${esc(t('minimumOne'))}</p>`}</fieldset>
+      <fieldset data-shortcut-available><legend>${label('待添加','Available','Boleh ditambah')}</legend>
+        ${extra.map(id=>row(id,-1)).join('')||`<p>${esc(t('noData'))}</p>`}</fieldset>
+      <div class="actions"><button type="button" data-shortcut-cancel>${label('取消','Cancel','Batal')}</button>
+      <button class="primary" type="submit">${esc(t('apply'))} (<span aria-live="polite" data-shortcut-count>${selected.length}</span>)</button></div>`;
+    error('');
+    if(focus)form.querySelector(`[data-shortcut-id="${focus}"] input`)?.focus({preventScroll:true});
+  }
+  function move(id,index){
+    const from=selected.indexOf(id);
+    if(from<0||from===index||index<0||index>=selected.length)return;
+    selected.splice(from,1);
+    selected.splice(index,0,id);
+    draw(id);
+  }
+  form.onchange=e=>{
+    if(!e.target.matches('input[name=shortcut]'))return;
+    const id=e.target.value,from=selected.indexOf(id);
+    if(!options.has(id))return;
+    if(e.target.checked&&from<0)selected.push(id);
+    if(!e.target.checked&&from>=0)selected.splice(from,1);
+    draw(id);
+  };
+  form.onclick=e=>{
+    if(e.target.closest('[data-shortcut-cancel]'))return close();
+    const arrow=e.target.closest('[data-direction]');
+    if(!arrow)return;
+    const id=arrow.closest('[data-shortcut-id]').dataset.shortcutId;
+    move(id,selected.indexOf(id)+Number(arrow.dataset.direction));
+  };
+  const pick=e=>e.target.closest('[data-shortcut-selected] [data-shortcut-id]');
+  const clear=()=>form.querySelectorAll('[data-drop-target]').forEach(el=>el.removeAttribute('data-drop-target'));
+  form.ondragstart=e=>{
+    dragging=pick(e)?.dataset.shortcutId;
+    if(dragging&&e.dataTransfer){
+      e.dataTransfer.effectAllowed='move';
+      e.dataTransfer.setData('text/plain',dragging);
+    }
+  };
+  form.ondragover=e=>{
+    const target=pick(e);
+    clear();
+    if(!dragging||!target)return;
+    e.preventDefault();
+    if(target.dataset.shortcutId!==dragging)target.setAttribute('data-drop-target','');
+  };
+  form.ondrop=e=>{
+    const id=dragging,target=pick(e);
+    clear();dragging=null;
+    if(!id||!target)return;
+    e.preventDefault();move(id,selected.indexOf(target.dataset.shortcutId));
+  };
+  form.ondragend=()=>{dragging=null;clear();};
+  form.onsubmit=e=>{
+    e.preventDefault();
+    if(!selected.length)return error(t('minimumOne'));
+    save(selected.slice());
+  };
+  draw();
+}
+
 // Reuse the data centre's charge lines and categories. A single pass covers all
 // seven periods and does not assign undated charges to the current business day.
 function homeTurnover(state,pid,{today,lastMonth,lastYear}){
@@ -190,6 +269,8 @@ export function dashboardPage(state,pid,date,language,t,currency,can,{items=defa
   <details class="formula-note"><summary>${t('viewInstructions')}</summary><p>${t('turnoverNote')}</p>
     <p>${t('todayRoomFee')} ${number(data.today.roomFee)} · ${t('monthRoomFee')} ${number(data.monthFee)} · ${t('yearRoomFee')} ${number(data.yearFee)}</p>
     <p>${t('statisticsNote')}</p></details></section>
-  <div class="home-charts"><section class="panel"><h2>${t('sourceSeven')}</h2><p class="muted">${t('sourceNote')}</p>${data.sources.length?data.sources.map(r=>`<div class="source-row"><span>${esc(t(r.source))}</span><svg viewBox="0 0 100 8" role="img" aria-label="${r.percentage.toFixed(1)}%"><rect width="100" height="8" class="chart-track"/><rect width="${r.percentage}" height="8" class="chart-bar"/></svg><strong>${r.percentage.toFixed(1)}%</strong><small>${r.count}</small></div>`).join(''):`<p class="empty">${t('noData')}</p>`}</section><section class="panel"><h2>${t('roomFeeTrend')}</h2><svg class="trend-chart" viewBox="0 0 490 190" role="img" aria-label="${t('roomFeeTrend')}">${data.trend.map((r,i)=>{const height=r.fee/max*135;return `<g><title>${r.date}: ${number(r.fee)}</title><rect x="${i*70+12}" y="${145-height}" width="42" height="${height}" class="chart-bar"/><text x="${i*70+33}" y="170" text-anchor="middle">${r.date.slice(5)}</text></g>`;}).join('')}</svg></section></div></div>
+  <div class="home-charts"><section class="panel"><div class="panel-head"><h2>${t('sourceSeven')}</h2>
+    <details data-source-help><summary aria-label="${esc(t('viewInstructions'))}">?</summary><p>${esc(t('sourceNote'))}</p></details></div>
+    <p class="muted" data-source-window>${esc(addDays(date,-7))} – ${esc(addDays(date,-1))} · ${esc(t('orders'))} ${data.sources.reduce((sum,r)=>sum+r.count,0)}</p>${data.sources.length?data.sources.map(r=>`<div class="source-row"><span>${esc(t(r.source))}</span><svg viewBox="0 0 100 8" role="img" aria-label="${r.percentage.toFixed(1)}%"><rect width="100" height="8" class="chart-track"/><rect width="${r.percentage}" height="8" class="chart-bar"/></svg><strong>${r.percentage.toFixed(1)}%</strong><small>${r.count}</small></div>`).join(''):`<p class="empty">${t('noData')}</p>`}</section><section class="panel"><h2>${t('roomFeeTrend')}</h2><svg class="trend-chart" viewBox="0 0 490 190" role="img" aria-label="${t('roomFeeTrend')}">${data.trend.map((r,i)=>{const height=r.fee/max*135;return `<g><title>${r.date}: ${number(r.fee)}</title><rect x="${i*70+12}" y="${145-height}" width="42" height="${height}" class="chart-bar"/><text x="${i*70+33}" y="170" text-anchor="middle">${r.date.slice(5)}</text></g>`;}).join('')}</svg></section></div></div>
   <aside class="home-side"><section class="panel memo-panel"><h2>${t('memo')}</h2><textarea id="home-memo" maxlength="3000" aria-label="${t('memo')}" placeholder="${t('memo')}" ${can('memo_save')?'':'readonly'}>${esc(memoText??property.memo?.text??'')}</textarea><div class="memo-controls"><small>${can('memo_save')?t('memoNote'):''}</small><button data-home="save-memo" ${can('memo_save')?'':'disabled'}>${t('saveMemo')}</button></div>${!can('memo_save')?`<p class="muted">${t('homeReadOnly')}</p>`:''}<small>${esc(property.memo?.actor||'')} ${esc(property.memo?.at||'')}</small><p id="memo-status" role="status"></p></section><section class="panel"><h3>${t('cashflowSummary')}</h3>${[['cashPayments',data.cashflow.payments],['cashRefunds',data.cashflow.refunds],['cashDeposits',data.cashflow.deposits],['cashReturns',data.cashflow.returns]].map(([key,value])=>`<p>${t(key)} <strong>${number(value)}</strong></p>`).join('')}<p class="muted">${t('cashNote')}</p></section></aside></div>`;
 }

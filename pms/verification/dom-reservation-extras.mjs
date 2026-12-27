@@ -1,0 +1,110 @@
+// Isolated reservation drafts. No external services, messages or uploads.
+import assert from 'node:assert/strict';
+import {pathToFileURL} from 'node:url';
+import {resolve} from 'node:path';
+import {apply,seed} from '../src/demo-store.js';
+import {createComposer,reservationWords} from '../web/reservation-ui.js';
+
+const {JSDOM}=await import(pathToFileURL(resolve(process.argv[2])).href);
+const day='2031-03-10',propertyId='TEST-KL';
+const malaysiaMinute=()=>new Date(Date.now()+8*3600000).toISOString().slice(0,16);
+for(const lang of ['zh','en','ms']){
+  const dom=new JSDOM('<body></body>');
+  globalThis.document=dom.window.document;globalThis.window=dom.window;
+  window.HTMLDialogElement.prototype.showModal=function(){this.open=true;};
+  window.HTMLDialogElement.prototype.close=function(){this.open=false;};
+  const state=seed(),before=structuredClone(state),commands=[];
+  const t=k=>reservationWords[lang][k]??k;
+  const composer=createComposer({getState:()=>state,getProperty:()=>propertyId,getLanguage:()=>lang,
+    businessDate:()=>day,t,can:()=>true,currency:n=>(n/100).toFixed(2),sources:['direct'],
+    commit:async command=>commands.push(command),onSaved:()=>{}});
+  const $=s=>{const node=document.querySelector(s);assert(node,s);return node;};
+  const set=(s,v)=>{
+    const el=$(s);el.value=v;
+    for(const e of ['input','change'])el.dispatchEvent(new window.Event(e,{bubbles:true}));
+  };
+  const panel='#reservation-item-dialog';
+  const open=action=>{
+    const trigger=$('[data-command='+action+']');
+    if(trigger.closest('details'))trigger.closest('details').open=true;
+    trigger.click();assert($(panel).open);
+    assert.equal($(panel).closest('form'),null);
+    assert.equal($(panel+' [data-item-apply]').textContent,t('dailyDone'));
+    assert.equal($(panel+' [data-item-cancel]').textContent,t('cancelBatch'));
+    assert.doesNotMatch($(panel).textContent,/itemAdd|itemRemove|itemClear|itemNoColor|dailyDone|cancelBatch/);
+  };
+  const click=s=>$(panel+' [data-item-'+s+']').click();
+  const field=name=>panel+' [name='+name+']';
+  const total=()=>$('#reservation-total').textContent;
+  composer.open({day});
+  set('[data-field=guestFirst]','SYNTHETIC');
+  set('[data-field=nightly]','125.00');
+  const original=total();
+  open('extra');assert.equal($('[data-item-date]').textContent,day);
+  assert.equal($(field('quantity')).value,'1');
+  assert.equal($(field('unitAmount')).value,'');
+  set(field('name'),'TEST fee');set(field('unitAmount'),'9.99');
+  assert.equal(total(),original);
+  $('#reservation-form').requestSubmit();assert.equal(commands.length,0);
+  click('cancel');assert.equal(total(),original);assert.equal(document.querySelector('[data-extra]'),null);
+  open('extra');assert.equal($(field('name')).value,'');
+  set(field('name'),'   ');set(field('unitAmount'),'1.20');click('apply');assert($(panel).open);
+  assert.equal($(panel+' [role=alert]').textContent,t('itemInvalid'));
+  set(field('name'),'TEST <b>x</b>');set(field('unitAmount'),'1.222');click('apply');assert($(panel).open);
+  set(field('unitAmount'),'1.20');set(field('quantity'),'101');click('apply');assert($(panel).open);
+  set(field('quantity'),'3');click('add');
+  const line2=[...document.querySelectorAll('[data-extra-line]')][1];assert(line2);
+  line2.id='other-line';
+  set('#other-line [name=kind]','discount');set('#other-line [name=name]','TEST discount');set('#other-line [name=unitAmount]','1.05');
+  assert.equal($('[data-item-summary]').textContent,'2.55');
+  assert.equal(total(),original);click('apply');
+  assert.equal(document.querySelectorAll('[data-extra]').length,2);
+  assert.equal($('[data-extra-field=name]').value,'TEST <b>x</b>');assert(!document.querySelector('[data-extra] b'));
+  assert.match(total(),/127\.55/);
+  open('extra');$(panel).dispatchEvent(new window.Event('cancel',{cancelable:true}));
+  assert(composer.isOpen());assert.equal(document.querySelector(panel),null);
+  assert.equal(document.querySelectorAll('[data-extra]').length,2);
+  open('extra');assert($('[data-item-remove]').disabled);
+  for(let n=0;n<20;n++)click('add');
+  assert.equal(document.querySelectorAll('[data-extra-line]').length,18);
+  assert($('[data-item-add]').disabled);
+  click('remove');assert(!$('[data-item-add]').disabled);
+  click('cancel');assert.equal(document.querySelectorAll('[data-extra]').length,2);
+  const minute=malaysiaMinute();
+  open('reminder');assert([minute,malaysiaMinute()].includes($(field('when')).value));
+  assert.equal($(field('text')).maxLength,200);
+  set(field('text'),'TEST discard');click('cancel');assert.equal(document.querySelector('[data-reminder]'),null);
+  open('reminder');set(field('text'),'   ');click('apply');assert($(panel).open);
+  assert.equal($(panel+' [role=alert]').textContent,t('reminderInvalid'));
+  set(field('text'),'X'.repeat(201));click('apply');assert($(panel).open);
+  set(field('when'),'');set(field('text'),'TEST');click('apply');assert($(panel).open);
+  set(field('text'),'TEST internal');set(field('when'),day+'T08:30');click('apply');
+  assert.equal($('[data-reminder-field=text]').value,'TEST internal');
+  open('color');set(field('color'),'blue');click('cancel');open('color');
+  assert.equal($(field('color')).value,'');
+  set(field('color'),'blue');click('apply');open('color');
+  assert.equal($(field('color')).value,'blue');click('clear');assert.equal($(field('color')).value,'');
+  click('cancel');assert.match(total(),/127\.55/);
+  assert.deepEqual(state,before);assert.equal(commands.length,0);
+  $('#reservation-form [value=reserve]').click();await Promise.resolve();
+  assert.equal(commands.length,1);
+  const cmd=commands[0];assert.equal(cmd.color,'blue');
+  assert.deepEqual(cmd.reminders,[{when:day+'T08:30',text:'TEST internal'}]);
+  assert.deepEqual(cmd.stays[0].extraCharges,[
+    {kind:'charge',name:'TEST <b>x</b>',quantity:3,unitAmount:120},
+    {kind:'discount',name:'TEST discount',quantity:1,unitAmount:105}]);
+  const saved=apply(state,{...cmd,id:'draft-test',date:day,at:day+'T01:00:00Z',propertyId});
+  assert.deepEqual(saved.orders[0].extraCharges.map(e=>e.businessDate),[day,day]);
+  assert.equal(saved.reservations[0].reminders[0].status,'internal_note');
+  assert.equal(saved.orders[0].transactions.length,0);
+  composer.open({day});
+  $('[data-command=add]').click();
+  const another=$('[data-row="1"] [data-command=extra]');
+  another.closest('details').open=true;another.click();
+  set(field('name'),'TEST 2');set(field('unitAmount'),'0');click('apply');
+  assert(!document.querySelector('[data-row="0"] [data-extra]'));
+  assert.equal($('[data-row="1"] [data-extra-field=name]').value,'TEST 2');
+  open('extra');composer.close();assert(!document.querySelector(panel));
+  dom.window.close();
+}
+console.log('Synthetic fee, discount, reminder and colour dialogs passed in zh/en/ms.');
