@@ -187,20 +187,58 @@ const sumProducts=o=>PRODUCTS.reduce((n,k)=>n+(o[k]||0),0);
 const ratio=(a,b)=>b===0?null:a/b;
 const label=(state,list,id,field='name')=>{const row=(state[list]||[]).find(r=>r.id===id);return row?row[field]||row.label||id:null;};
 
+// All three stay detail reports use the same property-scoped labels and search.
+// Build options from the period/source before narrowing the individual rows.
+function stayDetailFilters(state,q){
+  const index=list=>new Map((list||[]).filter(r=>r.propertyId===q.propertyId).map(r=>[r.id,r]));
+  const types=index(state.roomTypes),resources=index(state.resources);
+  const roomTypes=new Map(),actors=new Set(),itemNames=new Set(),chargeTypes=new Set();
+  const term=String(q.query||'').trim().toLowerCase();
+  const matches=(selected,value)=>!selected||selected==='all'||selected===value;
+  function fields(o,date){
+    const resource=resources.get(roomAt(o,date));
+    const roomTypeId=o.roomTypeId||resource?.roomTypeId||'unspecified',type=types.get(roomTypeId);
+    const roomTypeName=type?.names?.[q.lang]||type?.names?.en||type?.names?.zh||type?.names?.ms||type?.name||type?.label||null;
+    return {channelOrderId:o.channelOrderId||'',roomTypeId,roomTypeName,resourceLabel:resource?.label||null,
+      stayType:o.hourly?'hourly':'normal'};
+  }
+  function include(o,row,{actor,itemName,chargeType,collect=true}={}){
+    if(collect){
+      roomTypes.set(row.roomTypeId,row.roomTypeName||row.roomTypeId);
+      if(actor)actors.add(actor);
+      if(itemName)itemNames.add(itemName);
+      if(chargeType)chargeTypes.add(chargeType);
+    }
+    return matches(q.stayType,row.stayType)&&matches(q.roomTypeId,row.roomTypeId)
+      &&matches(q.actor,actor)&&matches(q.itemName,itemName)&&matches(q.chargeType,chargeType)
+      &&(!term||[o.id,o.reservationId,o.channelOrderId,o.phone,o.guest].some(value=>String(value||'').toLowerCase().includes(term)));
+  }
+  const choices=()=>({roomTypes:[...roomTypes].map(([id,name])=>({id,name})).sort((a,b)=>a.name.localeCompare(b.name)),
+    actors:[...actors].sort(),itemNames:[...itemNames].sort(),chargeTypes:[...chargeTypes].sort()});
+  return {fields,include,choices};
+}
+
 export function roomChargeDetail(state,q){
-  const orders=scope(state,q),rows=[];
+  const orders=scope(state,q),rows=[],filter=stayDetailFilters(state,q);
   for(const o of orders){
     for(const line of orderChargeLines(o).lines){
-      if(line.kind!=='room'||!inRange(line.date,q))continue;
-      rows.push({...line,channelOrderId:o.channelOrderId||'',roomTypeName:label(state,'roomTypes',o.roomTypeId),
-        resourceLabel:label(state,'resources',roomAt(o,line.date),'label'),start:o.start||'',end:o.end||'',
-        nights:(o.nightlyRates||stayDays(o.start,o.end)).filter(r=>inRange(r.date||r,q)).length,
-        ratePlanId:o.ratePlanId||null});
+      if(!['room','hourly'].includes(line.kind)||!inRange(line.date,q))continue;
+      const fields=filter.fields(o,line.date);
+      if(!filter.include(o,fields,{chargeType:line.kind}))continue;
+      // The following date on an hourly order is the inventory boundary, not another night.
+      const hourly=line.kind==='hourly';
+      rows.push({...line,...fields,start:o.start||'',end:hourly?o.hourly.usageDate||o.start||'':o.end||'',
+        startTime:o.hourly?.startTime||null,endTime:o.hourly?.endTime||null,nights:hourly?0:1,
+        ratePlanCode:o.ratePlanCode||null,ratePlanId:o.ratePlanId||o.hourly?.planId||null,ratePlanName:o.hourly?.name||null});
     }
   }
   rows.sort((a,b)=>a.date.localeCompare(b.date)||a.orderId.localeCompare(b.orderId));
-  const total=rows.reduce((n,r)=>n+r.amount,0),nightCount=rows.length;
-  return {rows,total,nightCount,adr:ratio(total,nightCount)};
+  let roomTotal=0,hourlyTotal=0,nightCount=0,hourlyCount=0;
+  for(const row of rows){
+    if(row.kind==='hourly'){hourlyTotal+=row.amount;hourlyCount++;}
+    else{roomTotal+=row.amount;nightCount++;}
+  }
+  return {rows,choices:filter.choices(),total:roomTotal+hourlyTotal,roomTotal,hourlyTotal,hourlyCount,nightCount,adr:ratio(roomTotal,nightCount)};
 }
 
 // Inventory belongs to the property, not to a booking channel, so no channel owns a
@@ -262,11 +300,15 @@ export function roomBusinessSummary(state,q){
     totals:{revenue,sold,adr:ratio(revenue,sold),occ:available?ratio(sold,supplyNights):null,revpar:available?ratio(revenue,supplyNights):null,supplyNights}};
 }
 
-const MOVEMENTS=['create','assign','edit','lock','checkin','checkout','cancel','box_stays','restore_stays'];
+const MOVEMENTS=['create','assign','edit','lock','checkin','checkout','cancel','box_stays','restore_stays','undo_checkin','undo_checkout','restore_cancel'];
 function classify(a){
   const b=a.stayChange?.before||null,after=a.stayChange?.after||null;
-  if(a.type==='cancel')return 'cancel';
-  if(a.type==='assign')return b&&after&&b.resourceId!==after.resourceId?'room_change':'assign';
+  if(a.type==='assign'){
+    if(!b?.resourceId||!after?.resourceId||b.resourceId===after.resourceId)return 'assign';
+    if(Array.isArray(a.fields)&&a.fields.includes('dragDate'))return 'drag_room';
+    return b.status==='checked_in'?'in_house_room_change':'room_change';
+  }
+  if(a.type==='checkout'&&b?.end&&after?.end&&after.end<b.end)return 'early_departure';
   if(a.type==='edit'){
     if(b&&after&&b.start!==after.start)return 'date_change';
     if(b&&after&&b.end&&after.end&&after.end<b.end)return 'early_departure';
@@ -276,33 +318,57 @@ function classify(a){
   }
   if(a.type==='box_stays')return 'boxed';
   if(a.type==='restore_stays')return 'restored';
-  if(a.type==='checkin')return 'checkin';
-  if(a.type==='checkout')return 'checkout';
-  if(a.type==='lock')return 'lock';
   return a.type;
 }
 export function roomMovementLog(state,q){
   if(!q||typeof q.propertyId!=='string'||!q.propertyId.trim()||!validDate(q.from)||!validDate(q.to)||q.from>q.to)throw Error('report_input');
-  const rows=[];
+  const scopedIndex=list=>new Map((list||[]).filter(r=>r.propertyId===q.propertyId).map(r=>[r.id,r]));
+  const orders=scopedIndex(state.orders),resources=scopedIndex(state.resources);
+  const matches=(filter,value)=>!filter||filter==='all'||filter===value;
+  const entries=[];
   for(const a of (state.audit||[])){
     if(a.propertyId!==q.propertyId||!MOVEMENTS.includes(a.type))continue;
     const day=localDay(a.at);if(!day||day<q.from||day>q.to)continue;
-    const order=(state.orders||[]).find(o=>o.id===a.orderId)||null;
-    if(q.source&&q.source!=='all'&&order&&order.source!==q.source)continue;
-    const before=a.stayChange?.before||null,after=a.stayChange?.after||null;
-    rows.push({at:a.at,day,actor:a.actor||'local',type:a.type,movement:classify(a),orderId:a.orderId||null,
-      guest:order?.guest||'',source:order?.source||'direct',channelOrderId:order?.channelOrderId||'',
-      beforeRoom:before?label(state,'resources',before.resourceId,'label'):null,
-      afterRoom:after?label(state,'resources',after.resourceId,'label'):null,
-      beforeStart:before?.start||null,beforeEnd:before?.end||null,afterStart:after?.start||null,afterEnd:after?.end||null,
-      beforeNightly:before?.nightly??null,afterNightly:after?.nightly??null,
-      beforeCharge:before?.charge??null,afterCharge:after?.charge??null,
-      beforeStatus:before?.status||null,afterStatus:after?.status||null,
-      penalty:a.type==='cancel'?(order?.finalCharge??null):null,reason:a.stayChange?.reason||null});
+    const movement=classify(a);
+    function append(orderId,before,after,reason){
+      const order=orders.get(orderId),source=order?(order.source||'direct'):null;
+      // Shared audit summaries can outlive a stay or refer to a stay outside this user's room types.
+      if(a.revision!=null&&orderId&&!order)return;
+      if(!matches(q.source,source))return;
+      const from=resources.get(before?.resourceId),to=resources.get(after?.resourceId);
+      entries.push({at:a.at,day,actor:a.actor||null,type:a.type,movement,orderId:orderId||null,hasOrder:!!order,
+        guest:order?.guest||'',source,channelOrderId:order?.channelOrderId||'',
+        beforeRoom:from?.label||from?.id||null,afterRoom:to?.label||to?.id||null,
+        // The audit only records the assigned resource. A room type is a current catalog lookup.
+        beforeRoomType:from?.roomTypeId||null,afterRoomType:to?.roomTypeId||null,
+        beforeStart:before?.start||null,beforeEnd:before?.end||null,afterStart:after?.start||null,afterEnd:after?.end||null,
+        beforeNightly:before?.nightly??null,afterNightly:after?.nightly??null,
+        beforeCharge:before?.charge??null,afterCharge:after?.charge??null,
+        beforeStatus:before?.status||before?.inventoryStatus||null,afterStatus:after?.status||after?.inventoryStatus||null,
+        penalty:a.type==='cancel'?(after?.finalCharge??null):null,reason:reason||null});
+    }
+    if(movement==='boxed'||movement==='restored'){
+      // Batch order and snapshot order can differ. Never pair by index or infer missing stays by time.
+      const change=a.inventoryChange;
+      const byId=list=>new Map((list||[]).map(item=>[item.id,item]));
+      const before=byId(change?.before),after=byId(change?.after);
+      const ids=new Set([...(a.stayIds||[]),...before.keys(),...after.keys()]);
+      if(ids.size){
+        for(const id of ids)append(id,before.get(id),after.get(id),change?.reason||a.stayChange?.reason);
+        continue;
+      }
+    }
+    const change=a.stayChange;
+    const localCreation=a.type==='create'&&a.revision==null&&change?.after&&orders.has(a.id);
+    append(a.orderId||(localCreation?a.id:null),change?.before,change?.after,change?.reason);
   }
-  rows.sort((x,y)=>y.at.localeCompare(x.at));
+  const rows=entries.filter(r=>matches(q.movement,r.movement)&&matches(q.operator,r.actor)&&
+    matches(q.beforeRoomType,r.beforeRoomType)&&matches(q.afterRoomType,r.afterRoomType));
+  rows.sort((x,y)=>Date.parse(y.at)-Date.parse(x.at));
   const counts={};for(const r of rows)counts[r.movement]=(counts[r.movement]||0)+1;
-  return {rows,counts,types:[...new Set(rows.map(r=>r.movement))].sort()};
+  const options=field=>[...new Set(entries.map(r=>r[field]).filter(Boolean))].sort();
+  return {rows,counts,types:options('movement'),operators:options('actor'),
+    beforeRoomTypes:options('beforeRoomType'),afterRoomTypes:options('afterRoomType')};
 }
 // ---------------------------------------------------------------------------
 // Other (non-room) charges and cancellation penalties. Both are earned on a
@@ -317,21 +383,22 @@ const extrasBillable=order=>!isBoxed(order)&&order.status!=='cancelled'&&(order.
 const emptyExtras=()=>({charge:0,discount:0,net:0,count:0});
 
 export function extraChargeDetail(state,q){
-  const orders=scope(state,q),rows=[],unallocated=[],byName=new Map(),daily=new Map();
+  const orders=scope(state,q),rows=[],unallocated=[],byName=new Map(),daily=new Map(),filter=stayDetailFilters(state,q);
   let superseded=0;
   for(const o of orders){
-    if(!extrasBillable(o)){if((o.extraCharges||[]).length)superseded++;continue;}
+    const billable=extrasBillable(o);
     for(const extra of o.extraCharges||[]){
+      const date=validDate(extra.businessDate)?extra.businessDate:null;
+      if(date&&!inRange(date,q))continue;
+      const fields=filter.fields(o,date);
+      if(!filter.include(o,fields,{actor:extra.actor,itemName:extra.name,collect:billable}))continue;
+      if(!billable){superseded++;break;}
       const value=signedExtra(extra),quantity=amount(extra.quantity),unit=amount(extra.unitAmount);
       const row={orderId:o.id,reservationId:o.reservationId||null,guest:o.guest||'',source:o.source||'direct',
-        channelOrderId:o.channelOrderId||'',roomTypeId:o.roomTypeId||'unspecified',
-        roomTypeName:label(state,'roomTypes',o.roomTypeId),
-        resourceLabel:label(state,'resources',o.resourceId,'label'),
-        productId:o.productId||'unspecified',stayType:PRODUCTS.includes(o.productId)?o.productId:'room',
+        ...fields,productId:o.productId||'unspecified',actor:extra.actor||null,at:extra.at||null,
         name:extra.name||'',kind:extra.kind==='discount'?'discount':'charge',
-        quantity,unitAmount:unit,amount:value,date:validDate(extra.businessDate)?extra.businessDate:null};
+        quantity,unitAmount:unit,amount:value,date};
       if(!row.date){unallocated.push({...row,reason:'posting_date_missing'});continue;}
-      if(!inRange(row.date,q))continue;
       rows.push(row);
       daily.set(row.date,(daily.get(row.date)||0)+value);
       const bucket=byName.get(row.name)||{name:row.name,chargeCount:0,charge:0,discountCount:0,discount:0,net:0,quantity:0};
@@ -345,7 +412,7 @@ export function extraChargeDetail(state,q){
   const totals=emptyExtras();
   for(const r of rows){totals.count++;if(r.kind==='discount')totals.discount+=-r.amount;else totals.charge+=r.amount;}
   totals.net=totals.charge-totals.discount;
-  return {rows,unallocated,superseded,totals,
+  return {rows,unallocated,superseded,totals,choices:filter.choices(),
     daily:[...daily].map(([date,value])=>({date,amount:value})).sort((a,b)=>a.date.localeCompare(b.date)),
     names:[...byName.values()].sort((a,b)=>a.name.localeCompare(b.name))};
 }
@@ -364,9 +431,8 @@ const bookedTotal=order=>{
   const extras=(order.extraCharges||[]).reduce((n,e)=>n+signedExtra(e),0);
   return {room,extras,total:room+extras};
 };
-// The policy is stored as a snapshot on the order. The moment of cancellation was
-// never recorded, so no fee is computed from it here: a "what the policy would have
-// charged" column would be a guess for any flexible policy.
+// The policy snapshot describes the booking. Only the posted final charge is
+// authoritative, even when the time of cancellation is available.
 export function policySnapshot(order){
   const p=order?.cancellationPolicy;
   if(!p||typeof p!=='object')return {kind:null,percent:null,basis:null,days:null,time:null,deadline:null};
@@ -381,26 +447,40 @@ export function policySnapshot(order){
   }
   return out;
 }
-const cancelActor=(state,orderId)=>{const entry=(state.audit||[]).find(a=>a.type==='cancel'&&a.orderId===orderId);return entry?.actor||null;};
+function cancellationEvents(state,orders,propertyId){
+  const cancelled=new Map(orders.filter(o=>o.status==='cancelled').map(o=>[o.id,o])),events=new Map();
+  function take(event){
+    if(event.propertyId!==propertyId||event.type!=='cancel'||events.has(event.orderId))return;
+    const order=cancelled.get(event.orderId);
+    // A restored stay may be cancelled again. Do not credit an earlier operator.
+    if(order&&(!order.cancelledAt||order.cancelledAt===event.at))events.set(order.id,event);
+  }
+  // Audit is newest first. Reception records are appended and survive audit rotation.
+  for(const event of state.audit||[])take(event);
+  const history=state.receptionHistory||[];
+  for(let i=history.length-1;i>=0;i--)take(history[i]);
+  return events;
+}
 
 export function cancellationPenaltyDetail(state,q){
-  const orders=scope(state,q),rows=[],unallocated=[],bySource=new Map(),daily=new Map();
+  const orders=scope(state,q),rows=[],unallocated=[],bySource=new Map(),daily=new Map(),filter=stayDetailFilters(state,q);
+  const events=cancellationEvents(state,orders,q.propertyId);
   for(const o of orders){
     if(o.status!=='cancelled')continue;
     if(o.finalCharge===undefined||o.finalCharge===null)continue;
+    const date=validDate(o.cancelBusinessDate)?o.cancelBusinessDate:null;
+    if(date&&!inRange(date,q))continue;
+    const fields=filter.fields(o,date),event=events.get(o.id),actor=event?.actor||null;
+    if(!filter.include(o,fields,{actor}))continue;
     const penalty=amount(o.finalCharge),booked=bookedTotal(o);
     const received=(o.transactions||[]).reduce((n,t)=>n+(t.kind==='payment'?amount(t.amount):t.kind==='refund'?-amount(t.amount):0),0);
     const row={orderId:o.id,reservationId:o.reservationId||null,guest:o.guest||'',source:o.source||'direct',
-      channelOrderId:o.channelOrderId||'',roomTypeId:o.roomTypeId||'unspecified',
-      roomTypeName:label(state,'roomTypes',o.roomTypeId),
-      resourceLabel:label(state,'resources',o.resourceId,'label'),
-      start:o.start||'',end:o.end||'',nights:nightCount(o),
+      ...fields,start:o.start||'',end:o.hourly?o.hourly.usageDate||o.start||'':o.end||'',nights:o.hourly?0:nightCount(o),
       booked:booked.total,bookedRoom:booked.room,bookedExtras:booked.extras,penalty,
       share:booked.total===0?null:penalty/booked.total,
-      received,reason:o.cancelReason||'',actor:cancelActor(state,o.id),
-      policy:policySnapshot(o),date:validDate(o.cancelBusinessDate)?o.cancelBusinessDate:null};
+      received,reason:o.cancelReason||'',actor,at:o.cancelledAt||event?.at||null,
+      policy:policySnapshot(o),date};
     if(!row.date){unallocated.push({...row,reason:'posting_date_missing'});continue;}
-    if(!inRange(row.date,q))continue;
     rows.push(row);
     daily.set(row.date,(daily.get(row.date)||0)+penalty);
     const bucket=bySource.get(row.source)||{source:row.source,count:0,penalty:0,booked:0};
@@ -409,7 +489,7 @@ export function cancellationPenaltyDetail(state,q){
   }
   rows.sort((a,b)=>a.date.localeCompare(b.date)||a.orderId.localeCompare(b.orderId));
   const total=rows.reduce((n,r)=>n+r.penalty,0),booked=rows.reduce((n,r)=>n+r.booked,0);
-  return {rows,unallocated,total,count:rows.length,booked,share:booked===0?null:total/booked,
+  return {rows,unallocated,total,count:rows.length,booked,share:booked===0?null:total/booked,choices:filter.choices(),
     daily:[...daily].map(([date,value])=>({date,amount:value})).sort((a,b)=>a.date.localeCompare(b.date)),
     sources:[...bySource.values()].sort((a,b)=>a.source.localeCompare(b.source))};
 }
@@ -543,7 +623,55 @@ export function commissionDetail(state,q){
   return {rows,channels:[...channels.values()].sort((a,b)=>a.source.localeCompare(b.source)),
     totals,recorded,unrecorded:rows.length-recorded,unallocated};
 }
-export function cashflowReport(state,q){if(!q)throw Error('report_input');if(q.operator!==undefined&&q.operator!=='all'&&q.operator!=='unknown'&&!(typeof q.operator==='string'&&q.operator.startsWith('actor:')&&q.operator.length>6&&q.operator.length<=512))throw Error('report_input');if(q.transactionKind&&!['all','payment','refund','deposit_in','deposit_out'].includes(q.transactionKind))throw Error('report_input');const counts={payment:0,refund:0,deposit_in:0,deposit_out:0};const orders=scope(state,q),rows=[],totals={payment:0,refund:0,deposit_in:0,deposit_out:0,netAccommodation:0,netDeposit:0},byMethod=new Map();for(const o of orders)for(const tr of o.transactions||[]){if(!['payment','refund','deposit_in','deposit_out'].includes(tr.kind))continue;if(q.operator==='unknown'&&tr.actor||q.operator?.startsWith('actor:')&&tr.actor!==q.operator.slice(6))continue;if(q.transactionKind&&q.transactionKind!=='all'&&tr.kind!==q.transactionKind||q.method&&q.method!=='all'&&(tr.method||'unspecified')!==q.method)continue;const date=localDay(tr.at);if(!date||!inRange(date,q))continue;const value=amount(tr.amount);if(value<0)throw Error('report_amount');rows.push({orderId:o.id,reservationId:o.reservationId||null,guest:o.guest||'',source:o.source||'direct',...tr,date});totals[tr.kind]+=value;counts[tr.kind]++;const method=tr.method||'unspecified';if(!byMethod.has(method))byMethod.set(method,{method,counts:{payment:0,refund:0,deposit_in:0,deposit_out:0},payment:0,refund:0,deposit_in:0,deposit_out:0,netAccommodation:0,netDeposit:0});byMethod.get(method)[tr.kind]+=value;byMethod.get(method).counts[tr.kind]++;}for(const t of [totals,...byMethod.values()]){t.netAccommodation=t.payment-t.refund;t.netDeposit=t.deposit_in-t.deposit_out;}rows.sort((a,b)=>a.at.localeCompare(b.at));return {rows,totals,counts,methods:[...byMethod.values()].sort((a,b)=>a.method.localeCompare(b.method))};}
+export function cashflowReport(state,q,includeRow=null){
+  if(!q)throw Error('report_input');
+  if(q.operator!==undefined&&q.operator!=='all'&&q.operator!=='unknown'&&!(typeof q.operator==='string'&&q.operator.startsWith('actor:')&&q.operator.length>6&&q.operator.length<=512))throw Error('report_input');
+  const kinds=['payment','refund','deposit_in','deposit_out'];
+  if(q.transactionKind&&q.transactionKind!=='all'&&!kinds.includes(q.transactionKind))throw Error('report_input');
+  if(q.dateType!==undefined&&q.dateType!==''&&!['transaction','start','end','created'].includes(q.dateType))throw Error('report_input');
+  // Only the detail report can select a stay cohort. The receipt itself always
+  // belongs to its Malaysian operation day, independent of the audit clock.
+  const basis=q.kind==='transactionDetail'&&q.dateType||'transaction';
+  const empty=()=>({payment:0,refund:0,deposit_in:0,deposit_out:0});
+  const counts=empty(),totals=empty(),byMethod=new Map(),rows=[];
+  let unallocated=0;
+  for(const o of scope(state,q)){
+    const start=o.start,end=o.hourly?o.start:o.end;
+    const createdDate=q.kind==='transactionDetail'&&o.createdAt?localDay(o.createdAt):'';
+    for(const tr of o.transactions||[]){
+      if(!kinds.includes(tr.kind))continue;
+      if(q.operator==='unknown'&&tr.actor||q.operator?.startsWith('actor:')&&tr.actor!==q.operator.slice(6))continue;
+      if(q.actor&&q.actor!==tr.actor)continue;
+      if(q.lineKind&&q.lineKind!=='all'&&q.lineKind!==tr.kind)continue;
+      if(q.transactionKind&&q.transactionKind!=='all'&&tr.kind!==q.transactionKind)continue;
+      const method=tr.method||'unspecified';
+      if(q.method&&q.method!=='all'&&method!==q.method)continue;
+      const date=tr.at?localDay(tr.at):'';
+      const row={...tr,orderId:o.id,reservationId:o.reservationId||null,guest:o.guest||'',source:o.source||'direct',
+        roomTypeId:o.roomTypeId,resourceId:o.resourceId,start,end,createdDate,method,date,localDate:date};
+      if(includeRow&&!includeRow(row))continue;
+      const selectedDate={start,end,created:createdDate,transaction:date}[basis];
+      if(!validDate(selectedDate)){unallocated++;continue;}
+      if(!inRange(selectedDate,q))continue;
+      if(!validDate(date)){unallocated++;continue;}
+      const value=amount(tr.amount);
+      if(value<0)throw Error('report_amount');
+      rows.push(row);
+      totals[tr.kind]=amount(totals[tr.kind]+value);
+      counts[tr.kind]++;
+      if(!byMethod.has(method))byMethod.set(method,{method,counts:empty(),...empty()});
+      const group=byMethod.get(method);
+      group[tr.kind]+=value;
+      group.counts[tr.kind]++;
+    }
+  }
+  for(const t of [totals,...byMethod.values()]){
+    t.netAccommodation=t.payment-t.refund;
+    t.netDeposit=t.deposit_in-t.deposit_out;
+  }
+  rows.sort((a,b)=>String(a.at).localeCompare(String(b.at)));
+  return {rows,totals,counts,unallocated,methods:[...byMethod.values()].sort((a,b)=>a.method.localeCompare(b.method))};
+}
 
 export function accommodationBreakdown(state,q,dimension='date'){if(!['date','source','roomTypeId'].includes(dimension))throw Error('report_dimension');const report=accommodationReport(state,q),groups=new Map();for(const r of report.rows){const key=r[dimension]||'unspecified';if(!groups.has(key))groups.set(key,{key,total:0,roomFee:0,extras:0,unitNights:0,orderIds:[]});const g=groups.get(key);g.total+=r.amount;if(r.kind==='room'){g.roomFee+=r.amount;g.unitNights++;}else g.extras+=r.amount;if(!g.orderIds.includes(r.orderId))g.orderIds.push(r.orderId);}return {...report,dimension,groups:[...groups.values()].sort((a,b)=>a.key.localeCompare(b.key))};}
 
@@ -823,8 +951,72 @@ export function parityReport(state,q){
  }else if(q.kind==='revenueSummary'||q.kind==='channelSummary'){
   const report=accommodationBreakdown({...state,orders:selected},{...q,propertyId:q.propertyId},q.kind==='channelSummary'?'source':'date');unallocated=report.unallocatedCharges.length;
   columns=['key','total','roomFee','extras','unitNights'];rows=report.groups;
- }else if(q.kind==='transactionSummary'){
-  const report=cashflowReport({...state,orders:selected},q);columns=['method','payment','refund','deposit_in','deposit_out','netAccommodation','netDeposit'];rows=report.methods;
+ }else if(q.kind==='transactionSummary'||q.kind==='transactionDetail'){
+  const countFields={payment:'paymentCount',refund:'refundCount',deposit_in:'depositInCount',deposit_out:'depositOutCount'};
+  const emptyTotals=()=>({payment:0,refund:0,deposit_in:0,deposit_out:0,netAccommodation:0,netDeposit:0,
+    count:0,paymentCount:0,refundCount:0,depositInCount:0,depositOutCount:0});
+  const addReceipt=(target,row)=>{
+    target[row.kind]+=row.amount;
+    target[countFields[row.kind]]++;
+    target.count++;
+    target.netAccommodation=target.payment-target.refund;
+    target.netDeposit=target.deposit_in-target.deposit_out;
+  };
+  const totals=emptyTotals(),metrics=Object.keys(totals);
+  const detail=q.kind==='transactionDetail';
+  const dimensions=['date','source','roomTypeId','productId','resourceId','ratePlanCode','bookingKind','companyName','country','createdBy','actor','method','category'];
+  const dimension=q.dimension||'method';
+  const drill=detail&&q.groupKey!==undefined;
+  if(!detail||drill){
+    if(!dimensions.includes(dimension)||q.dimension2&&!dimensions.includes(q.dimension2))throw Error('report_input');
+  }
+  if(detail&&q.groupKey2!==undefined&&(!drill||!q.dimension2))throw Error('report_input');
+  if(drill&&(typeof q.groupKey!=='string'||q.dimension2&&typeof q.groupKey2!=='string'))throw Error('report_input');
+  // Resolve both summary and drill-down keys from the same property snapshots.
+  // A blank key is an actual group, different from an omitted filter.
+  const dimSet=new Set([dimension,q.dimension2]);
+  const stays=new Map(selected.map(o=>[o.id,o]));
+  const parents=new Map(dimSet.has('companyName')||dimSet.has('bookingKind')
+    ?(state.reservations||[]).filter(p=>p.propertyId===q.propertyId).map(p=>[p.id,p]):[]);
+  const categories=new Map(dimSet.has('category')
+    ?(state.completionHistory||[]).filter(h=>h.propertyId===q.propertyId&&h.type==='quick_entry').map(h=>[h.id,h.name]):[]);
+  const groupValue=(row,d)=>{
+    if(d==='category')return categories.get(row.id)||'';
+    if(d==='companyName'||d==='bookingKind')return parents.get(row.reservationId)?.[d]||'';
+    if(['date','actor','method','source'].includes(d))return row[d]||'';
+    return stays.get(row.orderId)[d]||'';
+  };
+  const includeGroup=drill?row=>groupValue(row,dimension)===q.groupKey&&(!q.dimension2||groupValue(row,q.dimension2)===q.groupKey2):null;
+  const report=cashflowReport({...state,orders:selected},q,includeGroup);
+  if(detail){
+    columns=['id','orderId','reservationId','guest','source','roomTypeId','resourceId','start','end','createdDate',
+      'kind','amount','netAccommodation','netDeposit','method','currency','foreignAmount','actor','at','localDate','businessDate','reference','note','batchId','reverses','reversesBatchId'];
+    for(const row of report.rows){
+      const signed=emptyTotals();
+      addReceipt(signed,row);
+      rows.push({...row,netAccommodation:signed.netAccommodation,netDeposit:signed.netDeposit});
+    }
+  }else{
+    const grouped=q.dimension||q.dimension2;
+    columns=[...(grouped?['key','key2']:['method']),...metrics];
+    const groups=new Map();
+    for(const row of report.rows){
+      const key=groupValue(row,dimension),key2=q.dimension2?groupValue(row,q.dimension2):'',id=JSON.stringify([key,key2]);
+      if(!groups.has(id))groups.set(id,{key,key2,method:row.method,...emptyTotals()});
+      addReceipt(groups.get(id),row);
+    }
+    rows=[...groups.values()].sort((a,b)=>String(a.key).localeCompare(String(b.key))||String(a.key2).localeCompare(String(b.key2)));
+  }
+  const query=String(q.search||'').trim().toLowerCase();
+  rows=rows.filter(r=>!query||columns.some(k=>String(r[k]??'').toLowerCase().includes(query)))
+    .map(r=>Object.fromEntries(columns.map(k=>[k,r[k]??''])));
+  // Report totals reflect the filtered rows. The unsigned detail amount is
+  // intentionally not a metric: refunds and deposits have distinct meanings.
+  for(const row of rows){
+    if(detail)addReceipt(totals,row);
+    else for(const metric of metrics)totals[metric]+=row[metric];
+  }
+  return {kind:q.kind,from:q.from,to:q.to,columns,rows,unallocated:report.unallocated,totals};
  }else if(q.kind==='salesSummary'){
   columns=['bookingKind','companyName','total','unitNights'];const groups=new Map();
   for(const o of selected){const parent=(state.reservations||[]).find(r=>r.id===o.reservationId&&r.propertyId===q.propertyId);const bookingKind=parent?.bookingKind||'',companyName=parent?.companyName||'';const key=JSON.stringify([bookingKind,companyName]);
@@ -908,30 +1100,24 @@ export function parityReport(state,q){
   rows=selected.filter(o=>o.start<=q.to&&o.end>=q.from).map(o=>({orderId:o.id,source:o.source,roomTypeId:o.roomTypeId,guest:o.guest,start:o.start,end:o.end,status:o.status,...folio(o),ar:(o.arMoves||[]).reduce((n,m)=>n+m.amount,0),createdAt:o.createdAt,createdBy:o.createdBy}));
  }
 
- if(['revenueSummary','channelSummary','salesSummary','transactionSummary'].includes(q.kind)&&(q.dimension||q.dimension2||q.lineKind||q.actor||q.method)){
+ if(['revenueSummary','channelSummary','salesSummary'].includes(q.kind)&&(q.dimension||q.dimension2||q.lineKind||q.actor||q.method)){
   const dimensions=['date','source','roomTypeId','productId','resourceId','ratePlanCode','bookingKind','companyName','country','createdBy','actor','method','category'];
-  const dimension=q.dimension||({channelSummary:'source',salesSummary:'bookingKind',transactionSummary:'method'}[q.kind]||'date');
+  const dimension=q.dimension||({channelSummary:'source',salesSummary:'bookingKind'}[q.kind]||'date');
   if(!dimensions.includes(dimension)||q.dimension2&&!dimensions.includes(q.dimension2))throw Error('report_input');
-  const cash=q.kind==='transactionSummary',groups=new Map();unallocated=0;
-  columns=['key','key2',...(cash?['payment','refund','deposit_in','deposit_out','netAccommodation','netDeposit','count']:['total','roomFee','extras','unitNights','count'])];
+  const groups=new Map();unallocated=0;
+  columns=['key','key2','total','roomFee','extras','unitNights','count'];
   for(const o of selected){const parent=(state.reservations||[]).find(r=>r.propertyId===q.propertyId&&r.id===o.reservationId),base={...o,bookingKind:parent?.bookingKind||'',companyName:parent?.companyName||''};
-   const lines=cash?(o.transactions||[]).map(t=>({...t,date:t.at?localDay(t.at):''})):orderChargeLines(o).lines;
-   unallocated+=cash?lines.filter(l=>!validDate(l.date)).length:orderChargeLines(o).unallocated.length;
+   const {lines,unallocated:missing}=orderChargeLines(o);
+   unallocated+=missing.length;
    for(const l of lines.filter(l=>inRange(l.date,q)&&(!q.actor||l.actor===q.actor)&&(!q.method||l.method===q.method)&&(!q.lineKind||l.kind===q.lineKind))){
     const history=(state.completionHistory||[]).find(r=>r.propertyId===q.propertyId&&r.id===l.id&&r.type==='quick_entry');
     const value=d=>d==='date'?l.date:d==='actor'||d==='method'?l[d]||'':d==='category'?history?.name||'':base[d]||'';
     const key=value(dimension),key2=q.dimension2?value(q.dimension2):'',id=JSON.stringify([key,key2]);
-    const g=groups.get(id)||{key,key2,total:0,roomFee:0,extras:0,unitNights:0,payment:0,refund:0,deposit_in:0,deposit_out:0,netAccommodation:0,netDeposit:0,count:0};g.count++;
-    if(cash){if(['payment','refund','deposit_in','deposit_out'].includes(l.kind))g[l.kind]+=l.amount;g.netAccommodation=g.payment-g.refund;g.netDeposit=g.deposit_in-g.deposit_out;}
-    else{g.total+=l.amount;if(l.kind==='room'){g.roomFee+=l.amount;g.unitNights++;}else g.extras+=l.amount;}
+    const g=groups.get(id)||{key,key2,total:0,roomFee:0,extras:0,unitNights:0,count:0};g.count++;
+    g.total+=l.amount;if(l.kind==='room'){g.roomFee+=l.amount;g.unitNights++;}else g.extras+=l.amount;
     groups.set(id,g);
    }
   }rows=[...groups.values()].sort((a,b)=>String(a.key).localeCompare(String(b.key))||String(a.key2).localeCompare(String(b.key2)));
- }
- if(q.kind==='transactionDetail'){
-  columns=['id','orderId','guest','source','roomTypeId','kind','amount','method','currency','foreignAmount','actor','at','localDate','businessDate','reference','note'];
-  const transactions=selected.flatMap(o=>(o.transactions||[]).map(t=>({...t,orderId:o.id,guest:o.guest,source:o.source,roomTypeId:o.roomTypeId,localDate:t.at?localDay(t.at):''})));
-  rows=transactions.filter(t=>inRange(t.localDate,q)&&(!q.actor||t.actor===q.actor)&&(!q.method||t.method===q.method));unallocated=transactions.filter(t=>!validDate(t.localDate)).length;
  }
  if(q.kind==='hourlyReservations'){
   columns=['orderId','guest','roomTypeId','resourceId','usageDate','startTime','endTime','hours','name','charge','paid','due','deposit','status','inventoryPolicy','createdAt','completedAt'];

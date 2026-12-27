@@ -25,6 +25,8 @@ const propertyId='TEST-KL';
 let state=seed();
 state=apply(state,{type:'create',propertyId,id:'overview-synthetic',date:'2027-12-31',at:'2027-12-31T03:00:00Z',
   guest:'TEST Overview',productId:'room',gender:'any',resourceId:'TEST-KL-R1',start:'2027-12-31',end:'2028-01-02',nightly:12000});
+state=apply(state,{type:'payment',propertyId,id:'receipt-synthetic',orderId:'overview-synthetic',at:'2027-12-31T03:10:00Z',
+  kind:'payment',method:'cash',amount:3525,actor:'offline-test'});
 const room=state.resources.find(r=>r.productId==='room').roomTypeId,bed=state.resources.find(r=>r.productId==='bed').roomTypeId;
 for(const [code,name,roomTypeIds,extra] of [['STD','Standard',[room,bed]],['WK','Week',[room]],['DER','Linked',[room],{parentCode:'STD',adjustmentMode:'percent',adjustment:1000}]]){
   state=apply(state,{type:'rate_plan_save',propertyId,id:'fixture-'+code,at:'2027-01-01T00:00:00Z',actor:'offline-test',code,name,roomTypeIds,...extra});
@@ -136,6 +138,25 @@ function offlineTest(initial,entry){
     click('[data-today-tab=departures]');
     assert(get('[data-today-count=orders]').textContent==='0');
     click('#utility-close');
+    step='room charges';
+    click('#global-nav [data-view=dataCenter]');
+    click('#nav [data-view=roomCharge]');
+    input('[data-finance-filter=query]','absent synthetic stay');
+    assert(!get('[data-room-charge-totals]').textContent.includes('120.00'));
+    input('[data-finance-filter=query]','Overview');
+    assert(get('[data-room-charge-totals]').textContent.includes('120.00'));
+    assert(document.querySelectorAll('#content [data-open-stay]').length===1);
+    step='cashier receipts';
+    click('#nav [data-view=parityWorkspace]');
+    click('[data-transaction-view=transactionDetail]');
+    const basis='#content [name=dateType]';
+    const receiptShown=()=>get('[data-receipt-totals]').textContent.includes('35.25');
+    assert(get(basis).value==='start'&&receiptShown());
+    input(basis,'end');
+    assert(!receiptShown());
+    input(basis,'transaction');
+    assert(receiptShown());
+    click('#global-nav [data-view=home]');
     click('[data-home-queue=created]');
     assert(get('[data-order-tab=created]').getAttribute('aria-selected')==='true');
     step='list filters';
@@ -171,7 +192,7 @@ function offlineTest(initial,entry){
     click('[data-item-apply]');
     assert(get('#reservation-total').textContent.includes('157.75'));
     for(const k of ['orders','resources','blocks'])assert(JSON.stringify(data()[k])===JSON.stringify(initial[k]));
-    status('PASS | '+(navigator.userAgent.includes('Edg/')?'Edge':'Chromium')+' | shortcuts | colour | 20 changes | 6 tabs | 152.50 + 5.25');
+    status('PASS | '+(navigator.userAgent.includes('Edg/')?'Edge':'Chromium')+' | shortcuts | colour | 20 changes | 6 tabs | 152.50 + 5.25 | room 120.00 | receipt 35.25');
   }
   run().catch(e=>status('FAIL '+step+' '+e.name+' '+String(e.message).slice(0,90)));
 }

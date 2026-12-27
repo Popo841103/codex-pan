@@ -12,7 +12,7 @@ import {deskPanel,completionPanel,operationsPanel} from './workspace-ui.js';
 import {directoryPanel} from './workspace-ui.js';
 import {directoryEntries,cashNotes,corporateBalance,corporateLedger,convertToMyr} from '../src/demo-store.js';
 import {parityReport,parityCsv,occupancyIcal,previewIcal,overviewPresetRange,matchOverviewPreset} from '../src/financial-reports.js';
-import {parityWorkspacePage,parityReportTable,parityLabel,staffReportValue} from './workspace-ui.js';
+import {parityWorkspacePage,parityReportTable,parityLabel,reportScope,reportCell,reportColumn,staffReportValue} from './workspace-ui.js';
 import {internalOperationsPanel} from './workspace-ui.js';
 import {operationsReports,reminderForAccount} from '../src/demo-store.js';
 import {defaultComparisonPeriods} from '../src/financial-reports.js';
@@ -479,7 +479,7 @@ function decorateReportFavorites(){
   if(favs.length){const g=document.createElement('optgroup');g.label=rateLabel('★ 我的收藏','★ Favourites','★ Kegemaran');for(const k of favs){const o=sel.querySelector(`option[value="${k}"]`).cloneNode(true);o.selected=false;g.append(o);}sel.prepend(g);}
   const star=document.createElement('button');star.type='button';star.className='fav-star';
   const sync=()=>{const on=reportFavorites().includes(sel.value);star.textContent=on?'★':'☆';star.title=on?rateLabel('取消收藏','Remove from favourites','Buang'):rateLabel('收藏此报表','Add to favourites','Tambah');star.setAttribute('aria-pressed',String(on));};
-  star.onclick=()=>{const list=reportFavorites(),k=sel.value,next=list.includes(k)?list.filter(x=>x!==k):[...list,k];try{localStorage.setItem('jovian.reportFavorites',JSON.stringify(next));}catch{}const v=sel.value;render();const s2=$('[data-parity-query] select[name=kind]');if(s2)s2.value=v;};
+  star.onclick=()=>{const list=reportFavorites(),k=sel.value,next=list.includes(k)?list.filter(x=>x!==k):[...list,k];try{localStorage.setItem('jovian.reportFavorites',JSON.stringify(next));}catch{}const v=sel.value;render();const s2=$('[data-parity-query] select[name=kind]');if(s2){s2.value=v;s2.dispatchEvent(new window.Event('change',{bubbles:true}));}};
   sel.after(star);sel.addEventListener('change',sync);sync();
 }
 // 保洁 (reference: 房态 → 保洁 → 任务概览 / 任务列表 / 生成任务, 设置 → 保洁设置 → 易耗品).
@@ -2305,7 +2305,7 @@ function financialSummary(kind){
  }
  if(['roomCharge','roomBusiness','roomMovement','extraCharge','cancellation','occupants','registration','commission'].includes(kind)){
   const filters=financeFilters.get(key)||{from:businessDate(),to:businessDate(),source:'all',dimension:'date',basis:'arrival'};
-  const options={propertyId,from:filters.from,to:filters.to,source:filters.source,sources:sourceValues,t,currency,lang};
+  const options={...filters,propertyId,from:filters.from,to:filters.to,source:filters.source,sources:sourceValues,t,currency,lang};
   if(kind==='roomCharge')return roomChargePage(state,options);
   if(kind==='roomBusiness')return roomBusinessPage(state,{...options,dimension:filters.dimension});
   if(kind==='roomMovement')return roomMovementPage(state,{...options,movement:filters.movement||'all'});
@@ -2324,7 +2324,9 @@ function financialSummary(kind){
  return financialPage(state,{kind,propertyId,...filters,sources:sourceValues,lang,t,currency});
 }
 $('#content').addEventListener('change',event=>{const field=event.target.dataset.financeFilter;
-if(!field||!['from','to','date','source','dimension','movement','basis','transactionKind','method','operator','arReport','currentFrom','currentTo','monthFrom','monthTo','yearFrom','yearTo','preset','query','creator'].includes(field))return;const key=propertyId+'|'+view;const date=view==='arReports'?(state.businessDates?.[propertyId]||businessDate()):businessDate();const filters=financeFilters.get(key)||{from:view==='arReports'?date.slice(0,7)+'-01':date,to:date,source:'all',tab:'revenue',preset:'today',query:'',creator:'all'};
+if(!field||!['from','to','date','source','dimension','movement','beforeRoomType','afterRoomType','roomTypeId','actor','itemName','stayType','chargeType','basis','transactionKind','method','operator','arReport','currentFrom','currentTo','monthFrom','monthTo','yearFrom','yearTo','preset','query','creator'].includes(field))return;const key=propertyId+'|'+view;const date=view==='arReports'?(state.businessDates?.[propertyId]||businessDate()):businessDate();const filters=financeFilters.get(key)||{from:view==='arReports'?date.slice(0,7)+'-01':date,to:date,source:'all',tab:'revenue',preset:'today',query:'',creator:'all'};
+ // Replacing a focused filter may synchronously fire a second change on blur.
+ if(filters[field]===event.target.value)return;
  const next={...filters,[field]:event.target.value};
  if(view==='dataCenter'&&field==='preset'&&event.target.value&&event.target.value!=='custom'){
   try{const range=overviewPresetRange(event.target.value,date);next.from=range.from;next.to=range.to;}catch{}
@@ -2335,6 +2337,7 @@ if(!field||!['from','to','date','source','dimension','movement','basis','transac
  financeFilters.set(key,next);render();});
 
 $('#content').addEventListener('click',event=>{
+  if(event.target.closest('[data-report-reset]')){financeFilters.delete(propertyId+'|'+view);render();return;}
   if(view!=='dataCenter')return;
   const tab=event.target.closest('[data-overview-tab]');
   const mode=event.target.closest('[data-overview-breakdown]');
@@ -3040,14 +3043,70 @@ $('#content').addEventListener('click',event=>{
  $('[data-calendar-query-search]').oninput=event=>{for(const row of document.querySelectorAll('[data-calendar-query-row]'))row.hidden=!row.textContent.toLowerCase().includes(event.target.value.toLowerCase());};
 });
 
+const receiptDrills=new WeakMap();
+const receiptReports=new Set(['transactionDetail','transactionSummary']);
+function syncReportControls(form){
+ const f=form.elements,kind=f.kind.value,previous=form.dataset.lastKind;
+ const receipt=receiptReports.has(kind),detail=kind==='transactionDetail';
+ if(!detail)receiptDrills.delete(form);
+ if(previous&&receiptReports.has(previous)!==receipt){
+  f.lineKind.value='';f.dimension.value='';f.dimension2.value='';
+ }
+ if(detail&&previous!==kind&&!receiptDrills.has(form))f.dateType.value='start';
+ form.dataset.lastKind=kind;
+ const keys=['kind','from','to','search','source','roomTypeId','actor','method','lineKind'];
+ if(!detail)keys.push('dimension','dimension2');
+ for(const field of form.querySelectorAll('select,input')){
+  const hide=field.name==='dateType'?!detail:receipt&&!keys.includes(field.name);
+  field.disabled=hide;field.closest('label').hidden=hide;
+ }
+ for(const item of f.lineKind.options){
+  item.disabled=item.hidden=receipt&&!['','payment','refund','deposit_in','deposit_out'].includes(item.value);
+ }
+ if(f.lineKind.selectedOptions[0]?.disabled)f.lineKind.value='';
+ for(const b of document.querySelectorAll('[data-transaction-view]'))b.setAttribute('aria-pressed',String(b.dataset.transactionView===kind));
+ $('[data-report-ical]').hidden=receipt;
+ const data=Object.fromEntries(new FormData(form));
+ const drill=receiptDrills.get(form),panel=$('[data-receipt-group]');
+ panel.hidden=!drill;panel.replaceChildren();
+ if(drill){
+  Object.assign(data,drill.filter);
+  const back=document.createElement('button');back.type='button';back.dataset.receiptBack='';
+  back.textContent=rateLabel('返回原汇总','Back to summary','Kembali ke ringkasan');
+  panel.append(back,document.createTextNode('  '+drill.title));
+ }
+ return data;
+}
+function drillReceipt(form,report,index){
+ if(report?.kind!=='transactionSummary')return;
+ const row=report.rows[index];if(!row)return;
+ const f=form.elements,original=Object.fromEntries(new FormData(form));
+ const filter={dimension:f.dimension.value||'method',groupKey:row.key??row.method};
+ if(f.dimension2.value)Object.assign(filter,{dimension2:f.dimension2.value,groupKey2:row.key2});
+ const scope=reportScope(state,propertyId);
+ const describe=(k,v)=>parityLabel(k,lang)+' · '+(staffReportValue(k,v,scope,lang)||'—');
+ let title=describe(filter.dimension,filter.groupKey);
+ if(filter.dimension2)title+=' / '+describe(filter.dimension2,filter.groupKey2);
+ receiptDrills.set(form,{original,filter,title});
+ f.search.value='';f.dateType.value='transaction';
+ if(filter.dimension==='method'&&Array.from(f.method.options).some(o=>o.value===filter.groupKey))f.method.value=filter.groupKey;
+ f.kind.value='transactionDetail';f.kind.dispatchEvent(new window.Event('change',{bubbles:true}));
+}
 // Recompute CSV from the current property and controls, never a previous report.
 function runParityQuery(){
  const form=document.querySelector('[data-parity-query]');if(!form)return null;
  const output=form.querySelector('output'),csv=form.querySelector('[data-parity-csv]');
- try{const data=Object.fromEntries(new FormData(form));
+ try{const data=syncReportControls(form);
   const report=parityReport(state,{...data,propertyId,businessDate:businessDate()});
-  $('[data-parity-results]').innerHTML=parityReportTable(report,lang,escape,state);
-  const note=['shiftAccrual','managerBusiness','ledgerRecords','accrualOperating','guestBalances'].includes(data.kind)?rateLabel('本页只按已记录营业日选账，交易另列马来西亚自然日；旧交易缺营业日不倒填。权责经营的月累计截至所选结束日，押金独列负债。客账期末=期初+费用−净收款−AR−账单转入，缺日期时仅为已知账项余额。完整住宿账簿页为当前整单快照。班次仅筛选已交班窗口内有时间记录的操作，房晚不凭空分班；接待日志从本版起完整保留，旧日志仅含可读最近500条，房卡及储值未接通。','This page selects only recorded business dates and separately displays Malaysia transaction days; missing legacy business dates are not inferred. Month-to-date ends on the selected end date; deposits are separate liabilities. Guest closing = opening + charges − net receipts − AR − folio credit, covering known dated items only. Full stay ledger is a current complete snapshot. Shift filters use completed handover windows for timestamped events; nights are not assigned to shifts. Reception history is complete from this version; older history is limited to 500 visible audit entries; room cards and stored value are unconnected.','Halaman ini memilih hari perniagaan direkod dan memaparkan hari transaksi Malaysia berasingan; tarikh lama tiada tidak diteka. Jumlah bulanan berakhir pada tarikh akhir dipilih; deposit ialah liabiliti berasingan. Baki akhir = awal + caj − terimaan bersih − AR − kredit folio untuk item bertarikh diketahui. Lejar penuh ialah petikan semasa. Syif menggunakan jendela serahan lengkap bagi rekod bermasa; malam tidak ditugaskan kepada syif. Sejarah penerimaan lengkap mulai versi ini; sejarah lama terhad kepada 500 audit terlihat; kad bilik dan nilai tersimpan belum disambung.'):
+  if(receiptReports.has(data.kind)){
+   report.dimension=data.dimension||'method';report.dimension2=data.dimension2||'';
+  }
+  $('[data-parity-results]').innerHTML=parityReportTable(report,lang,escape,reportScope(state,propertyId));
+  const note=receiptReports.has(data.kind)?rateLabel(
+   '住宿收银按交易行统计，合并收款按分摊行列示。汇总按马来西亚交易日，明细可改按订单日期选单。退款和退押金从各自净额扣除，押金独立核算。内部转移不计流水。',
+   'Stay transactions count allocated lines. Summary uses Malaysian transaction days. Details can also select by stay dates. Refunds reduce their respective net amounts. Deposits are separate. Internal transfers are excluded.',
+   'Transaksi penginapan dikira mengikut baris agihan. Ringkasan mengikut hari transaksi Malaysia. Butiran boleh ditapis mengikut tarikh tempahan. Pulangan mengurangkan jumlah bersih masing-masing. Deposit diasingkan. Pindahan dalaman dikecualikan.'):
+   ['shiftAccrual','managerBusiness','ledgerRecords','accrualOperating','guestBalances'].includes(data.kind)?rateLabel('本页只按已记录营业日选账，交易另列马来西亚自然日；旧交易缺营业日不倒填。权责经营的月累计截至所选结束日，押金独列负债。客账期末=期初+费用−净收款−AR−账单转入，缺日期时仅为已知账项余额。完整住宿账簿页为当前整单快照。班次仅筛选已交班窗口内有时间记录的操作，房晚不凭空分班；接待日志从本版起完整保留，旧日志仅含可读最近500条，房卡及储值未接通。','This page selects only recorded business dates and separately displays Malaysia transaction days; missing legacy business dates are not inferred. Month-to-date ends on the selected end date; deposits are separate liabilities. Guest closing = opening + charges − net receipts − AR − folio credit, covering known dated items only. Full stay ledger is a current complete snapshot. Shift filters use completed handover windows for timestamped events; nights are not assigned to shifts. Reception history is complete from this version; older history is limited to 500 visible audit entries; room cards and stored value are unconnected.','Halaman ini memilih hari perniagaan direkod dan memaparkan hari transaksi Malaysia berasingan; tarikh lama tiada tidak diteka. Jumlah bulanan berakhir pada tarikh akhir dipilih; deposit ialah liabiliti berasingan. Baki akhir = awal + caj − terimaan bersih − AR − kredit folio untuk item bertarikh diketahui. Lejar penuh ialah petikan semasa. Syif menggunakan jendela serahan lengkap bagi rekod bermasa; malam tidak ditugaskan kepada syif. Sejarah penerimaan lengkap mulai versi ini; sejarah lama terhad kepada 500 audit terlihat; kad bilik dan nilai tersimpan belum disambung.'):
    ['housekeepingCalendar','housekeepingList'].includes(data.kind)?rateLabel('计划周转不是任务；未生成派工、检查员或历史清洁状态。','Planned turnover is not a task; no assignments, inspectors or historical cleanliness are inferred.','Pertukaran dirancang bukan tugas; tiada tugasan, pemeriksa atau kebersihan sejarah disimpulkan.'):
    data.kind==='rateHistory'?rateLabel('按受影响房价日筛选；操作时间另列，原快照保留。','Filtered by affected rate date; recorded time is separate and original snapshots remain.','Ditapis mengikut tarikh kadar terjejas; masa rekod berasingan dan petikan asal kekal.'):
    data.kind==='invoice'?rateLabel('完整住宿项费用快照，不按查询区间切割账项；仅内部核对，无税务提交。搜索住宿项编号可查看单项。','Full stay charges, not sliced by query dates; internal review only, no tax submission. Search a stay ID for one invoice.','Caj penuh penginapan, tidak dipotong mengikut julat; semakan dalaman sahaja, tiada penyerahan cukai. Cari ID penginapan untuk satu invois.'):
@@ -3063,10 +3122,35 @@ $('#content').addEventListener('submit',event=>{
  if(event.target.matches('[data-parity-query]')){event.preventDefault();runParityQuery();}
  if(event.target.matches('[data-parity-ical]')){event.preventDefault();const form=event.target;try{const rows=previewIcal(form.elements.ics.value);form.querySelector('[data-ical-preview]').textContent=rows.map(r=>r.start+' → '+r.end+(r.summary?' · '+r.summary:'')).join('\n');form.querySelector('output').textContent=rateLabel('只读预览区间数：','Read-only preview intervals: ','Selang pratonton baca sahaja: ')+rows.length;}catch{form.querySelector('[data-ical-preview]').textContent='';form.querySelector('output').textContent=rateLabel('ICS格式不支持或无效；未导入。','Unsupported or invalid ICS; nothing imported.','ICS tidak disokong atau tidak sah; tiada import.');}}
 });
-$('#content').addEventListener('change',event=>{if(event.target.closest('[data-parity-query]'))runParityQuery();});
+$('#content').addEventListener('change',event=>{
+ const form=event.target.closest('[data-parity-query]');if(!form)return;
+ if(['dateType','method'].includes(event.target.name))receiptDrills.delete(form);
+ runParityQuery();
+});
 $('#content').addEventListener('input',event=>{if(event.target.closest('[data-parity-query]')){$('[data-parity-csv]').disabled=true;}});
 $('#content').addEventListener('click',event=>{
- if(event.target.closest('[data-parity-csv]')){const report=runParityQuery();if(report)parityDownload(parityCsv({...report,rows:report.rows.map(row=>Object.fromEntries(report.columns.map(k=>[k,staffReportValue(k,row[k],state,lang)])))},k=>parityLabel(k,lang)),'jovian-'+report.kind+'-'+report.from+'-'+report.to+'.csv','text/csv;charset=utf-8');}
+ const form=$('[data-parity-query]');
+ if(!form)return;
+ const target=event.target.closest('[data-transaction-view]');
+ if(target){
+  receiptDrills.delete(form);
+  form.elements.kind.value=target.dataset.transactionView;form.elements.dateType.value='start';
+  form.elements.kind.dispatchEvent(new window.Event('change',{bubbles:true}));return;
+ }
+ const drill=event.target.closest('[data-transaction-drill]');
+ if(drill){drillReceipt(form,runParityQuery(),Number(drill.dataset.transactionDrill));return;}
+ if(event.target.closest('[data-receipt-back]')){
+  const previous=receiptDrills.get(form);if(!previous)return;
+  receiptDrills.delete(form);
+  for(const [k,v] of Object.entries(previous.original))form.elements[k].value=v;
+  form.elements.kind.dispatchEvent(new window.Event('change',{bubbles:true}));return;
+ }
+ if(event.target.closest('[data-parity-csv]')){
+  const report=runParityQuery();if(!report)return;
+  const scope=reportScope(state,propertyId);
+  const rows=report.rows.map(row=>Object.fromEntries(report.columns.map(k=>[k,reportCell(report,k,row[k],scope,lang)])));
+  parityDownload(parityCsv({...report,rows},k=>parityLabel(reportColumn(report,k),lang)),'jovian-'+report.kind+'-'+report.from+'-'+report.to+'.csv','text/csv;charset=utf-8');
+ }
  if(event.target.closest('[data-parity-ical-export]')){const form=$('[data-parity-query]');try{parityDownload(occupancyIcal(state,{propertyId,resourceId:$('[data-parity-ical] [name=resourceId]').value,from:form.elements.from.value,to:form.elements.to.value}),'jovian-occupancy.ics','text/calendar;charset=utf-8');}catch{$('[data-parity-ical] output').textContent=rateLabel('请检查日期、资源、未分房或逾期在住；有未确定区间时拒绝导出。','Check dates, resource, unassigned or overdue stays; unresolved intervals prevent export.','Semak tarikh, sumber, penginapan tanpa bilik atau lewat; selang belum pasti menghalang eksport.');}}
 });
 

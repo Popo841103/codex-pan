@@ -18,7 +18,7 @@ export function financialPage(state,{kind,propertyId,from,to,source='all',dimens
  const money=n=>esc(currency(n));
  try{
  const query={propertyId,from,to,source,transactionKind,method,operator};let content;
- if(kind==='business'){const report=accommodationBreakdown(state,query,dimension);content=`<p>${esc(t('reportBusinessNote'))}</p><h3>${esc(t('reportTotal'))}: ${money(report.total)}</h3><h3>${esc(t('reportDaily'))}</h3>${table(['reportDate','amount'],report.daily.map(r=>`<tr><td>${esc(r.date)}</td><td>${money(r.amount)}</td></tr>`))}<h3>${esc(t('reportGrouped'))}</h3>${table(['reportDimension','roomCharge','extraCharge','unitNights','amount','details'],report.groups.map(g=>`<tr><td>${esc(dimension==='source'?t(g.key):dimension==='roomTypeId'?(state.roomTypes||[]).find(r=>r.id===g.key)?.names?.[lang]||g.key:g.key)}</td><td>${money(g.roomFee)}</td><td>${money(g.extras)}</td><td>${g.unitNights}</td><td>${money(g.total)}</td><td>${g.orderIds.map(orderId=>link({orderId,guest:state.orders.find(o=>o.id===orderId&&o.propertyId===propertyId)?.guest})).join(' ')}</td></tr>`))}<h3>${esc(t('reportDetails'))}</h3>${table(['date','guest','source','kind','amount'],report.rows.map(r=>`<tr><td>${esc(r.date)}</td><td>${link(r)}</td><td>${esc(t(r.source))}</td><td>${esc(r.name||t(r.kind))}</td><td>${money(r.amount)}</td></tr>`))}${report.unallocatedCharges.length?`<h3>${esc(t('reportUnallocated'))}</h3>${table(['guest','amount'],report.unallocatedCharges.map(r=>`<tr><td>${link(r)}</td><td>${money(r.amount)}</td></tr>`))}`:''}`;}
+ if(kind==='business'){const report=accommodationBreakdown(state,query,dimension);content=`<p>${esc(t('reportBusinessNote'))}</p><h3>${esc(t('reportTotal'))}: ${money(report.total)}</h3><h3>${esc(t('reportDaily'))}</h3>${table(['reportDate','amount'],report.daily.map(r=>`<tr><td>${esc(r.date)}</td><td>${money(r.amount)}</td></tr>`))}<h3>${esc(t('reportGrouped'))}</h3>${table(['reportDimension','roomCharge','extraCharge','unitNights','amount','details'],report.groups.map(g=>`<tr><td>${esc(dimension==='source'?t(g.key):dimension==='roomTypeId'?(state.roomTypes||[]).find(r=>r.id===g.key&&r.propertyId===propertyId)?.names?.[lang]||g.key:g.key)}</td><td>${money(g.roomFee)}</td><td>${money(g.extras)}</td><td>${g.unitNights}</td><td>${money(g.total)}</td><td>${g.orderIds.map(orderId=>link({orderId,guest:state.orders.find(o=>o.id===orderId&&o.propertyId===propertyId)?.guest})).join(' ')}</td></tr>`))}<h3>${esc(t('reportDetails'))}</h3>${table(['date','guest','source','kind','amount'],report.rows.map(r=>`<tr><td>${esc(r.date)}</td><td>${link(r)}</td><td>${esc(t(r.source))}</td><td>${esc(r.name||t(r.kind))}</td><td>${money(r.amount)}</td></tr>`))}${report.unallocatedCharges.length?`<h3>${esc(t('reportUnallocated'))}</h3>${table(['guest','amount'],report.unallocatedCharges.map(r=>`<tr><td>${link(r)}</td><td>${money(r.amount)}</td></tr>`))}`:''}`;}
  else{const report=cashflowReport(state,query);content=`<p>${esc(t('reportCashNote'))}</p><h3>${esc(t('reportNetRoom'))}: ${money(report.totals.netAccommodation)} · ${esc(t('reportNetDeposit'))}: ${money(report.totals.netDeposit)}</h3><h3>${esc(t('reportMethods'))}</h3>${table(['method','payment','refund','deposit_in','deposit_out'],report.methods.map(r=>`<tr><td>${esc(t(r.method))}</td>${['payment','refund','deposit_in','deposit_out'].map(k=>`<td>${money(r[k])}<small>${r.counts[k]} ${esc(t('reportEntries'))}</small></td>`).join('')}</tr>`))}${cashierGroupTables(report.rows,{esc,t,money,table})}<h3>${esc(t('reportDetails'))}</h3>${table(['date','guest','kind','method','amount','createdBy'],report.rows.map(r=>`<tr><td>${esc(r.date)}</td><td>${link(r)}</td><td>${esc(t(r.kind))}</td><td>${esc(t(r.method))}</td><td>${money(r.amount)}</td><td>${esc(r.actor||'—')}</td></tr>`))}`;}
  return `<section class="panel" data-financial-basis="${kind==='business'?'business-day':'transaction-day'}"><h2>${esc(t(kind==='business'?'businessSummary':'cashflowSummary'))}</h2>${filters}${content}</section>`;
  }catch(error){return `<section class="panel">${filters}<p role="alert">${esc(t(error.message))}</p></section>`;}
@@ -105,18 +105,46 @@ const managerWords={
 };
 for(const language of Object.keys(managerWords))Object.assign(financialWords[language],managerWords[language]);
 const percentOf=value=>value===null||value===undefined?'\u2014':(value*100).toFixed(1)+'%';
-const rangeFilter=(date,to,sources,source,t)=>`<div class="order-filters"><label>${esc(t('from'))}<input data-finance-filter="from" type="date" value="${esc(date)}"></label><label>${esc(t('to'))}<input data-finance-filter="to" type="date" value="${esc(to)}"></label><label>${esc(t('source'))}<select data-finance-filter="source">${['all',...sources].map(id=>`<option value="${esc(id)}" ${source===id?'selected':''}>${esc(t(id))}</option>`).join('')}</select></label></div>`;
+const rangeFilter=(date,to,sources,source,t)=>`<div class="order-filters"><label>${esc(t('reportFrom'))}<input data-finance-filter="from" type="date" value="${esc(date)}"></label><label>${esc(t('reportTo'))}<input data-finance-filter="to" type="date" value="${esc(to)}"></label><label>${esc(t('source'))}<select data-finance-filter="source">${['all',...sources].map(id=>`<option value="${esc(id)}" ${source===id?'selected':''}>${esc(t(id))}</option>`).join('')}</select></label></div>`;
 const crash=title=>content=>`<section class="panel"><h2>${esc(title)}</h2>${content}</section>`;
 
-export function roomChargePage(state,{propertyId,from,to,source='all',sources=[],t,currency}={}){
+const detailText=lang=>(zh,en,ms)=>({zh,en,ms}[lang]||en);
+const detailStayLabel=(kind,L)=>kind==='hourly'?L('钟点房','Hourly','Mengikut jam'):L('正常入住','Overnight','Bermalam');
+const operationClock=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+const detailTime=value=>value&&Number.isFinite(Date.parse(value))?operationClock.format(new Date(value)):'—';
+function stayReportFilters(opts,choices={},mode){
+ const {from,to,sources=[],source='all',t,lang}=opts,L=detailText(lang);
+ const choose=(key,label,entries)=>{
+  const selected=opts[key]||'all',options=[['all',t('all')],...entries];
+  if(!options.some(([v])=>v===selected))options.push([selected,selected]);
+  return `<label>${esc(label)}<select data-finance-filter="${key}">${options.map(([id,name])=>`<option value="${esc(id)}" ${id===selected?'selected':''}>${esc(name)}</option>`).join('')}</select></label>`;
+ };
+ const types=(choices.roomTypes||[]).map(({id,name})=>[id,id==='unspecified'?t('unspecified'):name]);
+ const fields=[choose('roomTypeId',t('roomType'),types),choose('stayType',t('stayType'),['normal','hourly'].map(k=>[k,detailStayLabel(k,L)]))];
+ if(mode==='room'){
+  fields.push(choose('chargeType',L('房费类型','Charge type','Jenis caj'),[['room',L('过夜房费','Overnight charge','Caj bermalam')],['hourly',L('钟点房费','Hourly charge','Caj mengikut jam')]]));
+  fields.push(`<label>${L('订单号、渠道单号、姓名或手机','Reservation, channel reference, name or phone','Tempahan, rujukan saluran, nama atau telefon')}<input type="search" maxlength="200" data-finance-filter="query" value="${esc(opts.query)}"></label>`);
+ }else{
+  if(mode==='extra')fields.push(choose('itemName',t('itemName'),(choices.itemNames||[]).map(v=>[v,v])));
+  fields.push(choose('actor',L('操作人','Operator','Petugas'),(choices.actors||[]).map(v=>[v,v])));
+ }
+ return rangeFilter(from,to,sources,source,t)+`<div class="order-filters">${fields.join('')}<button type="button" data-report-reset>${L('重置筛选','Reset filters','Tetapkan semula penapis')}</button></div>`;
+}
+function stayOperationHeaders(L){
+ return [L('操作人','Operator','Petugas'),L('操作时间（马来西亚）','Operation time (Malaysia)','Masa operasi (Malaysia)')];
+}
+const stayOperationCells=r=>`<td data-report-operator>${esc(r.actor||'—')}</td><td data-report-operation-time>${esc(detailTime(r.at))}</td>`;
+
+export function roomChargePage(state,opts={}){
+ const {t,currency,lang}=opts,L=detailText(lang);
  const shell=crash(t('roomChargeDetail'));
  try{
-  const report=roomChargeDetail(state,{propertyId,from,to,source});
-  const rows=report.rows.map(r=>`<tr><td>${esc(r.date)}</td><td><button data-open-stay="${esc(r.orderId)}">${esc(r.guest||r.orderId)}</button></td><td>${esc(r.channelOrderId||'\u2014')}</td><td>${esc(r.roomTypeName||esc(t('unspecified')))}</td><td>${esc(r.resourceLabel||t('unassignedStay'))}</td><td>${esc(t(r.productId))}</td><td>${esc(t(r.source))}</td><td>${esc(r.start)} \u2192 ${esc(r.end)}</td><td>${esc(r.nights)}</td><td>${esc(r.ratePlanId?esc(r.ratePlanId):t('ratePlanNotRecorded'))}</td><td>${esc(currency(r.amount))}</td></tr>`).join('');
-  return shell(rangeFilter(from,to,sources,source,t)+`<p>${esc(t('roomChargeNote'))}</p>
+  const report=roomChargeDetail(state,opts);
+  const rows=report.rows.map(r=>`<tr><td>${esc(r.date)}</td><td><button data-open-stay="${esc(r.orderId)}">${esc(r.guest||r.orderId)}</button></td><td>${esc(r.channelOrderId||'\u2014')}</td><td>${esc(r.roomTypeName||t('unspecified'))}</td><td>${esc(r.resourceLabel||t('unassignedStay'))}</td><td>${esc(detailStayLabel(r.stayType,L))}</td><td>${esc(t(r.source))}</td><td>${esc([r.start,r.startTime].filter(Boolean).join(' '))} → ${esc([r.end,r.endTime].filter(Boolean).join(' '))}</td><td>${esc(r.nights)}</td><td>${esc(r.ratePlanName||r.ratePlanCode||r.ratePlanId||t('ratePlanNotRecorded'))}</td><td>${esc(currency(r.amount))}</td></tr>`).join('');
+  return shell(stayReportFilters(opts,report.choices,'room')+`<p>${esc(t('roomChargeNote'))}</p>
    <div class="table-wrap"><table><thead><tr>${['reportDate','guest','channelOrderId','roomType','room','stayType','source','mdrStay','nightCount','ratePlan','amount'].map(h=>`<th>${esc(t(h))}</th>`).join('')}</tr></thead><tbody>${rows||`<tr><td colspan="11">${esc(t('empty'))}</td></tr>`}</tbody></table></div>
-   <p><strong>${esc(t('total'))}</strong> ${esc(currency(report.total))} \u00b7 ${esc(t('adr'))} ${esc(currency(report.adr||0))} \u00b7 ${esc(t('nightCount'))} ${esc(report.nightCount)}</p>`);
- }catch(error){return shell(rangeFilter(from,to,sources,source,t)+`<p role="alert">${esc(t(error.message))}</p>`);}
+   <p data-room-charge-totals><strong>${esc(t('reportTotal'))}</strong> ${esc(currency(report.total))} \u00b7 ${esc(t('adr'))} ${report.adr==null?'—':esc(currency(report.adr))} \u00b7 ${esc(t('nightCount'))} ${esc(report.nightCount)} · ${L('过夜房费','Overnight charges','Caj bermalam')} ${esc(currency(report.roomTotal))} · ${L('钟点房','Hourly','Mengikut jam')} (${report.hourlyCount}) ${esc(currency(report.hourlyTotal))}</p>`);
+ }catch(error){return shell(stayReportFilters(opts,{},'room')+`<p role="alert">${esc(t(error.message))}</p>`);}
 }
 
 export function roomBusinessPage(state,{propertyId,from,to,source='all',sources=[],dimension='date',t,currency}={}){
@@ -135,27 +163,54 @@ export function roomBusinessPage(state,{propertyId,from,to,source='all',sources=
  }catch(error){return shell(`<div class="order-filters">${rangeFilter(from,to,sources,source,t).replace('<div class="order-filters">','').replace('</div>','')}${picker}</div><p role="alert">${esc(t(error.message))}</p>`);}
 }
 
-export function roomMovementPage(state,{propertyId,from,to,source='all',sources=[],movement='all',t,currency}={}){
+export function roomMovementPage(state,{propertyId,from,to,source='all',sources=[],movement='all',operator='all',beforeRoomType='all',afterRoomType='all',lang='zh',t,currency}={}){
  const shell=crash(t('roomMovementLog'));
  try{
-  const report=roomMovementLog(state,{propertyId,from,to,source});
-  const rows=report.rows.filter(r=>movement==='all'||r.movement===movement);
-  const picker=`<label>${esc(t('movementType'))}<select data-finance-filter="movement">${['all',...report.types].map(id=>`<option value="${esc(id)}" ${movement===id?'selected':''}>${esc(t('movement_'+id)||esc(id))}</option>`).join('')}</select></label>`;
-  const show=value=>value===null||value===undefined||value===''?'\u2014':esc(value);
-  const body=rows.map(r=>`<tr><td>${esc(r.at)}</td><td>${esc(r.actor)}</td><td>${esc(t('movement_'+r.movement)||esc(r.movement))}</td><td><button data-open-stay="${esc(r.orderId)}">${esc(r.guest||r.orderId)}</button></td><td>${esc(t(r.source))}</td><td>${show(r.beforeRoom)} \u2192 ${show(r.afterRoom)}</td><td>${show(r.beforeStart)} \u2192 ${show(r.afterStart)}</td><td>${show(r.beforeEnd)} \u2192 ${show(r.afterEnd)}</td><td>${r.beforeNightly===null?show(null):esc(currency(r.beforeNightly))} \u2192 ${r.afterNightly===null?show(null):esc(currency(r.afterNightly))}</td><td data-movement-charge>${r.beforeCharge==null?show(null):esc(currency(r.beforeCharge))} → ${r.afterCharge==null?show(null):esc(currency(r.afterCharge))}</td><td>${r.penalty===null?show(null):esc(currency(r.penalty))}</td><td>${show(r.reason)}</td></tr>`).join('');
-  const counts=`<p>${Object.entries(report.counts).map(([k,n])=>`${esc(t('movement_'+k)||esc(k))} ${esc(n)}`).join(' \u00b7 ')||esc(t('empty'))}</p>`;
-  return shell(`<div class="order-filters">${rangeFilter(from,to,sources,source,t).replace('<div class="order-filters">','').replace('</div>','')}${picker}</div>
+  const report=roomMovementLog(state,{propertyId,from,to,source,movement,operator,beforeRoomType,afterRoomType});
+  const roomTypes=new Map((state.roomTypes||[]).filter(item=>item.propertyId===propertyId).map(item=>[item.id,item]));
+  const typeName=id=>{
+    const type=roomTypes.get(id);
+    return type?.names?.[lang]||type?.names?.en||type?.name||id;
+  };
+  const kind=id=>t('movement_'+id);
+  const status=id=>id==='reserved'||id==='boxed'?t('movementStatus_'+id):id?t(id):null;
+  const picker=(id,title,values,current,label)=>`<label>${esc(title)}<select data-finance-filter="${id}">${[...new Set(['all',...values,current])].map(value=>`<option value="${esc(value)}" ${current===value?'selected':''}>${esc(value==='all'?kind('all'):label(value))}</option>`).join('')}</select></label>`;
+  const filters=[
+    picker('movement',t('movementType'),report.types,movement,kind),
+    picker('beforeRoomType',t('movementBeforeType'),report.beforeRoomTypes,beforeRoomType,typeName),
+    picker('afterRoomType',t('movementAfterType'),report.afterRoomTypes,afterRoomType,typeName),
+    picker('operator',t('movementOperator'),report.operators,operator,value=>value)
+  ].join('');
+  const show=value=>value==null||value===''?'—':esc(value);
+  const money=value=>value==null?'—':esc(currency(value));
+  const time=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:'Asia/Kuala_Lumpur'});
+  const body=report.rows.map(r=>`<tr data-movement-kind="${esc(r.movement)}">
+    <td><time datetime="${esc(r.at)}">${esc(r.day)} ${time.format(new Date(r.at))}</time></td>
+    <td>${show(r.actor)}</td><td>${esc(kind(r.movement))}</td>
+    <td>${r.hasOrder?`<button type="button" data-open-stay="${esc(r.orderId)}">${esc(r.guest||r.orderId)}</button>`:show(r.orderId)}</td>
+    <td>${show(r.source?t(r.source):null)}</td>
+    <td>${show(status(r.beforeStatus))} → ${show(status(r.afterStatus))}</td>
+    <td>${show(typeName(r.beforeRoomType))} → ${show(typeName(r.afterRoomType))}</td>
+    <td>${show(r.beforeRoom)} → ${show(r.afterRoom)}</td>
+    <td>${show(r.beforeStart)} → ${show(r.afterStart)}</td><td>${show(r.beforeEnd)} → ${show(r.afterEnd)}</td>
+    <td>${money(r.beforeNightly)} → ${money(r.afterNightly)}</td>
+    <td data-movement-charge>${money(r.beforeCharge)} → ${money(r.afterCharge)}</td>
+    <td>${money(r.penalty)}</td><td>${show(r.reason)}</td></tr>`).join('');
+  const counts=`<p>${Object.entries(report.counts).map(([k,n])=>`${esc(kind(k))} ${esc(n)}`).join(' · ')||esc(t('empty'))}</p>`;
+  const headings=['time','movementOperator','movementType','guest','source','movementStatus','movementRoomType','movementRoom','movementStart','movementEnd','movementNightly','movementCharge','mdrCancellation','reason'];
+  return shell(`${rangeFilter(from,to,sources,source,t).replace('</div>',()=>filters+'</div>')}
    <p>${esc(t('roomMovementNote'))}</p>${counts}
-   <div class="table-wrap"><table><thead><tr>${['time','createdBy','movementType','guest','source','movementRoom','movementStart','movementEnd','movementNightly','charge','mdrCancellation','reason'].map(h=>`<th>${esc(t(h))}</th>`).join('')}</tr></thead><tbody>${body||`<tr><td colspan="11">${esc(t('empty'))}</td></tr>`}</tbody></table></div>`);
+   <div class="table-wrap"><table><thead><tr>${headings.map(h=>`<th>${esc(t(h))}</th>`).join('')}</tr></thead><tbody>${body||`<tr><td colspan="${headings.length}">${esc(t('empty'))}</td></tr>`}</tbody></table></div>`);
  }catch(error){return shell(rangeFilter(from,to,sources,source,t)+`<p role="alert">${esc(t(error.message))}</p>`);}
 }
 
 // Other (non-room) charges. Extras are accommodation only: JOVIAN never posts a
 // restaurant bill to a room, so this page never contains one.
-export function extraChargePage(state,{propertyId,from,to,source='all',sources=[],t,currency}={}){
+export function extraChargePage(state,opts={}){
+ const {t,currency,lang}=opts,L=detailText(lang);
  const shell=crash(t('otherChargeDetail'));
  try{
-  const report=extraChargeDetail(state,{propertyId,from,to,source});
+  const report=extraChargeDetail(state,opts);
   const signed=n=>(n<0?'\u2212':'+')+currency(Math.abs(n));
   const table=(headers,rows)=>`<div class="table-wrap"><table><thead><tr>${headers.map(h=>`<th>${esc(t(h))}</th>`).join('')}</tr></thead><tbody>${rows||`<tr><td colspan="${headers.length}">${esc(t('empty'))}</td></tr>`}</tbody></table></div>`;
   const link=r=>`<button data-open-stay="${esc(r.orderId)}">${esc(r.guest||r.orderId)}</button>`;
@@ -163,21 +218,19 @@ export function extraChargePage(state,{propertyId,from,to,source='all',sources=[
   const byItem=`<h3>${esc(t('extraByItem'))}</h3>${table(['itemName','quantity','extraChargeCount','extraDiscountCount','extraChargeTotal','extraDiscountTotal','extraNet'],
    report.names.map(n=>`<tr><th>${esc(n.name)}</th><td>${esc(n.quantity)}</td><td>${esc(n.chargeCount)}</td><td>${esc(n.discountCount)}</td><td>${esc(currency(n.charge))}</td><td>${esc(currency(n.discount))}</td><td>${esc(currency(n.net))}</td></tr>`).join(''))}`;
   const daily=`<h3>${esc(t('reportDaily'))}</h3>${table(['reportDate','amount'],report.daily.map(d=>`<tr><td>${esc(d.date)}</td><td>${esc(currency(d.amount))}</td></tr>`).join(''))}`;
-  const body=report.rows.map(r=>`<tr><td>${esc(r.date)}</td><td>${link(r)}</td><td>${esc(t(r.source))}</td><td>${esc(r.roomTypeName||t('unspecified'))}</td><td>${esc(r.resourceLabel||t('unassignedStay'))}</td><td>${esc(r.name)}</td><td>${esc(t(r.kind==='discount'?'discount':'feeItem'))}</td><td>${esc(r.quantity)}</td><td>${esc(currency(r.unitAmount))}</td><td>${esc(signed(r.amount))}</td></tr>`).join('');
-  const detail=`<h3>${esc(t('reportDetails'))}</h3>${table(['reportDate','guest','source','roomType','room','itemName','kind','quantity','unitAmount','amount'],body)}`;
+  const body=report.rows.map(r=>`<tr><td>${esc(r.date)}</td><td>${link(r)}</td><td>${esc(t(r.source))}</td><td>${esc(r.roomTypeName||t('unspecified'))}</td><td>${esc(detailStayLabel(r.stayType,L))}</td><td>${esc(r.resourceLabel||t('unassignedStay'))}</td><td>${esc(r.name)}</td><td>${esc(t(r.kind==='discount'?'discount':'feeItem'))}</td><td>${esc(r.quantity)}</td><td>${esc(currency(r.unitAmount))}</td><td>${esc(signed(r.amount))}</td>${stayOperationCells(r)}</tr>`).join('');
+  const detail=`<h3>${esc(t('reportDetails'))}</h3>${table(['reportDate','guest','source','roomType','stayType','room','itemName','kind','quantity','unitAmount','amount',...stayOperationHeaders(L)],body)}`;
   const superseded=report.superseded?`<p role="status">${esc(t('extraSuperseded'))}: ${esc(report.superseded)}</p><p class="muted">${esc(t('extraSupersededNote'))}</p>`:'';
-  const unallocated=report.unallocated.length?`<h3>${esc(t('reportUnallocated'))}</h3>${table(['guest','itemName','amount'],report.unallocated.map(r=>`<tr><td>${link(r)}</td><td>${esc(r.name)}</td><td>${esc(signed(r.amount))}</td></tr>`))}`:'';
-  return shell(rangeFilter(from,to,sources,source,t)+`<p>${esc(t('otherChargeNote'))}</p>${totals}${superseded}${byItem}${daily}${detail}${unallocated}`);
- }catch(error){return shell(rangeFilter(from,to,sources,source,t)+`<p role="alert">${esc(t(error.message))}</p>`);}
+  const unallocated=report.unallocated.length?`<h3>${esc(t('reportUnallocated'))}</h3>${table(['guest','itemName','amount'],report.unallocated.map(r=>`<tr><td>${link(r)}</td><td>${esc(r.name)}</td><td>${esc(signed(r.amount))}</td></tr>`).join(''))}`:'';
+  return shell(stayReportFilters(opts,report.choices,'extra')+`<p>${esc(t('otherChargeNote'))}</p>${totals}${superseded}${byItem}${daily}${detail}${unallocated}`);
+ }catch(error){return shell(stayReportFilters(opts,{},'extra')+`<p role="alert">${esc(t(error.message))}</p>`);}
 }
 
-// Cancellation penalties. The policy is only ever shown as the snapshot taken when
-// the stay was booked: the moment of cancellation was never stored, so no fee is
-// recomputed here and no outcome is claimed.
-export function cancellationPenaltyPage(state,{propertyId,from,to,source='all',sources=[],t,currency}={}){
+export function cancellationPenaltyPage(state,opts={}){
+ const {t,currency,lang}=opts,L=detailText(lang);
  const shell=crash(t('cancellationPenaltyDetail'));
  try{
-  const report=cancellationPenaltyDetail(state,{propertyId,from,to,source});
+  const report=cancellationPenaltyDetail(state,opts);
   const table=(headers,rows)=>`<div class="table-wrap"><table><thead><tr>${headers.map(h=>`<th>${esc(t(h))}</th>`).join('')}</tr></thead><tbody>${rows||`<tr><td colspan="${headers.length}">${esc(t('empty'))}</td></tr>`}</tbody></table></div>`;
   const link=r=>`<button data-open-stay="${esc(r.orderId)}">${esc(r.guest||r.orderId)}</button>`;
   const basisWord=p=>p.basis==='firstNight'?t('policyBasisFirstNight'):p.basis==='total'?t('policyBasisTotal'):'';
@@ -199,11 +252,11 @@ export function cancellationPenaltyPage(state,{propertyId,from,to,source='all',s
   };
   const totals=`<div class="table-wrap"><table><tbody>${[['penaltyCount',report.count,'string'],['penaltyTotal',report.total,'money'],['penaltyBooked',report.booked,'money'],['penaltyShare',report.share,'percent']].map(([k,v,kind])=>`<tr><th>${esc(t(k))}</th><td>${kind==='string'?esc(v):kind==='percent'?esc(percentOf(v)):esc(currency(v))}</td></tr>`).join('')}</tbody></table></div>`;
   const bySource=`<h3>${esc(t('penaltyBySource'))}</h3>${table(['source','penaltyCount','penaltyTotal','penaltyBooked'],report.sources.map(s=>`<tr><th>${esc(t(s.source))}</th><td>${esc(s.count)}</td><td>${esc(currency(s.penalty))}</td><td>${esc(currency(s.booked))}</td></tr>`).join(''))}`;
-  const body=report.rows.map(r=>`<tr><td>${esc(r.date)}</td><td>${link(r)}</td><td>${esc(t(r.source))}</td><td>${esc(r.roomTypeName||t('unspecified'))}</td><td>${esc(r.start)} \u2192 ${esc(r.end)}</td><td>${esc(r.nights)}</td><td>${esc(currency(r.booked))}</td><td>${esc(currency(r.penalty))}</td><td>${esc(percentOf(r.share))}</td><td>${esc(policyCell(r))}</td><td>${esc(r.reason||'\u2014')}</td><td>${esc(r.actor||'\u2014')}</td><td>${esc(currency(r.received))}</td></tr>`).join('');
-  const detail=`<h3>${esc(t('reportDetails'))}</h3>${table(['reportDate','guest','source','roomType','mdrStay','nightCount','penaltyBooked','mdrCancellation','penaltyShare','penaltyPolicy','reason','createdBy','penaltyReceived'],body)}`;
-  const unallocated=report.unallocated.length?`<h3>${esc(t('reportUnallocated'))}</h3>${table(['guest','mdrCancellation','penaltyBooked'],report.unallocated.map(r=>`<tr><td>${link(r)}</td><td>${esc(currency(r.penalty))}</td><td>${esc(currency(r.booked))}</td></tr>`))}`:'';
-  return shell(rangeFilter(from,to,sources,source,t)+`<p>${esc(t('penaltyNote'))}</p><p class="muted">${esc(t('penaltyPolicyNote'))}</p>${totals}${bySource}${detail}${unallocated}`);
- }catch(error){return shell(rangeFilter(from,to,sources,source,t)+`<p role="alert">${esc(t(error.message))}</p>`);}
+  const body=report.rows.map(r=>`<tr><td>${esc(r.date)}</td><td>${link(r)}</td><td>${esc(t(r.source))}</td><td>${esc(r.roomTypeName||t('unspecified'))}</td><td>${esc(detailStayLabel(r.stayType,L))}</td><td>${esc([r.start,r.startTime].filter(Boolean).join(' '))} → ${esc([r.end,r.endTime].filter(Boolean).join(' '))}</td><td>${esc(r.nights)}</td><td>${esc(currency(r.booked))}</td><td>${esc(currency(r.penalty))}</td><td>${esc(percentOf(r.share))}</td><td>${policyCell(r)}</td><td>${esc(r.reason||'\u2014')}</td><td>${esc(currency(r.received))}</td>${stayOperationCells(r)}</tr>`).join('');
+  const detail=`<h3>${esc(t('reportDetails'))}</h3>${table(['reportDate','guest','source','roomType','stayType','mdrStay','nightCount','penaltyBooked','mdrCancellation','penaltyShare','penaltyPolicy','reason','penaltyReceived',...stayOperationHeaders(L)],body)}`;
+  const unallocated=report.unallocated.length?`<h3>${esc(t('reportUnallocated'))}</h3>${table(['guest','mdrCancellation','penaltyBooked'],report.unallocated.map(r=>`<tr><td>${link(r)}</td><td>${esc(currency(r.penalty))}</td><td>${esc(currency(r.booked))}</td></tr>`).join(''))}`:'';
+  return shell(stayReportFilters(opts,report.choices,'cancel')+`<p>${esc(t('penaltyNote'))}</p><p class="muted">${esc(t('penaltyPolicyNote'))}</p>${totals}${bySource}${detail}${unallocated}`);
+ }catch(error){return shell(stayReportFilters(opts,{},'cancel')+`<p role="alert">${esc(t(error.message))}</p>`);}
 }
 
 const accommodationWords={
@@ -216,10 +269,12 @@ const accommodationWords={
   roomChargeNote:'\u6bcf\u4e00\u665a\u6309\u5176\u81ea\u8eab\u4ef7\u683c\u5217\u793a\uff1b\u53d6\u6d88\u8fdd\u7ea6\u91d1\u4e0d\u7b97\u623f\u8d39\uff0c\u5386\u53f2\u8ba2\u5355\u672a\u7ed1\u5b9a\u4ef7\u8ba1\u5212\u65f6\u5982\u5b9e\u663e\u793a\u672a\u8bb0\u5f55\u3002',
   roomBusinessNote:'\u623f\u3001\u5957\u4e0e\u5e8a\u5206\u522b\u8ba1\u7b97\u3002\u5957\u623f\u552e\u51fa\u540e\u5176\u7ec4\u6210\u623f\u95f4\u4e0e\u5e8a\u4f4d\u5f53\u665a\u4e0d\u518d\u5355\u72ec\u53ef\u552e\uff0c\u4e0d\u91cd\u590d\u8ba1\u5165\u3002',
   movementType:'\u5f02\u52a8\u7c7b\u578b',movementRoom:'\u524d\u540e\u623f\u95f4',movementStart:'\u5165\u4f4f\u65e5',movementEnd:'\u79bb\u5e97\u65e5',movementNightly:'\u524d\u540e\u623f\u4ef7',
-  roomMovementNote:'\u5f02\u52a8\u8bb0\u5f55\u4fdd\u7559\u64cd\u4f5c\u4eba\u4e0e\u524d\u540e\u72b6\u6001\uff1b\u63d0\u524d\u6216\u5ef6\u8fdf\u9000\u623f\u3001\u6362\u623f\u3001\u53d6\u6d88\u5747\u5355\u72ec\u5206\u7c7b\u3002',
-  movement_early_departure:'\u63d0\u524d\u9000\u623f',movement_late_departure:'\u5ef6\u8fdf\u9000\u623f',movement_date_change:'\u6539\u671f',movement_price_change:'\u6539\u4ef7',movement_room_change:'\u5728\u4f4f\u6362\u623f',
+  roomMovementNote:'按马来西亚操作日期筛选。共享模式仅载入可见门店最近 500 条审计记录。房型按当前房号映射，渠道取当前订单。— 表示未记录或不适用。',
+  movement_in_house_room_change:'在住换房',movementOperator:'操作人',movementBeforeType:'修改前房型',movementAfterType:'修改后房型',movementRoomType:'前后房型',movementStatus:'前后状态',movementCharge:'前后消费',
+  movementStatus_reserved:'占用库存',movementStatus_boxed:'已暂存',movement_drag_room:'拖动换房',movement_undo_checkin:'撤销入住',movement_undo_checkout:'撤销退房',movement_restore_cancel:'恢复预订',
+  movement_early_departure:'\u63d0\u524d\u9000\u623f',movement_late_departure:'\u5ef6\u8fdf\u9000\u623f',movement_date_change:'\u6539\u671f',movement_price_change:'\u6539\u4ef7',movement_room_change:'换房',
   movement_assign:'\u5206\u623f',movement_edit:'\u7f16\u8f91',movement_cancel:'\u53d6\u6d88',movement_checkin:'\u5165\u4f4f',movement_checkout:'\u9000\u623f',movement_lock:'\u9501\u5b9a',
-  movement_boxed:'\u79fb\u5165\u76d2\u5b50',movement_restored:'\u6062\u590d\u5e93\u5b58',movement_create:'\u65b0\u5efa',movement_all:'\u5168\u90e8'},
+  movement_boxed:'移入暂存箱',movement_restored:'移出暂存箱',movement_create:'\u65b0\u5efa',movement_all:'\u5168\u90e8'},
  en:{roomChargeDetail:'Room charge detail',roomBusinessSummary:'Room business summary',roomMovementLog:'Room movement log',
   stayType:'Stay type',nightCount:'Room-nights',ratePlan:'Rate plan',ratePlanNotRecorded:'Not recorded',
   roomRevenue:'Room revenue',nightsSold:'Room-nights sold',adr:'ADR',occ:'Occupancy',revpar:'RevPAR',sellableNights:'Sellable room-nights',
@@ -229,10 +284,12 @@ const accommodationWords={
   roomChargeNote:'Every night is listed at its own rate. Cancellation penalties are not room revenue, and orders made before rate plans were linked show as not recorded rather than being guessed.',
   roomBusinessNote:'Rooms, suites and beds are counted separately. Once a suite is sold, the rooms and beds inside it cannot be sold separately that night and are not counted twice.',
   movementType:'Movement',movementRoom:'Unit before / after',movementStart:'Arrival',movementEnd:'Departure',movementNightly:'Rate before / after',
-  roomMovementNote:'Each movement keeps who made it and the state before and after. Early or late departure, room changes and cancellations are classified separately.',
+  roomMovementNote:'Dates follow Malaysia local time. Shared mode loads the latest 500 audit entries across accessible properties. Room types use current room mappings and channels use current orders. — means unrecorded or not applicable.',
+  movement_in_house_room_change:'In-house room change',movementOperator:'Operator',movementBeforeType:'Room type before',movementAfterType:'Room type after',movementRoomType:'Room type before / after',movementStatus:'Status before / after',movementCharge:'Charges before / after',
+  movementStatus_reserved:'Inventory reserved',movementStatus_boxed:'In reservation box',movement_drag_room:'Drag to change room',movement_undo_checkin:'Undo check-in',movement_undo_checkout:'Undo check-out',movement_restore_cancel:'Restore reservation',
   movement_early_departure:'Early departure',movement_late_departure:'Late departure',movement_date_change:'Date change',movement_price_change:'Price change',movement_room_change:'Room change',
   movement_assign:'Assign',movement_edit:'Edit',movement_cancel:'Cancel',movement_checkin:'Check in',movement_checkout:'Check out',movement_lock:'Lock',
-  movement_boxed:'Boxed',movement_restored:'Restored',movement_create:'Create',movement_all:'All'},
+  movement_boxed:'Move to reservation box',movement_restored:'Remove from reservation box',movement_create:'Create',movement_all:'All'},
  ms:{roomChargeDetail:'Butiran caj bilik',roomBusinessSummary:'Ringkasan perniagaan bilik',roomMovementLog:'Log pergerakan bilik',
   stayType:'Jenis penginapan',nightCount:'Malam bilik',ratePlan:'Pelan kadar',ratePlanNotRecorded:'Tidak direkod',
   roomRevenue:'Hasil bilik',nightsSold:'Malam bilik terjual',adr:'ADR',occ:'Kadar penghunian',revpar:'RevPAR',sellableNights:'Malam bilik boleh dijual',
@@ -242,10 +299,12 @@ const accommodationWords={
   roomChargeNote:'Setiap malam disenaraikan pada kadarnya sendiri. Penalti pembatalan bukan hasil bilik, dan pesanan sebelum pelan kadar dipautkan ditunjukkan sebagai tidak direkod.',
   roomBusinessNote:'Bilik, suite dan katil dikira berasingan. Setelah suite terjual, bilik dan katil di dalamnya tidak boleh dijual berasingan pada malam itu dan tidak dikira dua kali.',
   movementType:'Pergerakan',movementRoom:'Unit sebelum / selepas',movementStart:'Ketibaan',movementEnd:'Pelepasan',movementNightly:'Kadar sebelum / selepas',
-  roomMovementNote:'Setiap pergerakan menyimpan siapa yang melakukannya dan keadaan sebelum serta selepas. Pelepasan awal atau lewat, pertukaran bilik dan pembatalan dikelaskan berasingan.',
+  roomMovementNote:'Tarikh mengikut waktu Malaysia. Mod dikongsi memuatkan 500 rekod audit terkini bagi semua premis yang boleh diakses. Jenis bilik mengikut tetapan semasa dan saluran mengikut tempahan semasa. — bermaksud tidak direkodkan atau tidak berkenaan.',
+  movement_in_house_room_change:'Tukar bilik semasa menginap',movementOperator:'Pengendali',movementBeforeType:'Jenis bilik sebelum',movementAfterType:'Jenis bilik selepas',movementRoomType:'Jenis bilik sebelum / selepas',movementStatus:'Status sebelum / selepas',movementCharge:'Caj sebelum / selepas',
+  movementStatus_reserved:'Inventori ditempah',movementStatus_boxed:'Dalam kotak tempahan',movement_drag_room:'Seret untuk tukar bilik',movement_undo_checkin:'Buat asal daftar masuk',movement_undo_checkout:'Buat asal daftar keluar',movement_restore_cancel:'Pulihkan tempahan',
   movement_early_departure:'Keluar awal',movement_late_departure:'Keluar lewat',movement_date_change:'Tukar tarikh',movement_price_change:'Tukar harga',movement_room_change:'Tukar bilik',
   movement_assign:'Tetapkan',movement_edit:'Sunting',movement_cancel:'Batal',movement_checkin:'Daftar masuk',movement_checkout:'Daftar keluar',movement_lock:'Kunci',
-  movement_boxed:'Dalam kotak',movement_restored:'Dipulihkan',movement_create:'Cipta',movement_all:'Semua'}
+  movement_boxed:'Masuk ke kotak tempahan',movement_restored:'Keluar dari kotak tempahan',movement_create:'Cipta',movement_all:'Semua'}
 };
 for(const language of Object.keys(accommodationWords))Object.assign(financialWords[language],accommodationWords[language]);
 
@@ -259,7 +318,7 @@ const penaltyWords={
   extraSuperseded:'\u5df2\u88ab\u6700\u7ec8\u8d39\u7528\u53d6\u4ee3\u7684\u8ba2\u5355',
   extraSupersededNote:'\u5df2\u53d6\u6d88\u6216\u5df2\u586b\u5199\u6700\u7ec8\u8d39\u7528\u7684\u8ba2\u5355\uff0c\u5176\u9644\u52a0\u8d39\u4e0d\u518d\u5355\u72ec\u8ba1\u8d39\uff0c\u56e0\u6b64\u4e0d\u8ba1\u5165\u672c\u8868\uff0c\u907f\u514d\u540c\u4e00\u7b14\u4f4f\u5bbf\u91cd\u590d\u8ba1\u7b97\u3002',
   penaltyNote:'\u8fdd\u7ea6\u91d1\u5f52\u5c5e\u53d6\u6d88\u53d1\u751f\u5f53\u65e5\u7684\u8425\u4e1a\u65e5\uff1b\u5b83\u4e0d\u662f\u623f\u8d39\uff0c\u4e5f\u4e0d\u4e0e\u5176\u4ed6\u8425\u4e1a\u65e5\u6df7\u5217\u3002\u7f3a\u5c11\u53d6\u6d88\u8425\u4e1a\u65e5\u7684\u8bb0\u5f55\u5355\u72ec\u5217\u793a\uff0c\u4e0d\u63a8\u5b9a\u5f52\u5c5e\u3002',
-  penaltyPolicyNote:'\u653f\u7b56\u4e3a\u4e0b\u5355\u65f6\u7684\u5feb\u7167\uff0c\u4ec5\u4f9b\u53c2\u8003\uff1b\u7cfb\u7edf\u672a\u8bb0\u5f55\u53d6\u6d88\u65f6\u523b\uff0c\u56e0\u6b64\u4e0d\u91cd\u7b97\u5e94\u6536\u8d39\u7528\uff0c\u4e5f\u4e0d\u58f0\u79f0\u653f\u7b56\u5df2\u81ea\u52a8\u6267\u884c\u3002',
+  penaltyPolicyNote:'仅展示预订时的政策快照与记录的取消时间，未记录的操作时间显示为「—」。违约金取实际记账金额。',
   penaltyCount:'\u7b14\u6570',penaltyTotal:'\u8fdd\u7ea6\u91d1\u5408\u8ba1',penaltyBooked:'\u539f\u8ba2\u5355\u91d1\u989d',penaltyShare:'\u5360\u539f\u8ba2\u5355\u6bd4',
   penaltyPolicy:'\u53d6\u6d88\u653f\u7b56',penaltyReceived:'\u8be5\u5355\u5df2\u6536',penaltyBySource:'\u6309\u6e20\u9053\u6c47\u603b',penaltyDeadline:'\u514d\u8d39\u622a\u6b62',
   policyMissing:'\u672a\u8bb0\u5f55\u653f\u7b56',policyFree:'\u514d\u8d39\u53d6\u6d88',policyNonrefundable:'\u4e0d\u53ef\u9000\u6b3e',policyPartial:'\u90e8\u5206\u6536\u8d39',
@@ -271,7 +330,7 @@ const penaltyWords={
   extraSuperseded:'Bookings replaced by a final charge',
   extraSupersededNote:'Once a stay is cancelled or carries a final charge its extras are no longer billed separately, so they are left out here rather than charging the same stay twice.',
   penaltyNote:'A penalty belongs to the business date the cancellation happened on. It is not room revenue and is never mixed into another day. A penalty with no business date is listed separately instead of being assigned to a convenient day.',
-  penaltyPolicyNote:'The policy is the snapshot taken when the stay was booked. The moment of cancellation was never recorded, so no fee is recomputed and no automatic policy outcome is claimed.',
+  penaltyPolicyNote:'Booking policy snapshot and recorded cancellation time. Missing times are not inferred. Penalties use posted amounts.',
   penaltyCount:'Bookings',penaltyTotal:'Penalties total',penaltyBooked:'Value booked',penaltyShare:'Share of booking',
   penaltyPolicy:'Cancellation policy',penaltyReceived:'Already received',penaltyBySource:'By channel',penaltyDeadline:'Free until',
   policyMissing:'No policy recorded',policyFree:'Free cancellation',policyNonrefundable:'Non-refundable',policyPartial:'Partial charge',
@@ -283,7 +342,7 @@ const penaltyWords={
   extraSuperseded:'Tempahan yang diganti oleh caj akhir',
   extraSupersededNote:'Sebaik penginapan dibatalkan atau mempunyai caj akhir, caj tambahannya tidak lagi dibilkan berasingan, jadi ia dikecualikan di sini supaya penginapan sama tidak dikira dua kali.',
   penaltyNote:'Penalti milik tarikh operasi semasa pembatalan berlaku. Ia bukan hasil bilik dan tidak dicampur ke hari lain. Penalti tanpa tarikh operasi disenaraikan berasingan, bukan diberikan tarikh yang mudah.',
-  penaltyPolicyNote:'Polisi ialah syot tangkap semasa tempahan dibuat. Masa pembatalan tidak direkodkan, jadi tiada caj dikira semula dan tiada keputusan polisi automatik didakwa.',
+  penaltyPolicyNote:'Polisi semasa tempahan dan masa pembatalan direkod. Masa yang tiada tidak diandaikan. Penalti mengikut amaun dicatat.',
   penaltyCount:'Tempahan',penaltyTotal:'Jumlah penalti',penaltyBooked:'Nilai ditempah',penaltyShare:'Bahagian daripada tempahan',
   penaltyPolicy:'Polisi pembatalan',penaltyReceived:'Sudah diterima',penaltyBySource:'Mengikut saluran',penaltyDeadline:'Percuma sehingga',
   policyMissing:'Polisi tidak direkod',policyFree:'Pembatalan percuma',policyNonrefundable:'Tidak boleh dipulangkan',policyPartial:'Caj sebahagian',

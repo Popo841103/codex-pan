@@ -18,6 +18,10 @@ const today=localDay(new Date().toISOString()),propertyId='TEST-KL';
 store.command(user,{key:randomUUID(),expectedRevision:store.read(user).revisions[propertyId],
   command:{type:'create',propertyId,date:today,guest:'TEST Overview',productId:'room',resourceId:'TEST-KL-R1',
     start:today,end:addDays(today,2),nightly:12000,gender:'any'}});
+const fixture=store.read(user);
+const orderId=fixture.orders.find(o=>o.propertyId===propertyId&&o.guest==='TEST Overview').id;
+store.command(user,{key:randomUUID(),expectedRevision:fixture.revisions[propertyId],
+  command:{type:'payment',propertyId,orderId,kind:'payment',method:'cash',amount:3525}});
 const before=store.read(user);
 const server=makeServer(store);
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -78,6 +82,31 @@ try{
   await page.locator('#list-room').selectOption('TEST-KL-R1');
   assert.equal(await page.locator('#content tbody tr').count(),1);
   await shot('orders-filtered','[data-order-filters]');
+  await click('#global-nav [data-view=dataCenter]');
+  await click('#nav [data-view=roomCharge]');
+  const findCharge=async text=>{
+    const search=page.locator('[data-finance-filter=query]');
+    await search.fill(text);
+    await search.dispatchEvent('change');
+    return page.locator('[data-room-charge-totals]').textContent();
+  };
+  assert.doesNotMatch(await findCharge('absent synthetic stay'),/120\.00/);
+  assert.match(await findCharge('Overview'),/120\.00/);
+  assert.equal(await page.locator('#content [data-open-stay]').count(),1);
+  await page.locator('[data-room-charge-totals]').scrollIntoViewIfNeeded();
+  await shot('room-charge-filtered','[data-room-charge-totals]');
+  await click('#nav [data-view=parityWorkspace]');
+  await click('[data-transaction-view=transactionDetail]');
+  const basis=page.locator('#content [name=dateType]');
+  const receipts=page.locator('[data-receipt-totals]');
+  assert.equal(await basis.inputValue(),'start');
+  assert.match(await receipts.textContent(),/35\.25/);
+  await basis.selectOption('end');
+  assert.doesNotMatch(await receipts.textContent(),/35\.25/);
+  await basis.selectOption('transaction');
+  assert.match(await receipts.textContent(),/35\.25/);
+  await receipts.scrollIntoViewIfNeeded();
+  await shot('cashier-receipts','[data-receipt-totals]');
   await click('#global-nav [data-view=home]');
   await click('[data-home="calendar"]');
   await shot('calendar','.calendar-controls');

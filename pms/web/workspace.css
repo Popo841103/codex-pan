@@ -788,3 +788,15 @@ main td button,dialog td button{white-space:nowrap}
  #display-form .actions,#shortcut-form .actions{position:static}
  #shortcut-form [data-shortcut-available]{grid-template-columns:1fr}
 }
+/* Keep receipt filters and totals visible above the scrollable detail table. */
+[data-parity-workspace] [hidden]{display:none!important}
+[data-transaction-nav]{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-start;margin:14px 0}
+[data-transaction-view][aria-pressed=true]{color:var(--brand);border-color:currentColor;background:var(--brand-tint)}
+[data-parity-query]:is([data-last-kind=transactionSummary],[data-last-kind=transactionDetail]){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(196px,100%),1fr));gap:12px;align-items:end}
+[data-parity-query] label,[data-parity-query] select,[data-parity-query] input{min-width:0;max-width:100%}
+[data-receipt-group]{padding:10px 0;overflow-wrap:anywhere}
+[data-receipt-totals].period-totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(156px,100%),1fr));gap:12px;padding:4px 0 18px}
+[data-receipt-totals]>div{border-radius:6px;background:var(--brand-tint);padding:14px;overflow-wrap:anywhere}
+[data-receipt-totals] strong{display:block;font-size:18px;margin:6px 0 0;font-variant-numeric:tabular-nums}
+[data-parity-results] td,[data-parity-results] th{white-space:nowrap;font-variant-numeric:tabular-nums}
+[data-room-charge-totals]{line-height:1.9;font-variant-numeric:tabular-nums}
