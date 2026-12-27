@@ -1,5 +1,49 @@
 # JOVIAN PMS · 验证与发布核验清单
 
+## 2026-12-27　多区间调价、价格历史及前台订单核对
+
+继续使用 [Popo841103/codex-pan 的 jovian-pms-test 分支](https://github.com/Popo841103/codex-pan/tree/jovian-pms-test/pms)。运行时提交从 b430f13 顺序追加，只有测试站发布。没有新建 GitHub 仓库、改工作流、覆盖账号与数据库或操作真实订单、房价、资金、消息、门锁。
+
+|功能及运行时|GitHub Actions 检查和实际发布|Ubuntu Node 24|本机 Windows Node 26|Python|本机 DOM|
+|---|---|---|---|---|---|
+|[1a3578f 多段房价及历史](https://github.com/Popo841103/codex-pan/commit/1a3578f085237de61be33af572010f54c6664461)|[52085831198 成功](https://github.com/Popo841103/codex-pan/actions/runs/52085831198)|739/739|737/739|5/5|44/44|
+|[9ef8423 前台概览与订单](https://github.com/Popo841103/codex-pan/commit/9ef84234f3a986391f78d88cf3a761dbdb564ba9)|[52087822941 成功](https://github.com/Popo841103/codex-pan/actions/runs/52087822941)|751/751|749/751|5/5|46/46|
+
+Windows 两项失败仍为 NOBEDS 私有文件和客人加密密钥文件权限，未修改断言。预订引擎准备页并行测试曾超时，原用例单跑和完整 46 条重跑均通过。
+
+详见 [房价与历史验收](../docs/pms/rates-review-2026-12-27.md) 和 [前台队列、筛选及每日房价](../docs/pms/frontdesk-review-2026-12-27.md)。
+
+### 复核方法
+
+从仓库根目录运行，jsdom 和 Playwright 使用测试机已安装的模块入口。两个浏览器流程仅使用隔离合成数据。最后一条在发布成功且工作树与该运行时一致后执行。
+
+```bash
+(cd pms && node --test --test-concurrency=4)
+python -m unittest discover -s pms/test -p 'test_*.py' -v
+for f in pms/verification/dom-*.mjs pms/verification/communications-dom.mjs
+do
+  node "$f" "$JSDOM_API" || exit 1
+done
+node pms/verification/dom-folio-split.mjs "$JSDOM_API" --amend
+node pms/verification/dom-folio-split.mjs "$JSDOM_API" --lines
+node pms/verification/edge-rate-batch.mjs "$PLAYWRIGHT_API" ../outputs/JOVIAN-rates
+node pms/verification/browser-ui-review.mjs "$PLAYWRIGHT_API" ../outputs/JOVIAN-desk-review
+node pms/verification/offline-rate-review.mjs ../outputs/JOVIAN-rate-review.html
+node pms/verification/verify-ui-review.mjs
+```
+
+浏览器实测记录见两篇复核文档。Edge 桌面仅打开离线合成 HTML。房价共享服务场景用 ALLOW_CHROMIUM_FALLBACK=1 和指向 Chrome 的 EDGE_PATH 执行，前台场景使用 CHROME_PATH。
+
+重点检查 app.js 的 data-rate-preview、data-order-filters，dashboard-ui.js 的 data-today-summary，reservation-ui.js 的 daily-prices-dialog，workspace-ui.js 的 data-rate-history-row，以及 /src/dashboard.js 的 departureDate、/src/order-filters.js 的 stayType。脚本同时核对其他公开脚本和 CSS 共 11 个文件。
+
+### 验证边界与剩余工作
+
+- 独立部署后，公网 /healthz 均为 HTTP 200、ok=true、jovian-pms、test-only。两个版本分别核对 9 和 11 个公网文件，标识和统一换行后的 SHA-256 与发布版本一致。没有公网访问 /server/，未实测服务器内部文件或登录后的在线写入。
+- Chrome 在本机隔离内存数据库上跑真实交互和刷新。Microsoft Edge 用禁用外部网络的合成页面，标题返回 PASS，未验证其连接共享 API。测试用 HTML 不发布。真实客人会话未打开，截图均来自合成 JOVIAN。参考依据采用既有只读记录。没有新增运行时模块。
+- 仍需核实参考系统跨日实际办理口径、订单导出字段权限、批量改价未打开的高级控件及报表明细。不将合成测试外推成真实 OTA、NOBEDS、支付、TTHotel 接通。
+
+---
+
 ## 2026-12-27　前台工作流复核与测试站发布
 
 [运行时 9784e8c](https://github.com/Popo841103/codex-pan/commit/9784e8c4cd78fafa2e170b70d268ecdad429ae99) 在 9e69c95 基础上增量修改。[Actions 52081369420](https://github.com/Popo841103/codex-pan/actions/runs/52081369420) 的检查与实际部署均成功。Ubuntu Node 24 通过 727/727，Python 通过 5/5。本地 Windows Node 26 通过 725/727，保留 NOBEDS 私有配置和客人加密密钥两项文件权限失败，未降低校验。Python 5/5、合成 DOM 41/41、Chromium 桌面与手机窗口检查通过。
