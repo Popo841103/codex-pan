@@ -1,8 +1,9 @@
 import {distributionWords,mountDistribution} from './distribution-ui.js';
-import {planDefaultAmount} from '../src/rates.js';
+import {rateDates} from '../src/rate-dates.js';
+import {planDefaultAmount,previewRateBatch} from '../src/rates.js';
 import {smartLockBrands,ttLockBrand,smartLockConfig,stayLocks,smartLockName} from '../src/demo-store.js';
 import {bookingPreparationPanel,stayMorePanel} from './workspace-ui.js';
-import {auditReadPanel} from './workspace-ui.js';
+import {auditReadPanel,rateHistoryPage} from './workspace-ui.js';
 import {internalSourcePanel,dailyStayPage,roomTypeSummary,directorySettingPage,bindFrontDeskTabs} from './workspace-ui.js';
 import {channelSources,messageDrafts,isDate,importLog} from '../src/demo-store.js';
 import {importKinds,importTemplates,parseCsv,toCsv,buildImport,splitImport} from '../src/import-center.js';
@@ -17,7 +18,8 @@ import {operationsReports,reminderForAccount} from '../src/demo-store.js';
 import {defaultComparisonPeriods} from '../src/financial-reports.js';
 import {rateAvailability} from '../src/rate-availability.js';
 import {previewCancellation} from '../src/cancellation-policy.js';
-import {rateCalendar} from './rate-calendar.js';
+import {rateCalendar,handleRateCalendarChange} from './rate-calendar.js';
+document.addEventListener('change',handleRateCalendarChange);
 import {countryOptions,languageOptions} from './guest-locales.js';
 import {financialPage,financialWords,renderFolioHistory,comparisonPage,managerReportPage,guestLedgerPage,roomChargePage,roomBusinessPage,roomMovementPage,extraChargePage,cancellationPenaltyPage,roomOccupantPage,registrationRecordPage,commissionPage,arLedgerPage,arPostForm,arReportsPage,commissionPeriodPanel,dataCenterPage} from './financial-ui.js';
 import {filterOrders,orderTabs} from '../src/order-filters.js';
@@ -214,36 +216,11 @@ function roomBusyFor(o,resourceId){
 }
 // Reference "改价记录": one row per save (batch), grouped by plan and room type, with filters.
 let rateHistoryFilter={};
-function rateHistoryRows(){
-  const f=rateHistoryFilter,types=(state.roomTypes||[]).filter(r=>r.propertyId===propertyId);
-  const typeLabel=id=>{const r=types.find(x=>x.id===id);return r?typeName(r,lang,t(r.productId)):id;};
-  const groups=new Map();
-  for(const r of (state.rateChanges||[]).filter(r=>r.propertyId===propertyId)){
-    const a=r.after||{},key=[r.batchId,a.planCode,a.roomTypeId].join('|');
-    const g=groups.get(key)||{at:r.at,actor:r.actor||'',planCode:a.planCode,roomTypeId:a.roomTypeId,dates:[],items:new Set(),values:new Set(),mode:r.priceMode};
-    g.dates.push(a.date);
-    const b=r.before||{};
-    if(!r.before||b.amount!==a.amount){g.items.add('price');g.values.add(currency(a.amount));}
-    if(r.before&&b.sale!==a.sale){g.items.add('sale');g.values.add(a.sale==='closed'?rateLabel('停售','Closed','Ditutup'):rateLabel('开售','Open','Dibuka'));}
-    if(r.before&&['minStay','maxStay','cta','ctd'].some(k=>b[k]!==a[k])){g.items.add('restriction');g.values.add(['minStay','maxStay'].map(k=>a[k]||0).join('/')+(a.cta?' CTA':'')+(a.ctd?' CTD':''));}
-    groups.set(key,g);
-  }
-  const wd=[rateLabel('周日','Sun','Ahd'),rateLabel('周一','Mon','Isn'),rateLabel('周二','Tue','Sel'),rateLabel('周三','Wed','Rab'),rateLabel('周四','Thu','Kha'),rateLabel('周五','Fri','Jum'),rateLabel('周六','Sat','Sab')];
-  return [...groups.values()].map(g=>{g.dates.sort();const days=new Set(g.dates.map(d=>new Date(d+'T00:00:00Z').getUTCDay()));return {...g,from:g.dates[0],to:g.dates.at(-1),typeLabel:typeLabel(g.roomTypeId),weekdays:days.size===7||g.dates.length>=7&&days.size===7?rateLabel('全部','All','Semua'):[...days].sort().map(d=>wd[d]).join('、')};})
-    .filter(g=>(!f.atFrom||g.at.slice(0,10)>=f.atFrom)&&(!f.atTo||g.at.slice(0,10)<=f.atTo)&&(!f.from||g.to>=f.from)&&(!f.to||g.from<=f.to)&&(!f.roomTypeId||g.roomTypeId===f.roomTypeId)&&(!f.planCode||g.planCode===f.planCode)&&(!f.actor||g.actor===f.actor)&&(!f.item||g.items.has(f.item)))
-    .sort((a,b)=>b.at.localeCompare(a.at));
-}
 function renderRateHistory(){
-  const f=rateHistoryFilter,types=(state.roomTypes||[]).filter(r=>r.propertyId===propertyId),plans=(state.ratePlans||[]).filter(p=>p.propertyId===propertyId);
-  const actors=[...new Set((state.rateChanges||[]).filter(r=>r.propertyId===propertyId).map(r=>r.actor).filter(Boolean))];
-  const sel=(name,opts,cur)=>`<select name="${name}"><option value="">${rateLabel('全部','All','Semua')}</option>${opts.map(([v,l])=>`<option value="${escape(v)}" ${v===cur?'selected':''}>${escape(l)}</option>`).join('')}</select>`;
-  const itemLabel={price:rateLabel('价格','Price','Harga'),sale:rateLabel('开/停售','Open / close','Buka / tutup'),restriction:rateLabel('限制条件','Restrictions','Sekatan')};
-  const rows=rateHistoryRows();
-  $('#content').innerHTML=`<section class="panel rate-history"><div class="panel-head"><h2>${t('rateHistory')}</h2><span class="muted">${rows.length}</span></div>
-  <form id="rate-history-filter" class="filter-bar"><label>${rateLabel('操作日期','Changed on','Tarikh ubah')}<span class="range"><input type="date" name="atFrom" value="${escape(f.atFrom||'')}">${rateLabel('至','to','hingga')}<input type="date" name="atTo" value="${escape(f.atTo||'')}"></span></label><label>${rateLabel('价格日期','Rate date','Tarikh kadar')}<span class="range"><input type="date" name="from" value="${escape(f.from||'')}">${rateLabel('至','to','hingga')}<input type="date" name="to" value="${escape(f.to||'')}"></span></label><label>${rateLabel('房型','Room type','Jenis bilik')}${sel('roomTypeId',types.map(r=>[r.id,typeName(r,lang,t(r.productId))]),f.roomTypeId)}</label><label>${rateLabel('价格计划','Rate plan','Pelan kadar')}${sel('planCode',plans.map(p=>[p.code,p.name||p.code]),f.planCode)}</label><label>${rateLabel('操作人','Changed by','Diubah oleh')}${sel('actor',actors.map(a=>[a,a]),f.actor)}</label><label>${rateLabel('更改项目','Item','Item')}${sel('item',Object.entries(itemLabel),f.item)}</label><button type="button" data-rate-history-reset>${rateLabel('重置','Reset','Set semula')}</button></form>
-  <div class="table-wrap"><table><thead><tr>${[rateLabel('房型','Room type','Jenis bilik'),rateLabel('价格计划','Rate plan','Pelan kadar'),rateLabel('价格日期','Rate dates','Tarikh kadar'),rateLabel('适用周几','Weekdays','Hari'),rateLabel('调整类型','Change','Perubahan'),rateLabel('调整记录','New value','Nilai baharu'),rateLabel('操作人','Changed by','Diubah oleh'),rateLabel('操作时间','Changed at','Masa')].map(h=>`<th>${escape(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(g=>`<tr><td>${escape(g.typeLabel)}</td><td>${escape(g.planCode)}${g.mode==='derived'?` <small class="muted">${rateLabel('派生','derived','terbitan')}</small>`:''}</td><td>${escape(g.from===g.to?g.from:g.from+' → '+g.to)}</td><td>${escape(g.weekdays)}</td><td>${escape([...g.items].map(i=>itemLabel[i]).join('、')||rateLabel('无变化（重复保存）','No change (saved again)','Tiada perubahan'))}</td><td>${escape([...g.values].join('、')||'—')}</td><td>${escape(g.actor||'—')}</td><td>${escape(g.at.replace('T',' ').slice(0,16))}</td></tr>`).join('')||`<tr><td colspan="8" class="muted">${rateLabel('暂无改价记录','No rate changes yet','Tiada perubahan kadar')}</td></tr>`}</tbody></table></div></section>`;
+  $('#content').innerHTML=rateHistoryPage({state,propertyId,lang,t,escape,currency,filter:rateHistoryFilter});
   const form=$('#rate-history-filter');
-  form.onchange=()=>{rateHistoryFilter=Object.fromEntries([...new FormData(form)].filter(([,v])=>v));renderRateHistory();};
+  form.onsubmit=e=>e.preventDefault();
+  form.onchange=()=>{rateHistoryFilter=Object.fromEntries(new FormData(form));renderRateHistory();};
   form.querySelector('[data-rate-history-reset]').onclick=()=>{rateHistoryFilter={};renderRateHistory();};
 }
 // 记一笔 (store bookkeeping). Reference: 设置 → 财务设置 → 记一笔设置, and 统计 → 数据中心 → 记一笔.
@@ -1073,7 +1050,7 @@ function render() {
   else if(view==='nobedsSync') { renderNobedsSync(); }
   else if(view==='smartorderSync') { renderSmartOrderSync(); }
   else if(view==='paymentMethods') { renderPaymentMethods(); }
-  else if(view==='ratePlans') { const plans=(state.ratePlans||[]).filter(p=>p.propertyId===propertyId);const types=(state.roomTypes||[]).filter(r=>r.propertyId===propertyId);const typeLabel=id=>{const r=types.find(x=>x.id===id);return r?typeName(r,lang,t(r.productId)):id;};$('#content').innerHTML=`<section class="panel rate-plan-settings"><div class="panel-head"><h2>${t('ratePlanSettings')}</h2><button class="primary" data-rates-open ${can('rate_plan_save')?'':'disabled'}>${rateLabel('新增 / 编辑价格计划','Add / edit rate plans','Tambah / ubah pelan kadar')}</button></div><p class="muted">${rateLabel('价格计划在这里统一查看；逐日价格和可售量在 房态 → 房价&房量 里改。','All rate plans in one list; daily prices and availability are edited under Room state → Rates & availability.','Semua pelan kadar di sini; harga harian diubah di Status bilik → Kadar & ketersediaan.')}</p><div class="table-wrap"><table><thead><tr><th>${rateLabel('代码','Code','Kod')}</th><th>${rateLabel('名称','Name','Nama')}</th><th>${rateLabel('适用房型','Room types','Jenis bilik')}</th><th>${rateLabel('类型','Type','Jenis')}</th><th>${t('defaultPrice')}</th><th>${rateLabel('取消政策','Cancellation','Pembatalan')}</th><th>${rateLabel('含餐','Meals','Makanan')}</th><th></th></tr></thead><tbody>${plans.map(p=>`<tr><td>${escape(p.code)}</td><td>${escape(p.name||'—')}</td><td>${escape((p.roomTypeIds||[]).map(typeLabel).join('，')||'—')}</td><td>${escape(p.kind==='derived'?rateLabel('派生','Derived','Terbitan'):rateLabel('独立','Independent','Bebas'))}</td><td>${Number.isSafeInteger(p.defaultAmount)?escape(currency(p.defaultAmount)):'—'}</td><td>${escape(({manual:rateLabel('人工核定','Manual','Manual'),free:rateLabel('免费取消','Free','Percuma'),nonrefundable:rateLabel('不可退款','Non-refundable','Tidak boleh dikembalikan'),partial:rateLabel('部分收费','Partial','Separa'),flexible:rateLabel(`入住前 ${p.cancellationPolicy?.days} 天前免费，之后 ${(p.cancellationPolicy?.percent||0)/100}%`,`Free until ${p.cancellationPolicy?.days} days before, then ${(p.cancellationPolicy?.percent||0)/100}%`,'')})[p.cancellationPolicy?.kind||'manual'])}</td><td>${escape((p.inclusions||[]).map(i=>(directoryEntries(state,propertyId,'meal').find(m=>m.entryId===i.mealId)?.name||'')+'×'+i.quantity+(i.per==='guest'?rateLabel('/人','/guest','/tetamu'):rateLabel('/间','/room','/bilik'))).join('、')||'—')}</td><td>${p.archived?'':`<button type="button" data-plan-edit="${escape(p.code)}" ${can('rate_plan_save')?'':'disabled'}>${rateLabel('编辑','Edit','Ubah')}</button>`}</td></tr>`).join('')}</tbody></table></div>${plans.length?'':`<p class="empty">${rateLabel('还没有价格计划。新增房型时填写默认房价会自动建一个。','No rate plans yet. Entering a default rate when adding a room type creates one.','Tiada pelan kadar lagi.')}</p>`}</section>`; $('#content').querySelectorAll('[data-plan-edit]').forEach(b=>b.onclick=()=>openRatePlanEdit(b.dataset.planEdit)); }
+  else if(view==='ratePlans') { const plans=(state.ratePlans||[]).filter(p=>p.propertyId===propertyId);const types=(state.roomTypes||[]).filter(r=>r.propertyId===propertyId);const typeLabel=id=>{const r=types.find(x=>x.id===id);return r?typeName(r,lang,t(r.productId)):id;};$('#content').innerHTML=`<section class="panel rate-plan-settings"><div class="panel-head"><h2>${t('ratePlanSettings')}</h2><button class="primary" data-rates-open ${can('rate_plan_save')?'':'disabled'}>${rateLabel('新增 / 编辑价格计划','Add / edit rate plans','Tambah / ubah pelan kadar')}</button></div><p class="muted">${rateLabel('价格计划在这里统一查看；逐日价格和可售量在 房态 → 房价&房量 里改。','All rate plans in one list; daily prices and availability are edited under Room state → Rates & availability.','Semua pelan kadar di sini; harga harian diubah di Status bilik → Kadar & ketersediaan.')}</p><div class="table-wrap"><table><thead><tr><th>${rateLabel('代码','Code','Kod')}</th><th>${rateLabel('名称','Name','Nama')}</th><th>${rateLabel('适用房型','Room types','Jenis bilik')}</th><th>${rateLabel('类型','Type','Jenis')}</th><th>${t('defaultPrice')}</th><th>${rateLabel('取消政策','Cancellation','Pembatalan')}</th><th>${rateLabel('含餐','Meals','Makanan')}</th><th></th></tr></thead><tbody>${plans.map(p=>`<tr><td>${escape(p.code)}</td><td>${escape(p.name||'—')}</td><td>${escape((p.roomTypeIds||[]).map(typeLabel).join('，')||'—')}</td><td>${escape(p.kind==='derived'?rateLabel('派生','Derived','Terbitan'):rateLabel('独立','Independent','Bebas'))}</td><td>${Number.isSafeInteger(p.defaultAmount)?escape(currency(p.defaultAmount)):'—'}</td><td>${escape(({manual:rateLabel('人工核定','Manual','Manual'),free:rateLabel('免费取消','Free','Percuma'),nonrefundable:rateLabel('不可退款','Non-refundable','Tidak boleh dikembalikan'),partial:rateLabel('部分收费','Partial','Separa'),flexible:rateLabel(`入住前 ${p.cancellationPolicy?.days} 天前免费，之后 ${(p.cancellationPolicy?.percent||0)/100}%`,`Free until ${p.cancellationPolicy?.days} days before, then ${(p.cancellationPolicy?.percent||0)/100}%`,'')})[p.cancellationPolicy?.kind||'manual'])}</td><td>${escape((p.inclusions||[]).map(i=>(directoryEntries(state,propertyId,'meal').find(m=>m.entryId===i.mealId)?.name||'')+'×'+i.quantity+(i.per==='guest'?rateLabel('/人','/guest','/tetamu'):rateLabel('/间','/room','/bilik'))).join('、')||'—')}</td><td>${p.archived?'':`<button type="button" data-plan-edit="${escape(p.code)}" ${can('rate_plan_update')&&!p.partialScope?'':'disabled'}>${rateLabel('编辑','Edit','Ubah')}</button>`}</td></tr>`).join('')}</tbody></table></div>${plans.length?'':`<p class="empty">${rateLabel('还没有价格计划。新增房型时填写默认房价会自动建一个。','No rate plans yet. Entering a default rate when adding a room type creates one.','Tiada pelan kadar lagi.')}</p>`}</section>`; $('#content').querySelectorAll('[data-plan-edit]').forEach(b=>b.onclick=()=>openRatePlanEdit(b.dataset.planEdit)); }
   else if(view==='propertyNew') { $('#content').innerHTML=catalogPage(state,propertyId,lang,t,can,'create'); }
   else if(view==='teamAccess') { $('#content').innerHTML=teamAccessPage({members:state.members||[],memberAudit:state.memberAudit||[],properties:state.properties,propertyId,user:backend.user,can,t,escape,roles:state.roles||[],roomTypes:(state.roomTypes||[]).filter(r=>r.propertyId===propertyId&&!r.archived).map(r=>({id:r.id,label:typeName(r,lang,t(r.productId)+' · '+t(r.gender))})),lang,effectiveActions:backend.user?.allowedActionsByProperty?.[propertyId]||backend.user?.allowedActions||[]}); }
   else if(['operationsDisplay','roomGroupSettings','sortSettings'].includes(view)) { showOperationsDisplay(); }
@@ -1085,7 +1062,7 @@ function render() {
    else if(view==='notifications') { $('#content').innerHTML=notificationsPage({notifications:(state.notifications||[]).map(n=>reminderForAccount(state,n,backend.user?.username||'local')),noticeSettings:state.noticeSettings||[],noticeSettingsAudit:state.noticeSettingsAudit||[],noticeRules:state.noticeRules||[],noticeRulesAudit:state.noticeRulesAudit||[],properties:state.properties,propertyId,can,t,escape}); }
  else if(view==='bookingRequests') { $('#content').innerHTML=bookingRequestsPage({requests:state.bookingRequests||[],events:state.bookingRequestEvents||[],roomTypes:state.roomTypes,propertyId,can,t,escape,currency}); }
  else if(view==='dataCleanup') { $('#content').innerHTML=dataMaintenancePage({orders:state.orders,reservations:state.reservations||[],propertyId,can,t,escape}); }
-  else if(view==='rates'){const from=ratePageDates.get(propertyId)||businessDate();$('#content').innerHTML='<section class="panel"><p>'+rateLabel('可售量按每日及房型独立计算，整套与床位不能相加；跨日连续库存以提交校验为准。','Availability is per day and type; suites and beds cannot be added together. Continuous stays are validated on submission.','Ketersediaan mengikut hari dan jenis; suite dan katil tidak boleh dijumlah. Penginapan berterusan disemak semasa hantar.')+'</p><div class="panel-head"><h2>'+t('rateInventory')+'</h2><button data-rates-open>'+rateLabel('批量更新与计划管理','Bulk updates and plans','Kemas kini pukal dan pelan')+'</button></div><label>'+rateLabel('日历开始日期','Calendar start','Tarikh mula kalendar')+'<input id="rate-page-date" type="date" value="'+escape(from)+'" required></label>'+rateCalendar(state,{propertyId,start:from,currency,t,availability:(id,day)=>rateAvailability(state,propertyId,id,day,businessDate())})+'</section>';}
+  else if(view==='rates'){const from=ratePageDates.get(propertyId)||businessDate();$('#content').innerHTML='<section class="panel"><p>'+rateLabel('可售量按每日及房型独立计算，整套与床位不能相加；跨日连续库存以提交校验为准。','Availability is per day and type; suites and beds cannot be added together. Continuous stays are validated on submission.','Ketersediaan mengikut hari dan jenis; suite dan katil tidak boleh dijumlah. Penginapan berterusan disemak semasa hantar.')+'</p><div class="panel-head"><h2>'+t('rateInventory')+'</h2><div class="actions"><button data-rates-open>'+rateLabel('计划管理','Manage plans','Urus pelan')+'</button><button class="primary" data-rate-batch-open '+(can('rates_bulk_update')?'':'disabled')+'>'+rateLabel('批量更新','Bulk update','Kemas kini pukal')+'</button></div></div><label>'+rateLabel('日历开始日期','Calendar start','Tarikh mula kalendar')+'<input id="rate-page-date" type="date" value="'+escape(from)+'" required></label>'+rateCalendar(state,{propertyId,lang,start:from,currency,t,availability:(id,day)=>rateAvailability(state,propertyId,id,day,businessDate())})+'</section>';}
   else if(view==='dailyStays') { $('#content').innerHTML=dailyStayPage({state,propertyId,date:dailyDate||businessDate(),plan,t,lang,escape}); }
   else if(view==='calendar') { $('#content').innerHTML = calendar(resources,orders,plan,calendarDate); } else if(view==='overview' || view==='tasks') {
     $('#content').innerHTML = (view==='overview'?stats+roomTypeSummary({state,propertyId,date,plan,lang,t,escape}):'') + ['room','bed','suite'].map(product=>`<section class="panel"><div class="panel-head"><h2>${t(product==='room'?'rooms':product==='bed'?'beds':'suite')}</h2><span class="muted">${resources.filter(r=>r.productId===product).length} ${t(product)}</span></div><div class="grid">${resources.filter(r=>r.productId===product).map(r=>{
@@ -1277,6 +1254,7 @@ function switchProperty(id,next='home'){
   if(writing||pendingMutation){$('#message').textContent=t('uncertain');return false;}
   if(!state.properties.some(p=>p.id===id))return false;
   Object.assign(distributionScreen,{property:next==='bookingEngineSetup',site:'',tab:'',preview:false,device:'desktop',calendar:'importCal'});
+  if(id!==propertyId)rateHistoryFilter={};
   propertyId=id;view=next;dailyDate=null;calendarQuery='';calendarProduct='all';calendarGender='all';calendarRoomType='all';calendarRoomGroup='all';calendarStatus='all';calendarSource='all';
   $('#utility-dialog').close();$('#order-dialog').close();$('#detail-dialog').close();$('#message').textContent='';render();return true;
 }
@@ -2438,20 +2416,228 @@ await boot();
 
 
 function rateLabel(zh,en,ms){return ({zh,en,ms})[lang]||en;}
+function rateBatchForm(types,plans,standalone){
+  const tr=rateLabel;
+  const typeLabels=new Map(types.map(r=>[r.id,typeName(r,lang,[r.productId,r.gender].filter(Boolean).map(t).join(' · ')||r.id)]));
+  const active=plans.filter(p=>!p.archived&&p.kind==='independent'&&p.roomTypeIds.some(id=>types.some(r=>r.id===id)));
+  const targets=[];
+  const tree=types.map(type=>{
+    const name=typeLabels.get(type.id);
+    const children=active.filter(p=>p.roomTypeIds.includes(type.id)).map(p=>{
+      const index=targets.push({planCode:p.code,roomTypeId:type.id,name,planName:p.name})-1;
+      return `<label class="rate-check" data-plan-choice><input data-rate-target type="checkbox" value="${index}"><span>${escape(p.name)} <small>${escape(p.code)}</small></span></label>`;
+    });
+    if(!children.length)return '';
+    return `<div data-rate-branch><label class="rate-check"><input data-rate-group type="checkbox"><b>${escape(name)}</b></label>${children.join('')}</div>`;
+  }).join('');
+  const modes=[['fixed',tr('固定金额','Fixed rate','Harga tetap')],['delta',tr('当前价加减金额','Adjust by amount','Laras amaun')],['percent',tr('当前价加减百分比','Adjust by percentage','Laras peratus')]];
+  const range=n=>`<div class="rate-date-pair"><label>${tr('开始日期','Start date','Tarikh mula')}<input name="${n?'extraFrom':'from'}" type="date" required></label><label>${tr('结束日期','End date','Tarikh akhir')}<input name="${n?'extraTo':'to'}" type="date" required></label>${n?`<button type="button" data-remove-rate-range>${tr('移除','Remove','Buang')}</button>`:''}</div>`;
+  const unchanged=tr('不修改','Unchanged','Kekal');
+  const options=(a,b)=>`<option value="">${unchanged}</option><option value="true">${a}</option><option value="false">${b}</option>`;
+  const week=[1,2,3,4,5,6,7].map(n=>`<label class="rate-check"><input type="checkbox" name="weekday" value="${n}" checked>${escape(new Intl.DateTimeFormat(lang,{weekday:'short',timeZone:'UTC'}).format(new Date(Date.UTC(2027,0,3+n))))}</label>`).join('');
+  const html=`<form id="rate-bulk-form" class="rate-batch">
+    <h3>${tr('批量更新','Bulk update','Kemas kini pukal')}</h3>
+    <fieldset><legend>${tr('本地房型和价格计划','Room types and rate plans','Jenis bilik dan pelan kadar')}</legend>
+    <div class="rate-filter"><input type="search" data-rate-search aria-label="${tr('搜索房型或计划','Find type or plan','Cari bilik atau pelan')}" placeholder="${tr('房型、计划名或编码','Room type, plan or code','Jenis, pelan atau kod')}">
+    <select name="planCode" aria-label="${tr('按计划筛选','Filter plans','Tapis pelan')}">${active.length>1?`<option value="">${tr('全部计划','All plans','Semua pelan')}</option>`:''}${active.map(p=>`<option value="${escape(p.code)}">${escape(p.name)} · ${escape(p.code)}</option>`).join('')}</select></div>
+    <div class="panel-head"><label class="rate-check"><input type="checkbox" data-rate-all>${tr('全选筛选结果','Select all results','Pilih semua hasil')}</label><span data-rate-count></span></div>
+    <div class="rate-tree">${tree||tr('暂无可更新的独立价格计划','No independent rates available','Tiada pelan bebas tersedia')}</div>
+    <small>${tr('只可调整独立计划。关联的派生价会同步重算。','Only independent plans can be edited. Linked rates recalculate automatically.','Hanya pelan bebas boleh diubah. Kadar berkaitan dikira semula.')}</small></fieldset>
+    <fieldset><legend>${tr('价格日期（含首尾）','Rate dates (inclusive)','Tarikh kadar (termasuk kedua-dua tarikh)')}</legend>
+    ${range(0)}<div id="extra-rate-ranges"></div><button type="button" data-add-rate-range>＋ ${tr('添加日期区间','Add date range','Tambah julat tarikh')}</button>
+    <div class="rate-week"><label class="rate-check"><input type="checkbox" data-all-weekdays checked>${tr('全部星期','Every day','Setiap hari')}</label>${week}</div></fieldset>
+    <fieldset><legend>${tr('调整房价','Adjust rates','Laras kadar')}</legend>
+    <div class="rate-filter"><label>${tr('调整模式','Adjustment','Pelarasan')}<select name="priceMode">${modes.map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select></label>
+    <label><span data-quick-label></span><input name="amount" type="number" step="0.01" max="1000000"></label></div>
+    <div data-rate-values></div></fieldset>
+    <fieldset><legend>${tr('销售和入住限制','Sale and stay restrictions','Jualan dan sekatan penginapan')}</legend>
+    <div class="rate-limits"><label>${tr('销售','Sales','Jualan')}<select name="sale"><option value="unchanged">${unchanged}</option><option value="open">${tr('允许','Open','Buka')}</option><option value="closed">${tr('停售','Closed','Tutup')}</option></select></label>
+    <label>${tr('最短住宿','Minimum nights','Malam minimum')}<input name="minStay" type="number" min="0" max="366" step="1"></label>
+    <label>${tr('最长住宿','Maximum nights','Malam maksimum')}<input name="maxStay" type="number" min="0" max="366" step="1"></label>
+    ${['cta','ctd'].map(key=>`<label>${key==='cta'?tr('抵达限制','Arrival','Ketibaan'):tr('离店限制','Departure','Berlepas')}<select name="${key}">${options(tr('禁止','Prohibit','Larang'),tr('允许','Allow','Benarkan'))}</select></label>`).join('')}</div>
+    <small>${tr('住宿晚数留空保留原值，填 0 清除限制。','Blank keeps existing stay limits. Enter 0 to clear.','Biarkan kosong untuk kekal. Masukkan 0 untuk padam.')}</small></fieldset>
+    <div data-rate-preview aria-live="polite"></div>
+    <div class="rate-final"><label class="rate-check"><input name="confirmed" type="checkbox" required disabled>${tr('已核对计划、日期、价格与限制','I checked the plans, dates, prices and limits','Saya telah menyemak pelan, tarikh, harga dan had')}</label>
+    <button class="primary" data-apply-rates disabled>${t('apply')}</button></div></form>`;
+  function bind(){
+    const form=$('#rate-bulk-form'),q=sel=>form.querySelector(sel),all=sel=>[...form.querySelectorAll(sel)];
+    const field=name=>form.elements.namedItem(name),confirm=field('confirmed'),submit=q('[data-apply-rates]');
+    const checkboxes=all('[data-rate-target]'),visible=()=>checkboxes.filter(c=>!c.closest('[data-plan-choice]').hidden);
+    const selected=()=>checkboxes.filter(c=>c.checked);
+    const preview=q('[data-rate-preview]'),draft=new Map();
+    const pid=propertyId,revision=state.revisions?.[pid];
+    let sending=false,confirmedPayload=null;
+    if(!standalone&&targets.length===1)checkboxes[0].checked=true;
+    const checkGroup=(box,rows)=>{
+      const count=rows.filter(r=>r.checked).length;
+      box.disabled=!rows.length;box.checked=!!count&&count===rows.length;box.indeterminate=count>0&&count<rows.length;
+    };
+    function filter(){
+      const query=q('[data-rate-search]').value.trim().toLowerCase(),code=field('planCode').value;
+      for(const c of checkboxes){
+        const r=targets[c.value];
+        c.closest('[data-plan-choice]').hidden=!!((code&&code!==r.planCode)||![r.name,r.planName,r.planCode].join(' ').toLowerCase().includes(query));
+      }
+      for(const branch of all('[data-rate-branch]')){
+        const rows=visible().filter(c=>branch.contains(c));
+        branch.hidden=!rows.length;
+        checkGroup(branch.querySelector('[data-rate-group]'),rows);
+      }
+      checkGroup(q('[data-rate-all]'),visible());
+      q('[data-rate-count]').textContent=tr('已选','Selected','Dipilih')+' '+selected().length+' / '+targets.length;
+    }
+    const mode=()=>field('priceMode').value;
+    const unit=()=>mode()==='percent'?'%':'MYR';
+    const min=()=>mode()==='fixed'?0:mode()==='percent'?-100:-1000000;
+    function populate(){
+      filter();
+      q('[data-quick-label]').textContent=tr('快速填写','Quick fill','Isi cepat')+' · '+unit()+(mode()==='fixed'?'':tr('（负数减少）',' (negative reduces)',' (negatif mengurangkan)'));
+      field('amount').min=min();
+      q('[data-rate-values]').innerHTML=selected().map(c=>{
+        const r=targets[c.value],amount=draft.get(c.value)??field('amount').value;
+        return `<label class="rate-value"><span>${escape(r.name)} · ${escape(r.planName)} (${escape(r.planCode)})</span><input data-rate-amount="${c.value}" value="${escape(amount)}" type="number" step="0.01" min="${min()}" max="1000000" required><span>${unit()}</span></label>`;
+      }).join('');
+    }
+    const fail=msg=>{throw Error(msg);};
+    function collect(){
+      if(!can('rates_bulk_update')||pid!==propertyId)fail('forbidden');
+      if(state.revisions?.[pid]!==revision)fail('stale_revision');
+      if(!selected().length)fail('no_selection');
+      const fd=new FormData(form),endings=fd.getAll('extraTo');
+      const ranges=[{from:fd.get('from'),to:fd.get('to')},...fd.getAll('extraFrom').map((from,i)=>({from,to:endings[i]}))];
+      const weekdays=fd.getAll('weekday').map(Number);
+      const days=rateDates(ranges,weekdays);
+      if(!days.length)fail('empty_days');
+      const command={type:'rates_bulk_update',ranges,weekdays,priceMode:mode(),sale:fd.get('sale')};
+      for(const key of ['minStay','maxStay'])if(fd.get(key)!=='')command[key]=Number(fd.get(key));
+      for(const key of ['cta','ctd'])if(fd.get(key)!=='')command[key]=fd.get(key)==='true';
+      if(command.minStay&&command.maxStay&&command.minStay>command.maxStay)fail('bad_limits');
+      command.targets=all('[data-rate-amount]').map(input=>{
+        const {roomTypeId,planCode}=targets[input.dataset.rateAmount],v=input.value;
+        if(!v||!input.validity.valid)fail('amountError');
+        return {planCode,roomTypeId,amount:(v.startsWith('-')?-1:1)*toMinor(v.replace(/^[-+]/,''))};
+      });
+      if(command.targets.length!==selected().length)fail('no_selection');
+      return {command,days};
+    }
+    function message(err){
+      const messages={
+        no_selection:tr('请选择房型和独立计划。','Select room types and independent plans.','Pilih jenis bilik dan pelan bebas.'),
+        rate_dates:tr('请填写有效的起止日期并选择星期。最多 20 段，合计最多 730 个价格日。','Check dates and weekdays. Up to 20 ranges and 730 rate dates.','Semak tarikh dan hari. Maksimum 20 julat dan 730 tarikh.'),
+        empty_days:tr('所选区间没有符合星期条件的日期。','No dates match the weekdays.','Tiada tarikh sepadan dengan hari.'),
+        rate_missing:tr('部分日期没有逐日价格。加减前请先设置这些日期的固定价。','Some dates lack an explicit rate. Set fixed rates before adjusting them.','Sesetengah tarikh tiada kadar harian. Tetapkan harga dahulu.'),
+        rate_input:tr('请核对调整后的价格、派生价、住宿限制与更新范围。','Check adjusted rates, linked rates, stay limits and selection size.','Semak kadar, kadar berkaitan, had dan skop pilihan.'),
+        bad_limits:tr('最短住宿不可超过最长住宿。','Minimum stay exceeds maximum stay.','Minimum melebihi maksimum.'),
+        amountError:tr('请为每个选中的计划填写有效金额或百分比。','Enter a valid amount or percentage for each selected plan.','Masukkan amaun atau peratus bagi setiap pelan.'),
+        stale_revision:tr('数据已更新，请重新打开并核对。','Data changed. Reopen and review.','Data berubah. Buka semula dan semak.')
+      };
+      return messages[err.message]||errorText(err);
+    }
+    function refresh(){
+      confirm.checked=false;confirm.disabled=true;submit.disabled=true;confirmedPayload=null;
+      delete preview.dataset.days;
+      checkGroup(q('[data-all-weekdays]'),all('[name=weekday]'));
+      q('[data-add-rate-range]').disabled=all('[name=extraFrom]').length>=19;
+      try{
+        const {command,days}=collect();
+        const rows=previewRateBatch(state,{...command,propertyId:pid});
+        const children=rows.filter(r=>r.priceMode==='derived').length;
+        const label=(r)=>escape(typeLabels.get(r.roomTypeId)||r.roomTypeId)+' · '+escape(r.planCode);
+        const summary=tr('价格日（去重）','Distinct dates','Tarikh unik')+' '+days.length+' · '+tr('直接更新','Direct','Langsung')+' '+(rows.length-children)+' · '+tr('派生','Linked','Terbitan')+' '+children;
+        preview.dataset.days=String(days.length);
+        const pageSize=50,pageCount=Math.ceil(rows.length/pageSize);
+        const draw=page=>{
+          preview.innerHTML=`<b>${summary}</b><div class="table-wrap"><table><thead><tr><th>${tr('计划 / 房型','Plan / type','Pelan / jenis')}</th><th>${tr('价格日期','Rate date','Tarikh kadar')}</th><th>${tr('当前价','Current','Semasa')}</th><th>${tr('新价格','New rate','Harga baru')}</th><th>${tr('销售与限制','Sales and limits','Jualan dan had')}</th></tr></thead><tbody>${rows.slice(page*pageSize,(page+1)*pageSize).map(({before,after:a,priceMode})=>{
+          const p=active.find(p=>p.code===a.planCode),fallback=planDefaultAmount(p,a.date);
+          const original=before?currency(before.amount):fallback!==null?currency(fallback)+' '+tr('默认','Default','Lalai'):'—';
+          return `<tr><td>${label(a)}${priceMode==='derived'?' · '+tr('派生','Linked','Terbitan'):''}</td><td>${a.date}</td><td>${escape(original)}</td><td>${escape(currency(a.amount))}</td><td>${escape(t(a.sale))} · ${a.minStay||'—'}/${a.maxStay||'—'} · CTA ${a.cta?'×':'✓'} · CTD ${a.ctd?'×':'✓'}</td></tr>`;
+        }).join('')}</tbody></table></div>`;
+          if(pageCount<=1)return;
+          const pages=document.createElement('div');
+          pages.className='rate-pages';
+          function button(step,text){
+            const el=document.createElement('button');
+            el.type='button';el.textContent=text;el.dataset.rateStep=step;
+            el.disabled=page+step<0||page+step>=pageCount;
+            el.onclick=()=>draw(page+step);
+            return el;
+          }
+          pages.append(button(-1,t('previous')),' '+(page+1)+' / '+pageCount+' ',button(1,t('next')));
+          preview.append(pages);
+        };
+        draw(0);
+        confirm.disabled=false;
+      }catch(err){preview.textContent=message(err);}
+    }
+    function changed(e){
+      const el=e.target;
+      if(el===confirm){
+        submit.disabled=true;confirmedPayload=null;
+        if(confirm.checked&&!confirm.disabled&&!sending){
+          try{confirmedPayload=JSON.stringify(collect().command);submit.disabled=false;}catch{refresh();}
+        }
+        return;
+      }
+      if(el.matches('[data-rate-search],[name=planCode]')){filter();return;}
+      if(el.matches('[data-all-weekdays]'))for(const box of all('[name=weekday]'))box.checked=el.checked;
+      if(el.matches('[data-rate-group],[data-rate-all]')){
+        const branch=el.closest('[data-rate-branch]');
+        for(const box of visible())if(!branch||branch.contains(box))box.checked=el.checked;
+      }
+      if(el.matches('[data-rate-amount]'))draft.set(el.dataset.rateAmount,el.value);
+      if(el.matches('[name=priceMode]')){draft.clear();field('amount').value='';}
+      if(el.matches('[name=amount]')){draft.clear();for(const input of all('[data-rate-amount]'))input.value=el.value;}
+      if(el.matches('[data-rate-target],[data-rate-group],[data-rate-all],[name=priceMode]'))populate();
+      refresh();
+    }
+    form.oninput=changed;
+    form.onchange=e=>{if(e.target.matches('select,input[type=checkbox],input[type=date]'))changed(e);};
+    form.onclick=e=>{
+      if(e.target.closest('[data-add-rate-range]')){
+        if(all('[name=extraFrom]').length>=19)return;
+        q('#extra-rate-ranges').insertAdjacentHTML('beforeend',range(1));refresh();
+      }
+      if(e.target.closest('[data-remove-rate-range]')){e.target.closest('.rate-date-pair').remove();refresh();}
+    };
+    form.onkeydown=e=>{if(e.key==='Enter'&&e.target.matches('input'))e.preventDefault();};
+    form.onsubmit=async e=>{
+      e.preventDefault();if(sending||!confirm.checked||submit.disabled)return;
+      try{
+        const {command}=collect();
+        if(JSON.stringify(command)!==confirmedPayload){refresh();return;}
+        sending=true;submit.disabled=true;
+        await commit(command);
+        if($('#rate-bulk-form')===form){
+          if(standalone)$('#utility-dialog').close();
+          else openRates();
+        }
+      }catch(err){if(form.isConnected){refresh();preview.textContent=message(err);}}
+      finally{sending=false;}
+    };
+    populate();refresh();
+  }
+  return {html,bind};
+}
+function openRateBatch(){
+  if(!can('rates_bulk_update'))return;
+  const batch=rateBatchForm(state.roomTypes.filter(r=>r.propertyId===propertyId&&!r.archived),state.ratePlans.filter(p=>p.propertyId===propertyId),true);
+  openUtility('rateManagement',batch.html);
+  batch.bind();
+}
 function openRates(){
  const types=state.roomTypes.filter(r=>r.propertyId===propertyId&&!r.archived),plans=(state.ratePlans||[]).filter(r=>r.propertyId===propertyId);
  const typeOptions=types.map(r=>'<option value="'+escape(r.id)+'">'+escape(typeName(r,lang,r.id))+'</option>').join('');
- openUtility('rateManagement','<h3>'+rateLabel('价格计划列表','Rate plans','Senarai pelan')+'</h3><div class="table-wrap"><table><tbody>'+plans.map(p=>'<tr><td>'+escape(p.code)+'</td><td>'+escape(p.name)+'</td><td>'+escape(p.kind==='derived'?rateLabel('派生','Derived','Terbitan'):rateLabel('独立','Independent','Bebas'))+'</td><td>'+escape(p.parentCode||'—')+'</td><td>'+escape(p.archived?rateLabel('已归档','Archived','Diarkib'):rateLabel('启用','Active','Aktif'))+'</td></tr>').join('')+'</tbody></table></div><form id="rate-archive-form"><label>'+rateLabel('归档计划','Archive plan','Arkib pelan')+'<select name="planCode">'+plans.filter(p=>!p.archived).map(p=>'<option value="'+escape(p.code)+'">'+escape(p.name)+'</option>').join('')+'</select></label><label><input name="confirmed" type="checkbox" required>'+rateLabel('确认归档；保留历史及已有订单','Confirm archive; history and booked orders remain','Sahkan arkib; sejarah dan tempahan dikekalkan')+'</label><button '+(can('rate_plan_archive')?'':'disabled')+'>'+rateLabel('归档','Archive','Arkib')+'</button></form><form id="rate-plan-form"><h3>'+rateLabel('新增价格计划','New rate plan','Pelan kadar baharu')+'</h3><label>'+rateLabel('编码（字母数字，最多8位）','Code (alphanumeric, max 8)','Kod (maksimum 8)')+'<input name="code" required pattern="[A-Za-z0-9]{1,8}" maxlength="8"></label><label>'+rateLabel('名称','Name','Nama')+'<input name="name" required maxlength="100"></label><label>'+rateLabel('房型','Room type','Jenis bilik')+'<select name="roomTypeId">'+typeOptions+'</select></label><label>'+rateLabel('独立父计划（空白为独立价）','Independent parent (blank creates independent plan)','Pelan induk (kosong untuk bebas)')+'<select name="parentCode"><option value="">—</option>'+plans.filter(p=>p.kind==="independent"&&!p.archived).map(p=>'<option value="'+escape(p.code)+'">'+escape(p.name)+'</option>').join('')+'</select></label><label>'+rateLabel('派生规则','Derivation rule','Peraturan terbitan')+'<select name="adjustmentMode"><option value="delta">MYR</option><option value="percent">%</option></select></label><label>'+rateLabel('加减值（负数减少）','Adjustment (negative reduces)','Pelarasan (negatif kurang)')+'<input name="adjustment" type="number" step="0.01" value="0" required></label><label>'+rateLabel('取消政策','Cancellation policy','Polisi pembatalan')+'<select name="policyKind"><option value="inherit">'+rateLabel('沿用父政策／人工核定','Inherit parent / manual','Ikut induk / manual')+'</option><option value="free">'+rateLabel('免费取消','Free cancellation','Pembatalan percuma')+'</option><option value="nonrefundable">'+rateLabel('不可退款','Non-refundable','Tidak boleh dipulangkan')+'</option><option value="partial">'+rateLabel('部分退款','Partially refundable','Sebahagian boleh dipulangkan')+'</option><option value="flexible">'+rateLabel('灵活取消','Flexible cancellation','Pembatalan fleksibel')+'</option></select></label><label>'+rateLabel('罚金百分比','Penalty percentage','Peratus penalti')+'<input name="policyPercent" type="number" min="0" max="100" step="0.01" value="0"></label><label>'+rateLabel('免费截止：入住前天数','Free deadline: days before arrival','Tarikh akhir percuma: hari sebelum tiba')+'<input name="policyDays" type="number" min="0" max="730" step="1" value="0"></label><label>'+rateLabel('截止时刻（马来西亚）','Deadline time (Malaysia)','Masa akhir (Malaysia)')+'<input name="policyTime" type="time" value="15:00"></label><label>'+rateLabel('灵活罚金基数','Flexible penalty basis','Asas penalti fleksibel')+'<select name="policyBasis"><option value="total">'+rateLabel('总房费','Total room fees','Jumlah caj bilik')+'</option><option value="firstNight">'+rateLabel('首晚房费','First night','Malam pertama')+'</option></select></label><button '+(can('rate_plan_save')?'':'disabled')+'>'+rateLabel('创建计划','Create plan','Cipta pelan')+'</button></form><form id="rate-bulk-form"><h3>'+rateLabel('批量固定价','Bulk fixed price','Harga tetap pukal')+'</h3><label>'+rateLabel('价格计划','Rate plan','Pelan kadar')+'<select name="planCode">'+plans.filter(p=>p.kind==='independent'&&!p.archived).map(p=>'<option value="'+escape(p.code)+'">'+escape(p.name)+'</option>').join('')+'</select></label><label>'+rateLabel('房型','Room type','Jenis bilik')+'<select name="roomTypeId">'+typeOptions+'</select></label><label>'+t('arrival')+'<input name="from" type="date" required></label><label>'+t('departure')+'<input name="to" type="date" required></label><div id="extra-rate-ranges"></div><button type="button" data-add-rate-range>＋'+rateLabel('添加日期区间','Add date range','Tambah julat tarikh')+'</button><label>'+rateLabel('调整模式','Adjustment mode','Mod pelarasan')+'<select name="priceMode"><option value="fixed">'+rateLabel('固定金额','Fixed price','Harga tetap')+'</option><option value="delta">'+rateLabel('当前价加减金额','Amount adjustment','Pelarasan amaun')+'</option><option value="percent">'+rateLabel('当前价加减百分比','Percentage adjustment','Pelarasan peratus')+'</option></select></label><label>'+rateLabel('金额MYR／百分比%（负数表示减少）','MYR / % (negative reduces)','MYR / % (negatif mengurangkan)')+'<input name="amount" type="number" min="-1000000" max="1000000" step="0.01" required></label><label>'+rateLabel('销售','Sales','Jualan')+'<select name="sale"><option value="unchanged">'+rateLabel('不修改','Unchanged','Kekal')+'</option><option value="open">'+rateLabel('允许','Open','Buka')+'</option><option value="closed">'+rateLabel('停售','Closed','Tutup')+'</option></select></label><fieldset><legend>'+rateLabel('适用星期','Weekdays','Hari minggu')+'</legend>'+[1,2,3,4,5,6,7].map(n=>'<label><input type="checkbox" name="weekday" value="'+n+'" checked>'+escape(new Intl.DateTimeFormat(lang,{weekday:'short',timeZone:'UTC'}).format(new Date(Date.UTC(2027,0,3+n))))+'</label>').join('')+'</fieldset><label>'+rateLabel('最短住宿（空白不修改，0清除）','Minimum nights (blank keeps, 0 clears)','Malam minimum (kosong kekal, 0 padam)')+'<input name="minStay" type="number" min="0" max="366" step="1"></label><label>'+rateLabel('最长住宿（空白不修改，0清除）','Maximum nights (blank keeps, 0 clears)','Malam maksimum (kosong kekal, 0 padam)')+'<input name="maxStay" type="number" min="0" max="366" step="1"></label>'+['cta','ctd'].map(k=>'<label>'+ (k==='cta'?rateLabel('抵达限制','Arrival restriction','Sekatan ketibaan'):rateLabel('离店限制','Departure restriction','Sekatan berlepas'))+'<select name="'+k+'"><option value="">'+rateLabel('不修改','Unchanged','Kekal')+'</option><option value="true">'+rateLabel('禁止','Prohibit','Larang')+'</option><option value="false">'+rateLabel('允许','Allow','Benarkan')+'</option></select></label>').join('')+'<label><input name="confirmed" type="checkbox" required>'+rateLabel('确认更新以上日期范围（含首尾日期）','Confirm inclusive date range update','Sahkan kemas kini julat termasuk hujung')+'</label><button '+(can('rates_bulk_update')&&plans.length?'':'disabled')+'>'+t('apply')+'</button></form>');
+ const batch=rateBatchForm(types,plans,false);
+ openUtility('rateManagement','<h3>'+rateLabel('价格计划列表','Rate plans','Senarai pelan')+'</h3><div class="table-wrap"><table><tbody>'+plans.map(p=>'<tr><td>'+escape(p.code)+'</td><td>'+escape(p.name)+'</td><td>'+escape(p.kind==='derived'?rateLabel('派生','Derived','Terbitan'):rateLabel('独立','Independent','Bebas'))+'</td><td>'+escape(p.parentCode||'—')+'</td><td>'+escape(p.archived?rateLabel('已归档','Archived','Diarkib'):rateLabel('启用','Active','Aktif'))+'</td></tr>').join('')+'</tbody></table></div><form id="rate-archive-form"><label>'+rateLabel('归档计划','Archive plan','Arkib pelan')+'<select name="planCode">'+plans.filter(p=>!p.archived&&!p.partialScope).map(p=>'<option value="'+escape(p.code)+'">'+escape(p.name)+'</option>').join('')+'</select></label><label><input name="confirmed" type="checkbox" required>'+rateLabel('确认归档；保留历史及已有订单','Confirm archive; history and booked orders remain','Sahkan arkib; sejarah dan tempahan dikekalkan')+'</label><button '+(can('rate_plan_archive')?'':'disabled')+'>'+rateLabel('归档','Archive','Arkib')+'</button></form><form id="rate-plan-form"><h3>'+rateLabel('新增价格计划','New rate plan','Pelan kadar baharu')+'</h3><label>'+rateLabel('编码（字母数字，最多8位）','Code (alphanumeric, max 8)','Kod (maksimum 8)')+'<input name="code" required pattern="[A-Za-z0-9]{1,8}" maxlength="8"></label><label>'+rateLabel('名称','Name','Nama')+'<input name="name" required maxlength="100"></label><label>'+rateLabel('房型','Room type','Jenis bilik')+'<select name="roomTypeId">'+typeOptions+'</select></label><label>'+rateLabel('独立父计划（空白为独立价）','Independent parent (blank creates independent plan)','Pelan induk (kosong untuk bebas)')+'<select name="parentCode"><option value="">—</option>'+plans.filter(p=>p.kind==="independent"&&!p.archived).map(p=>'<option value="'+escape(p.code)+'">'+escape(p.name)+'</option>').join('')+'</select></label><label>'+rateLabel('派生规则','Derivation rule','Peraturan terbitan')+'<select name="adjustmentMode"><option value="delta">MYR</option><option value="percent">%</option></select></label><label>'+rateLabel('加减值（负数减少）','Adjustment (negative reduces)','Pelarasan (negatif kurang)')+'<input name="adjustment" type="number" step="0.01" value="0" required></label><label>'+rateLabel('取消政策','Cancellation policy','Polisi pembatalan')+'<select name="policyKind"><option value="inherit">'+rateLabel('沿用父政策／人工核定','Inherit parent / manual','Ikut induk / manual')+'</option><option value="free">'+rateLabel('免费取消','Free cancellation','Pembatalan percuma')+'</option><option value="nonrefundable">'+rateLabel('不可退款','Non-refundable','Tidak boleh dipulangkan')+'</option><option value="partial">'+rateLabel('部分退款','Partially refundable','Sebahagian boleh dipulangkan')+'</option><option value="flexible">'+rateLabel('灵活取消','Flexible cancellation','Pembatalan fleksibel')+'</option></select></label><label>'+rateLabel('罚金百分比','Penalty percentage','Peratus penalti')+'<input name="policyPercent" type="number" min="0" max="100" step="0.01" value="0"></label><label>'+rateLabel('免费截止：入住前天数','Free deadline: days before arrival','Tarikh akhir percuma: hari sebelum tiba')+'<input name="policyDays" type="number" min="0" max="730" step="1" value="0"></label><label>'+rateLabel('截止时刻（马来西亚）','Deadline time (Malaysia)','Masa akhir (Malaysia)')+'<input name="policyTime" type="time" value="15:00"></label><label>'+rateLabel('灵活罚金基数','Flexible penalty basis','Asas penalti fleksibel')+'<select name="policyBasis"><option value="total">'+rateLabel('总房费','Total room fees','Jumlah caj bilik')+'</option><option value="firstNight">'+rateLabel('首晚房费','First night','Malam pertama')+'</option></select></label><button '+(can('rate_plan_save')?'':'disabled')+'>'+rateLabel('创建计划','Create plan','Cipta pelan')+'</button></form>'+batch.html);
 
- $('#utility-body').insertAdjacentHTML('beforeend','<h3>'+rateLabel('14天房价日历','14-day rate calendar','Kalendar kadar 14 hari')+'</h3><p>'+rateLabel('—表示未设价；0/0表示未设最短/最长限制；CTA/CTD的×表示禁止抵达/离店。停售不等于库存售罄。','— means no price; 0/0 means no min/max restriction; CTA/CTD × prohibits arrival/departure. Closed sales do not mean sold out.','— bermakna tiada harga; 0/0 tiada had min/maks; CTA/CTD × melarang tiba/berlepas. Tutup jualan bukan habis bilik.')+'</p>'+rateCalendar(state,{propertyId,start:businessDate(),currency,t,availability:(id,day)=>rateAvailability(state,propertyId,id,day,businessDate())}));
+ $('#utility-body').insertAdjacentHTML('beforeend','<h3>'+rateLabel('14天房价日历','14-day rate calendar','Kalendar kadar 14 hari')+'</h3><p>'+rateLabel('—表示未设价；0/0表示未设最短/最长限制；CTA/CTD的×表示禁止抵达/离店。停售不等于库存售罄。','— means no price; 0/0 means no min/max restriction; CTA/CTD × prohibits arrival/departure. Closed sales do not mean sold out.','— bermakna tiada harga; 0/0 tiada had min/maks; CTA/CTD × melarang tiba/berlepas. Tutup jualan bukan habis bilik.')+'</p>'+rateCalendar(state,{propertyId,lang,start:ratePageDates.get(propertyId)||businessDate(),currency,t,availability:(id,day)=>rateAvailability(state,propertyId,id,day,businessDate())}));
  const changes=(state.rateChanges||[]).filter(r=>r.propertyId===propertyId).slice(-100).reverse();
  $('#utility-body').insertAdjacentHTML('beforeend','<h3>'+rateLabel('最近100条价格变更','Latest 100 rate changes','100 perubahan kadar terkini')+'</h3><div class="table-wrap"><table><thead><tr>'+[rateLabel('价格日期','Rate date','Tarikh kadar'),rateLabel('计划 / 房型','Plan / room type','Pelan / jenis bilik'),rateLabel('原值','Before','Sebelum'),rateLabel('新值','After','Selepas'),rateLabel('操作人 / 时间 / 批次','Actor / time / batch','Pelaku / masa / kelompok')].map(h=>'<th>'+escape(h)+'</th>').join('')+'</tr></thead><tbody>'+changes.map(r=>'<tr><td>'+escape(r.after.date)+'</td><td>'+escape(r.after.planCode)+' / '+escape(typeName(types.find(t=>t.id===r.after.roomTypeId)||{},lang,r.after.roomTypeId))+'</td><td>'+rateHistoryValue(r.before)+'</td><td>'+rateHistoryValue(r.after)+'</td><td>'+escape(r.actor||'—')+'<small>'+escape(r.at||'—')+'</small><small>'+escape(r.batchId||'—')+'</small></td></tr>').join('')+'</tbody></table></div>');
  $('#rate-archive-form').onsubmit=async e=>{e.preventDefault();const v=Object.fromEntries(new FormData(e.target));try{await commit({type:'rate_plan_archive',planCode:v.planCode});openRates();}catch(err){$('#utility-error').textContent=errorText(err);}};
  $('#rate-plan-form').onsubmit=async e=>{e.preventDefault();const v=Object.fromEntries(new FormData(e.target));try{await commit({type:'rate_plan_save',code:v.code,name:v.name,roomTypeIds:[v.roomTypeId],...(v.policyKind!=='inherit'?{cancellationPolicy:{kind:v.policyKind,percent:toMinor(v.policyPercent||'0'),days:Number(v.policyDays),time:v.policyTime,basis:v.policyBasis}}:{}),...(v.parentCode?{parentCode:v.parentCode,adjustmentMode:v.adjustmentMode,adjustment:(v.adjustment.startsWith('-')?-1:1)*toMinor(v.adjustment.replace(/^[-+]/,''))}:{})});openRates();}catch(err){$('#utility-error').textContent=errorText(err);}};
- $('#rate-bulk-form').onclick=e=>{if(!e.target.closest('[data-add-rate-range]'))return;const target=$('#extra-rate-ranges');if(target.children.length>=19){$('#utility-error').textContent=rateLabel('最多20段日期','Up to 20 date ranges','Maksimum 20 julat');return;}target.insertAdjacentHTML('beforeend','<div class="form-row"><label>'+rateLabel('开始日期','From','Mula')+'<input name="extraFrom" type="date" required></label><label>'+rateLabel('结束日期','To','Akhir')+'<input name="extraTo" type="date" required></label></div>');};
- $('#rate-bulk-form').onsubmit=async e=>{e.preventDefault();const v=Object.fromEntries(new FormData(e.target));try{await commit({type:'rates_bulk_update',planCode:v.planCode,roomTypeIds:[v.roomTypeId],ranges:[{from:v.from,to:v.to},...new FormData(e.target).getAll('extraFrom').map((from,i)=>({from,to:new FormData(e.target).getAll('extraTo')[i]}))],weekdays:new FormData(e.target).getAll('weekday').map(Number),priceMode:v.priceMode,amount:(v.amount.startsWith('-')?-1:1)*toMinor(v.amount.replace(/^[-+]/,'')),sale:v.sale,...Object.fromEntries(['minStay','maxStay'].filter(k=>v[k]!=='').map(k=>[k,Number(v[k])])),...Object.fromEntries(['cta','ctd'].filter(k=>v[k]!=='').map(k=>[k,v[k]==='true']))});openRates();}catch(err){$('#utility-error').textContent=errorText(err);}};
+ batch.bind();
 }
-$('#content').addEventListener('click',e=>{if(e.target.closest('[data-rates-open]'))openRates();});
+$('#content').addEventListener('click',e=>{if(e.target.closest('[data-rate-batch-open]'))openRateBatch();else if(e.target.closest('[data-rates-open]'))openRates();});
 
 Object.assign(words.zh,{rateManagement:'房价管理'});Object.assign(words.en,{rateManagement:'Rate management'});Object.assign(words.ms,{rateManagement:'Pengurusan kadar'});
 

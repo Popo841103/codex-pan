@@ -3,6 +3,18 @@ import {rateDates} from './rate-dates.js';
 const fail=()=>{throw Error('rate_input');};
 export function changeRates(s,c){
  s.ratePlans??=[];s.rateCells??=[];s.rateChanges??=[];
+ if(c.type==='rates_bulk_update'){
+  const changes=previewRateBatch(s,c);
+  const indexes=new Map();
+  s.rateCells.forEach((r,i)=>{if(r.propertyId===c.propertyId)indexes.set(cellKey(r),i);});
+  for(const change of changes){
+   const index=indexes.get(cellKey(change.after));
+   if(index===undefined)s.rateCells.push(change.after);
+   else s.rateCells[index]=change.after;
+   s.rateChanges.push({propertyId:c.propertyId,batchId:c.id,at:c.at,actor:c.actor,...structuredClone(change)});
+  }
+  return;
+ }
  if(c.type==='rate_plan_archive'){const p=s.ratePlans.find(p=>p.propertyId===c.propertyId&&p.code===c.planCode);if(!p||p.archived)throw Error('rate_plan');if(s.ratePlans.some(child=>child.propertyId===c.propertyId&&child.parentCode===p.code&&!child.archived))throw Error('rate_dependency');p.archived=true;p.archivedAt=c.at;p.archivedBy=c.actor;return;}
  const types=c.roomTypeIds;if(!Array.isArray(types)||!types.length||types.length>100||new Set(types).size!==types.length||types.some(id=>!s.roomTypes.some(t=>t.id===id&&t.propertyId===c.propertyId&&!t.archived)))fail();
  // 编辑价格计划 (reference): name, room types, cancellation policy and included meals.
@@ -18,15 +30,68 @@ export function changeRates(s,c){
   return;
  }
  if(c.type==='rate_plan_save'){if(typeof c.code!=='string'||! /^[A-Za-z0-9]{1,8}$/.test(c.code)||typeof c.name!=='string'||!c.name.trim()||c.name.length>100)fail();const old=s.ratePlans.find(p=>p.propertyId===c.propertyId&&p.code===c.code);if(old)fail();let parent=null;if(c.parentCode){parent=s.ratePlans.find(p=>p.propertyId===c.propertyId&&p.code===c.parentCode&&p.kind==='independent'&&!p.archived);if(!parent||types.some(id=>!parent.roomTypeIds.includes(id)))throw Error('rate_parent');if(!['delta','percent'].includes(c.adjustmentMode)||!Number.isSafeInteger(c.adjustment)||Math.abs(c.adjustment)>100000000||c.adjustmentMode==='percent'&&c.adjustment< -10000)fail();}s.ratePlans.push({propertyId:c.propertyId,code:c.code,name:c.name.trim(),roomTypeIds:[...types],kind:parent?'derived':'independent',cancellationPolicy:normalizePolicy(c.cancellationPolicy??parent?.cancellationPolicy),...(parent?{parentCode:parent.code,adjustmentMode:c.adjustmentMode,adjustment:c.adjustment}:{})});refreshDerived(s,c);return;}
- const plan=s.ratePlans.find(p=>p.propertyId===c.propertyId&&p.code===c.planCode);if(!plan||plan.archived||types.some(id=>!plan.roomTypeIds.includes(id)))throw Error('rate_plan');
+ fail();
+}
+
+// A first price does not imply a change to every unchanged stay restriction.
+export function rateItemChanged(before,after,key){
+ const defaults={sale:'open',minStay:0,maxStay:0,cta:false,ctd:false};
+ if(!after||!(key==='amount'||Object.hasOwn(defaults,key)))return false;
+ return (before?.[key]??defaults[key])!==(after[key]??defaults[key]);
+}
+
+const cellKey=r=>JSON.stringify([r.planCode,r.roomTypeId,r.date]);
+function adjusted(base,mode,amount){
+ if(!['fixed','delta','percent'].includes(mode)||!Number.isSafeInteger(amount)||Math.abs(amount)>100000000||mode==='percent'&&amount< -10000)fail();
+ if(mode!=='fixed'&&!Number.isSafeInteger(base))throw Error('rate_missing');
+ const value=mode==='fixed'?amount:mode==='delta'?base+amount:Number((BigInt(base)*BigInt(10000+amount)+5000n)/10000n);
+ if(!Number.isSafeInteger(value)||value<0||value>100000000)fail();
+ return value;
+}
+
+// Shared dry run for the editor and server. No mutation before all targets and children pass.
+export function previewRateBatch(s,c){
+ const propertyId=c.propertyId,mode=c.priceMode??'fixed';
+ let targets=c.targets;
+ if(targets===undefined){
+  if(!Array.isArray(c.roomTypeIds))fail();
+  targets=c.roomTypeIds.map(roomTypeId=>({roomTypeId,planCode:c.planCode,amount:c.amount}));
+ }else if(c.planCode!==undefined||c.roomTypeIds!==undefined||c.amount!==undefined)fail();
+ if(!Array.isArray(targets)||!targets.length||targets.length>100)fail();
+ const dates=rateDates(c.ranges,c.weekdays);
+ if(!dates.length||dates.length*targets.length>10000)fail();
  for(const key of ['minStay','maxStay'])if(c[key]!==undefined&&(!Number.isInteger(c[key])||c[key]<0||c[key]>366))fail();
  for(const key of ['cta','ctd'])if(c[key]!==undefined&&typeof c[key]!=='boolean')fail();
- if(plan.kind==='derived')throw Error('rate_derived');
- const dates=rateDates(c.ranges,c.weekdays);if(!dates.length||dates.length*types.length>10000)fail();
- const mode=c.priceMode??'fixed';if(!['fixed','delta','percent'].includes(mode)||!Number.isSafeInteger(c.amount)||Math.abs(c.amount)>100000000||mode==='fixed'&&c.amount<0||mode==='percent'&&c.amount< -10000)fail();
  if(!['unchanged','open','closed'].includes(c.sale??'unchanged'))fail();
- for(const roomTypeId of types)for(const date of dates){const index=s.rateCells.findIndex(r=>r.propertyId===c.propertyId&&r.planCode===c.planCode&&r.roomTypeId===roomTypeId&&r.date===date);const before=index<0?null:structuredClone(s.rateCells[index]);if(mode!=='fixed'&&!before)throw Error('rate_missing');const amount=mode==='fixed'?c.amount:mode==='delta'?before.amount+c.amount:Number((BigInt(before.amount)*BigInt(10000+c.amount)+5000n)/10000n);if(!Number.isSafeInteger(amount)||amount<0||amount>100000000)fail();const after={propertyId:c.propertyId,planCode:c.planCode,roomTypeId,date,amount,sale:c.sale==='unchanged'||!c.sale?(before?.sale||'open'):c.sale};for(const key of ['minStay','maxStay','cta','ctd'])after[key]=c[key]??before?.[key]??(key==='cta'||key==='ctd'?false:0);if(after.minStay&&after.maxStay&&after.minStay>after.maxStay)fail();if(index<0)s.rateCells.push(after);else s.rateCells[index]=after;s.rateChanges.push({propertyId:c.propertyId,batchId:c.id,priceMode:mode,adjustment:c.amount,at:c.at,actor:c.actor,before,after:structuredClone(after)});}
- refreshDerived(s,c);
+ const types=new Set(s.roomTypes.filter(t=>t.propertyId===propertyId&&!t.archived).map(t=>t.id));
+ const plans=(s.ratePlans||[]).filter(p=>p.propertyId===propertyId&&!p.archived);
+ const byKey=new Map((s.rateCells||[]).filter(r=>r.propertyId===propertyId).map(r=>[cellKey(r),r]));
+ const changes=[],children=[],seen=new Set();
+ for(const target of targets){
+  if(!target||typeof target!=='object')fail();
+  const {planCode,roomTypeId,amount}=target,key=JSON.stringify([planCode,roomTypeId]);
+  if(!types.has(roomTypeId)||seen.has(key))fail();
+  seen.add(key);
+  const plan=plans.find(p=>p.code===planCode);
+  if(!plan||!plan.roomTypeIds.includes(roomTypeId))throw Error('rate_plan');
+  if(plan.kind!=='independent')throw Error('rate_derived');
+  const derived=plans.filter(p=>p.kind==='derived'&&p.parentCode===planCode&&p.roomTypeIds.includes(roomTypeId));
+  for(const date of dates){
+   const before=byKey.get(cellKey({planCode,roomTypeId,date}))??null;
+   const after={propertyId,planCode,roomTypeId,date,amount:adjusted(before?.amount,mode,amount),
+    sale:c.sale==='unchanged'||!c.sale?(before?.sale||'open'):c.sale};
+   for(const k of ['minStay','maxStay','cta','ctd'])after[k]=c[k]??before?.[k]??(k==='cta'||k==='ctd'?false:0);
+   if(after.minStay&&after.maxStay&&after.minStay>after.maxStay)fail();
+   changes.push({priceMode:mode,adjustment:amount,before,after});
+   for(const child of derived){
+    const next={...after,planCode:child.code,amount:adjusted(after.amount,child.adjustmentMode,child.adjustment)};
+    const prev=byKey.get(cellKey(next))??null;
+    if(prev&&['amount','sale','minStay','maxStay','cta','ctd'].every(k=>!rateItemChanged(prev,next,k)))continue;
+    children.push({priceMode:'derived',parentCode:planCode,before:prev,after:next});
+   }
+  }
+ }
+ return changes.concat(children);
 }
 
 // Default price of a plan on a date. Room types can carry a default per weekday
@@ -44,4 +109,4 @@ export function quoteRateStay(state,propertyId,stay){
  return {...stay,cancellationPolicy:normalizePolicy(plan.cancellationPolicy),nightly:rows[0].amount,nightlyRates:rows.map(r=>({date:r.date,amount:r.amount}))};
 }
 
-function refreshDerived(s,c){for(const p of s.ratePlans.filter(p=>p.propertyId===c.propertyId&&p.kind==='derived'&&!p.archived))for(const base of s.rateCells.filter(r=>r.propertyId===c.propertyId&&r.planCode===p.parentCode&&p.roomTypeIds.includes(r.roomTypeId))){const amount=p.adjustmentMode==='delta'?base.amount+p.adjustment:Number((BigInt(base.amount)*BigInt(10000+p.adjustment)+5000n)/10000n);if(!Number.isSafeInteger(amount)||amount<0||amount>100000000)fail();const after={...base,planCode:p.code,amount};const i=s.rateCells.findIndex(r=>r.propertyId===c.propertyId&&r.planCode===p.code&&r.roomTypeId===base.roomTypeId&&r.date===base.date);const before=i<0?null:structuredClone(s.rateCells[i]);if(JSON.stringify(before)===JSON.stringify(after))continue;if(i<0)s.rateCells.push(after);else s.rateCells[i]=after;s.rateChanges.push({propertyId:c.propertyId,batchId:c.id,at:c.at,actor:c.actor,priceMode:'derived',parentCode:p.parentCode,before,after:structuredClone(after)});}}
+function refreshDerived(s,c){for(const p of s.ratePlans.filter(p=>p.propertyId===c.propertyId&&p.code===c.code&&p.kind==='derived'&&!p.archived))for(const base of s.rateCells.filter(r=>r.propertyId===c.propertyId&&r.planCode===p.parentCode&&p.roomTypeIds.includes(r.roomTypeId))){const amount=p.adjustmentMode==='delta'?base.amount+p.adjustment:Number((BigInt(base.amount)*BigInt(10000+p.adjustment)+5000n)/10000n);if(!Number.isSafeInteger(amount)||amount<0||amount>100000000)fail();const after={...base,planCode:p.code,amount};const i=s.rateCells.findIndex(r=>r.propertyId===c.propertyId&&r.planCode===p.code&&r.roomTypeId===base.roomTypeId&&r.date===base.date);const before=i<0?null:structuredClone(s.rateCells[i]);if(JSON.stringify(before)===JSON.stringify(after))continue;if(i<0)s.rateCells.push(after);else s.rateCells[i]=after;s.rateChanges.push({propertyId:c.propertyId,batchId:c.id,at:c.at,actor:c.actor,priceMode:'derived',parentCode:p.parentCode,before,after:structuredClone(after)});}}

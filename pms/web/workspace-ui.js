@@ -1318,8 +1318,110 @@ export function internalSourcePanel({state,propertyId,lang,admin,sources,escape:
  <div data-message-drafts>${drafts.map(r=>`<article><strong>${esc(r.title)}</strong><p>${esc(r.dueDate)} · ${esc(staffReportValue('orderId',r.orderId,state,lang))} · ${esc(r.status)}</p><pre>${esc(r.text)}</pre></article>`).join('')}</div><details><summary>${L('草稿追加历史','Append-only draft history','Sejarah draf tambah sahaja')}</summary>${(state.deskHistory||[]).filter(r=>r.propertyId===propertyId&&r.type==='message_draft_save').map(r=>`<p>${esc(r.at)} · ${esc(r.actor)} · ${esc(r.title)} · ${esc(r.status)} · ${esc(r.reason)}</p>`).join('')}</details></section>`;
 }
 import {preview as dailyPlan} from '../src/demo-store.js';
-import {queueOrders} from '../src/dashboard.js';
+import {queueOrders,localDay} from '../src/dashboard.js';
+import {rateItemChanged} from '../src/rates.js';
 import {saleResources,typeName,overlapsAtoms,isClean} from '../src/catalog.js';
+
+// Compress only consecutive affected dates. Do not fill the gaps between ranges or weekdays.
+function rateDateRuns(dates){
+  const runs=[];
+  for(const date of [...new Set(dates)].sort()){
+    const last=runs.at(-1);
+    if(last&&Date.parse(date)-Date.parse(last.end)===86400000)last.end=date;
+    else runs.push({start:date,end:date});
+  }
+  return runs.map(({start,end})=>start===end?start:start+' → '+end).join(', ');
+}
+
+export function rateHistoryPage({state,propertyId,lang,t,escape:esc,currency,filter:f={}}){
+  const L=(zh,en,ms)=>({zh,en,ms}[lang]||en);
+  const all=L('全部','All','Semua'),join=lang==='zh'?'、':', ';
+  const item=f.item??'amount';
+  const labels={amount:L('价格','Price','Harga'),minStay:L('最小入住','Minimum stay','Penginapan minimum'),
+    maxStay:L('最大入住','Maximum stay','Penginapan maksimum'),sale:L('停售','Stop sell','Henti jualan'),
+    cta:L('禁止抵达 (CTA)','Closed to arrival (CTA)','Tutup ketibaan (CTA)'),ctd:L('禁止离店 (CTD)','Closed to departure (CTD)','Tutup pelepasan (CTD)')};
+  const keys=Object.keys(labels);
+  const days=[L('周一','Mon','Isn'),L('周二','Tue','Sel'),L('周三','Wed','Rab'),L('周四','Thu','Kha'),L('周五','Fri','Jum'),L('周六','Sat','Sab'),L('周日','Sun','Ahd')];
+  const scoped=r=>r.propertyId===propertyId;
+  const types=new Map((state.roomTypes||[]).filter(scoped).map(r=>[r.id,typeName(r,lang,[r.productId,r.gender].filter(Boolean).map(t).join(' · ')||r.id)]));
+  const plans=new Map((state.ratePlans||[]).filter(scoped).map(p=>[p.code,p.name&&p.name!==p.code?p.name+' ('+p.code+')':p.code]));
+  const actors=new Map(),groups=new Map(),timestamps=new Map(),prices=new Map();
+  const time=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kuala_Lumpur',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+  const invalid=(f.atFrom&&f.atTo&&f.atFrom>f.atTo)||(f.from&&f.to&&f.from>f.to);
+  function display(key,value){
+    if(value==null)return '—';
+    if(key==='amount'){
+      if(!Number.isSafeInteger(value))return '—';
+      if(!prices.has(value))prices.set(value,currency(value));
+      return prices.get(value);
+    }
+    if(key==='sale')return value==='closed'?L('停售','Closed','Ditutup'):value==='open'?L('开售','Open','Dibuka'):'—';
+    if(key==='cta'||key==='ctd')return value?L('禁止','Blocked','Disekat'):L('允许','Allowed','Dibenarkan');
+    return value===0?L('不限','No limit','Tiada had'):String(value);
+  }
+  function mode(r){
+    const label={derived:L('派生','Derived','Terbitan'),fixed:L('固定金额','Fixed amount','Jumlah tetap'),
+      percent:L('百分比','Percentage','Peratus'),delta:L('差额','Difference','Perbezaan')}[r.priceMode];
+    if(r.priceMode==='derived')return [label,r.parentCode].filter(Boolean).join(' ← ');
+    if(['delta','percent'].includes(r.priceMode)&&Number.isSafeInteger(r.adjustment)){
+      return label+' '+(r.adjustment>0?'+':'')+(r.priceMode==='percent'?(r.adjustment/100).toFixed(2)+'%':currency(r.adjustment));
+    }
+    return label||'';
+  }
+  // Match the operation date, affected date AND requested field on the same price cell.
+  for(const r of state.rateChanges||[]){
+    if(!scoped(r)||!r.after)continue;
+    const {date,roomTypeId,planCode}=r.after;
+    if(r.actor)actors.set(r.actor,r.actor);
+    if(roomTypeId&&!types.has(roomTypeId))types.set(roomTypeId,roomTypeId);
+    if(planCode&&!plans.has(planCode))plans.set(planCode,planCode);
+    if(invalid||f.roomTypeId&&roomTypeId!==f.roomTypeId||f.planCode&&planCode!==f.planCode||f.actor&&r.actor!==f.actor)continue;
+    if(f.from&&(!date||date<f.from)||f.to&&(!date||date>f.to))continue;
+    if(!timestamps.has(r.at)){
+      const day=r.at?localDay(r.at):'';
+      timestamps.set(r.at,{day,ms:day?Date.parse(r.at):-Infinity,text:day?day+' '+time.format(new Date(r.at)):'—'});
+    }
+    const stamp=timestamps.get(r.at);
+    if(f.atFrom&&(!stamp.day||stamp.day<f.atFrom)||f.atTo&&(!stamp.day||stamp.day>f.atTo))continue;
+    const changed=keys.filter(k=>rateItemChanged(r.before,r.after,k));
+    if(item&&!changed.includes(item))continue;
+    // Older snapshots may have no batch identifier. Do not merge unrelated saves.
+    const key=r.batchId?JSON.stringify([r.batchId,planCode,roomTypeId,r.at,r.actor]):r;
+    if(!groups.has(key))groups.set(key,{stamp,planCode,roomTypeId,actor:r.actor,mode:mode(r),dates:[],items:new Set(),changes:new Map()});
+    const group=groups.get(key);
+    group.dates.push(date||'—');
+    const detail=changed.map(k=>{
+      group.items.add(k);
+      return labels[k]+' '+display(k,r.before?.[k])+' → '+display(k,r.after[k]);
+    }).join(join)||L('无变化（重复保存）','No change (saved again)','Tiada perubahan');
+    if(!group.changes.has(detail))group.changes.set(detail,[]);
+    group.changes.get(detail).push(date||'—');
+  }
+  const rows=[...groups.values()].reverse().sort((a,b)=>b.stamp.ms-a.stamp.ms);
+  function renderRow(g){
+    const weekdays=[...new Set(g.dates.map(d=>new Date(d+'T00:00:00Z').getUTCDay()).filter(Number.isInteger).map(d=>(d+6)%7))].sort();
+    const fields=keys.filter(k=>g.items.has(k)).map(k=>labels[k]);
+    const detail=[...g.changes].map(([text,dates])=>esc((g.changes.size>1?rateDateRuns(dates)+' · ':'')+text)).join('<br>');
+    return `<tr data-rate-history-row><td>${esc(types.get(g.roomTypeId)||'—')}</td><td>${esc(plans.get(g.planCode)||'—')}</td>
+      <td data-history-dates>${esc(rateDateRuns(g.dates))}</td><td>${esc(weekdays.length===7?all:weekdays.map(d=>days[d]).join(join)||'—')}</td>
+      <td>${esc([g.mode,fields.join(join)].filter(Boolean).join(' · ')||'—')}</td><td data-history-detail>${detail}</td>
+      <td>${esc(g.actor||'—')}</td><td data-history-time>${esc(g.stamp.text)}</td></tr>`;
+  }
+  const headers=[L('本地房型','Local room type','Jenis bilik tempatan'),L('PMS 价格计划','PMS rate plan','Pelan kadar PMS'),
+    L('价格日期','Rate dates','Tarikh kadar'),L('适用周几','Weekdays','Hari terpakai'),L('调整类型','Adjustment type','Jenis pelarasan'),
+    L('调整记录','Change record','Rekod pelarasan'),L('操作人','Changed by','Diubah oleh'),L('操作时间','Changed at','Masa perubahan')];
+  const select=(label,name,options,value=f[name])=>`<label>${label}<select name="${name}"><option value="">${all}</option>${[...options].map(([v,l])=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(l)}</option>`).join('')}</select></label>`;
+  const datePair=(label,start,end)=>`<label>${label}<span class="range"><input type="date" name="${start}" value="${esc(f[start]||'')}">${L('至','to','hingga')}<input type="date" name="${end}" value="${esc(f[end]||'')}"></span></label>`;
+  const empty=invalid?L('起始日期不能晚于结束日期','Start date cannot follow end date','Tarikh mula tidak boleh selepas tarikh akhir'):L('暂无改价记录','No matching rate changes','Tiada perubahan kadar yang sepadan');
+  return `<section class="panel rate-history"><div class="panel-head"><h2>${t('rateHistory')}</h2><span class="muted">${rows.length}</span></div>
+    <form id="rate-history-filter" class="filter-bar">
+      ${datePair(L('操作日期','Operation date','Tarikh operasi')+' (MYT)','atFrom','atTo')}${datePair(headers[2],'from','to')}
+      ${select(headers[0],'roomTypeId',types)}${select(headers[1],'planCode',plans)}${select(headers[6],'actor',actors)}
+      ${select(L('更改项目','Changed item','Item diubah'),'item',Object.entries(labels),item)}
+      <button type="button" data-rate-history-reset>${L('重置','Reset','Set semula')}</button>
+    </form><div class="table-wrap"><table><thead><tr>${headers.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map(renderRow).join('')||`<tr><td colspan="8" class="muted" ${invalid?'role="alert"':''}>${empty}</td></tr>`}</tbody></table></div></section>`;
+}
 // Count each sales unit once within its own type. A suite and its rooms share atoms,
 // so there is deliberately no sum of the rows. No room is assigned by this view.
 export function roomTypeSummary({state,propertyId,date,plan,lang,t,escape:esc}){

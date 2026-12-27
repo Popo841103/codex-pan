@@ -1,0 +1,117 @@
+// Creates a disposable offline browser test, not an installable build.
+// A fresh in-memory storage adapter and explicit static-mode signal isolate the demo.
+// No browser profile, customer record, network request or real service is needed.
+import {readFileSync,writeFileSync} from 'node:fs';
+import {dirname,posix,resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {seed,apply} from '../src/demo-store.js';
+const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
+const read=path=>readFileSync(resolve(root,path),'utf8');
+const imports={};
+function moduleUrl(file){
+  const name='review/'+file;
+  if(Object.hasOwn(imports,name))return name;
+  if(!/^(?:src|web)\/[\w./-]+\.js$/.test(file)||file.includes('..'))throw Error(file);
+  imports[name]='';
+  const script=read(file).replace(/(\bfrom\s*|\bimport\s*)(['"])(\.{1,2}\/[^'"]+\.js)\2/g,(_,prefix,q,rel)=>{
+    const mapped=moduleUrl(posix.normalize(posix.join(posix.dirname(file),rel)));
+    return prefix+q+mapped+q;
+  });
+  imports[name]='data:text/javascript;base64,'+Buffer.from(script).toString('base64');
+  return name;
+}
+const entry=moduleUrl('web/app.js');
+const propertyId='TEST-KL';
+let state=seed();
+const room=state.resources.find(r=>r.productId==='room').roomTypeId,bed=state.resources.find(r=>r.productId==='bed').roomTypeId;
+for(const [code,name,roomTypeIds,extra] of [['STD','Standard',[room,bed]],['WK','Week',[room]],['DER','Linked',[room],{parentCode:'STD',adjustmentMode:'percent',adjustment:1000}]]){
+  state=apply(state,{type:'rate_plan_save',propertyId,id:'fixture-'+code,at:'2027-01-01T00:00:00Z',actor:'offline-test',code,name,roomTypeIds,...extra});
+}
+function offlineTest(initial,entry){
+  if(location.protocol!=='file:')throw Error('Offline files only');
+  let step='start';
+  const status=text=>{
+    document.title='JOVIAN RATE TEST '+text;
+    const el=document.querySelector('#test-output');
+    el.textContent=document.title;
+  };
+  const values=new Map([['cohub-pms-demo-v1',JSON.stringify(initial)]]);
+  const data=()=>JSON.parse(values.get('cohub-pms-demo-v1'));
+  Object.defineProperty(window,'localStorage',{value:{getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,String(v)),removeItem:k=>values.delete(k)}});
+  window.fetch=async url=>{if(url!=='/api/mode')throw Error('offline');return new Response('',{status:404});};
+  const get=selector=>{const n=document.querySelector(selector);if(!n)throw Error('Missing control '+selector);return n;};
+  const click=selector=>get(selector).click();
+  const set=(name,value)=>{
+    const input=get('#rate-bulk-form [name="'+name+'"]');
+    input.value=value;
+    for(const ev of ['input','change'])input.dispatchEvent(new Event(ev,{bubbles:true}));
+  };
+  const assert=ok=>{if(!ok)throw Error('Check failed');};
+  const tick=()=>new Promise(r=>setTimeout(r,100));
+  async function run(){
+    step='module';
+    await import(entry);
+    step='property';
+    click('[data-property="TEST-KL"]');
+    click('#global-nav [data-view=calendar]');
+    click('#nav [data-view=rates]');
+    step='calendar';
+    get('#rate-page-date').value='2027-12-31';
+    get('#rate-page-date').dispatchEvent(new Event('change',{bubbles:true}));
+    click('[data-rate-multi]');click('[data-rate-select]');
+    assert(document.querySelectorAll('[data-rate-cell][data-selected]').length===1);
+    click('[data-rate-multi]');
+    assert(document.querySelectorAll('[data-rate-cell][data-selected]').length===0);
+    step='scope';
+    const open=()=>{
+      click('[data-rate-batch-open]');click('[data-rate-all]');
+      assert(document.querySelectorAll('[data-rate-target]:checked').length===3);
+      set('from','2027-12-31');set('to','2028-01-02');
+    };
+    const submit=async()=>{
+      click('#rate-bulk-form [name=confirmed]');
+      assert(!get('[data-apply-rates]').disabled);
+      click('[data-apply-rates]');await tick();assert(!get('#utility-dialog').open);
+    };
+    open();click('[data-add-rate-range]');set('extraFrom','2028-01-01');set('extraTo','2028-01-03');
+    click('[name=weekday][value="7"]');set('amount','123.45');set('sale','closed');set('cta','true');
+    step='preview';
+    assert(get('[data-rate-preview]').dataset.days==='3');
+    click('#rate-bulk-form [name=confirmed]');set('minStay','4');set('maxStay','2');
+    assert(get('[data-apply-rates]').disabled&&data().rateChanges.length===0);
+    set('minStay','1');
+    step='save1';
+    await submit();
+    assert(data().rateChanges.length===12&&new Set(data().rateChanges.map(r=>r.batchId)).size===1);
+    assert(!data().rateCells.some(c=>c.date==='2028-01-02'));
+    assert(data().rateCells.some(c=>c.planCode==='DER'&&c.amount===13580));
+    get('[data-rate-view]').value='restrictions';
+    get('[data-rate-view]').dispatchEvent(new Event('change',{bubbles:true}));
+    assert(!get('[data-rate-restrictions]').hidden);
+    step='save2';
+    open();set('priceMode','percent');set('amount','-10');
+    assert(get('#rate-bulk-form [name=confirmed]').disabled);
+    set('to','2028-01-01');await submit();
+    assert(data().rateChanges.length===20);
+    assert(data().rateCells.filter(c=>c.amount===11111).length===6);
+    step='history';
+    click('#nav [data-view=rateHistory]');
+    const count=()=>document.querySelectorAll('[data-rate-history-row]').length;
+    assert(count()===8);
+    const item=get('#rate-history-filter [name=item]');
+    item.value='cta';item.dispatchEvent(new Event('change',{bubbles:true}));
+    assert(count()===4);
+    for(const k of ['orders','resources','blocks'])assert(JSON.stringify(data()[k])===JSON.stringify(initial[k]));
+    status('PASS | '+(navigator.userAgent.includes('Edg/')?'Edge':'Chromium')+' | 2 batches | 20 changes | 4 CTA groups');
+  }
+  run().catch(e=>status('FAIL '+step+' '+e.name+' '+String(e.message).slice(0,90)));
+}
+const html=read('web/index.html').replace(/<script [^>]*src="[^"]+"><\/script>/g,'')
+ .replace(/<link rel="stylesheet" href="([\w-]+\.css)">/g,(_,name)=>'<style>'+read('web/'+name)+'</style>')
+ .replace('<head>','<head><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; connect-src \'none\'; style-src \'unsafe-inline\'; script-src \'unsafe-inline\' data:; base-uri \'none\'; form-action \'none\'">')
+ .replace(/<title>[^<]+<\/title>/,'<title>JOVIAN RATE TEST LOADING</title>')
+ .replace('</head>','<script type="importmap">'+JSON.stringify({imports})+'</script></head>')
+ .replace('</body>','<div id="test-output" style="background:#153e34;color:white;position:fixed;bottom:0;left:0;right:0;padding:12px;z-index:9999;font:15px system-ui">Offline synthetic test</div><script type="module">('+offlineTest.toString()+')('+JSON.stringify(state).replaceAll('<','\\u003c')+','+JSON.stringify(entry)+')</script></body>');
+if(!html.includes('Content-Security-Policy')||html.includes('src="app.js"'))throw Error('Template changed');
+writeFileSync(resolve(process.argv[2]),html);
+console.log(Object.keys(imports).length,'modules for synthetic offline browser check');

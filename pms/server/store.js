@@ -1237,10 +1237,21 @@ export class Store {
         if(!scope)return true;
         if(field==='roomTypes')return scope.has(item.id);
         if(field==='resources')return scope.has(item.roomTypeId);
+        if(field==='rateCells')return scope.has(item.roomTypeId);
+        if(field==='rateChanges')return scope.has(item.after?.roomTypeId)&&(!item.before||scope.has(item.before.roomTypeId));
+        if(field==='ratePlans')return item.roomTypeIds.some(typeId=>scope.has(typeId));
         if(field==='orders'){const r=body.resources.find(x=>x.id===item.resourceId);return scope.has(item.roomTypeId||r?.roomTypeId);}
         return true;
       };
-      for(const field of ['ratePlans','rateCells','rateChanges','properties','resources','roomTypes','physicalRooms','reservations','orders','blocks'])result[field].push(...body[field].filter(item=>(field==='properties'?item.id:item.propertyId)===id&&inScope(field,item)));
+      for(const field of ['ratePlans','rateCells','rateChanges','properties','resources','roomTypes','physicalRooms','reservations','orders','blocks']){
+        for(const item of body[field]){
+          if((field==='properties'?item.id:item.propertyId)!==id||!inScope(field,item))continue;
+          if(scope&&field==='ratePlans'){
+            const roomTypeIds=item.roomTypeIds.filter(typeId=>scope.has(typeId));
+            result[field].push({...item,roomTypeIds,...(roomTypeIds.length<item.roomTypeIds.length?{partialScope:true}:{})});
+          }else result[field].push(item);
+        }
+      }
       result.imports??=[];result.imports.push(...(body.imports||[]).filter(r=>r.propertyId===id).map(r=>({...r,undoable:body.importUndo?.importId===r.id&&!r.rolledBack})));
       result.externalSyncs??=[];result.externalSyncs.push(...(body.externalSyncs||[]).filter(r=>r.propertyId===id).slice(0,50));
       result.revisions[id]=row.revision;
@@ -1342,12 +1353,23 @@ export class Store {
       // Never accept browser-created timestamps, command IDs or an actor identity.
       const cmd={...command,id:randomUUID(),at:new Date().toISOString(),actor:rowUser.username};
       const before=upgradeCatalog(JSON.parse(row.body));
+      const scope=this.roomTypeScope(rowUser,propertyId);
+      if(scope&&['rates_bulk_update','rate_plan_save','rate_plan_update','rate_plan_archive'].includes(cmd.type)){
+        const ids=Array.isArray(cmd.roomTypeIds)?[...cmd.roomTypeIds]:[];
+        if(cmd.type==='rates_bulk_update'&&Array.isArray(cmd.targets)){
+          for(const t of cmd.targets)ids.push(t?.roomTypeId);
+        }
+        if(['rate_plan_update','rate_plan_archive'].includes(cmd.type)){
+          const plan=before.ratePlans?.find(p=>p.propertyId===propertyId&&p.code===cmd.planCode);
+          ids.push(...(plan?.roomTypeIds||[]));
+        }
+        if(ids.some(id=>!scope.has(id)))error(403,'room_type_scope');
+      }
       let next;
       if(beforeApply)beforeApply(before);
       try{ next=apply(before,cmd); }
       catch(e){ if(e instanceof InventoryConflict)error(409,'inventory_conflict');error(400,e.message||'input'); }
       // 角色房型范围: a limited role may only change stays, rooms, holds and room types of its own room types.
-      const scope=this.roomTypeScope(rowUser,propertyId);
       if(scope){
         const target=new Set(touchedRoomTypes(before,next,propertyId)),res=id=>before.resources.find(r=>r.id===id&&r.propertyId===propertyId);
         for(const id of [cmd.resourceId,...(Array.isArray(cmd.resourceIds)?cmd.resourceIds:[])])if(res(id)?.roomTypeId)target.add(res(id).roomTypeId);

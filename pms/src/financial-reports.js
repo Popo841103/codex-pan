@@ -3,6 +3,7 @@ import {isBoxed} from './inventory-actions.js';
 import {replayReceivables,commissionPeriod,folioTransferCredit,cashNotes} from './demo-store.js';
 import {localDay,comparisonDay,addDays} from './dashboard.js';
 import {stayDays} from './reservations.js';
+import {rateItemChanged} from './rates.js';
 const validDate=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
 function scope(state,q){if(!q||typeof q.propertyId!=='string'||!q.propertyId.trim()||!validDate(q.from)||!validDate(q.to)||q.from>q.to)throw Error('report_input');return state.orders.filter(o=>o.propertyId===q.propertyId&&(!q.source||q.source==='all'||o.source===q.source));}
 const roomAt=(o,date)=>o.roomSegments?.find(p=>p.start<=date&&p.end>date)?.resourceId||o.resourceId;
@@ -797,8 +798,25 @@ export function parityReport(state,q){
    rows.push({date,roomTypeId:r.roomTypeId,resourceId:r.id,cleaning:date?'':r.cleaning||'',arrivals:date?stays.filter(o=>o.start===date).length:'',departures:date?stays.filter(o=>o.end===date).length:'',tasks:tasks.map(t=>t.taskId+':'+t.status).join(' / '),assignees:[...new Set(tasks.map(t=>t.assignee).filter(Boolean))].join(' / '),lastInspection:inspection?.at||'',inspectionPassed:inspection?inspection.results.every(i=>i.passed):''});
   }
  }else if(q.kind==='rateHistory'){
+  if((q.operationFrom&&!validDate(q.operationFrom))||(q.operationTo&&!validDate(q.operationTo))||
+     (q.operationFrom&&q.operationTo&&q.operationFrom>q.operationTo)||
+     (q.adjustmentItem&&!['amount','sale','minStay','maxStay','cta','ctd'].includes(q.adjustmentItem)))throw Error('report_input');
   columns=['date','at','actor','batchId','roomTypeId','planCode','before','after'];
-  rows=(state.rateChanges||[]).filter(r=>r.propertyId===q.propertyId&&inRange(r.after.date,q)&&(!q.roomTypeId||r.after.roomTypeId===q.roomTypeId)).map(r=>({date:r.after.date,at:r.at,actor:r.actor,batchId:r.batchId,roomTypeId:r.after.roomTypeId,planCode:r.after.planCode,before:r.before?JSON.stringify(r.before):'',after:JSON.stringify(r.after)}));
+  // Rate dates and operation days belong to different clocks. Check both and the
+  // changed field against the same saved cell, before serializing it for CSV.
+  const operationDays=new Map();
+  for(const r of state.rateChanges||[]){
+   const a=r.after;
+   if(r.propertyId!==q.propertyId||!a||!inRange(a.date,q)||(q.roomTypeId&&a.roomTypeId!==q.roomTypeId)||
+      (q.planCode&&a.planCode!==q.planCode)||(q.actor&&r.actor!==q.actor)||
+      (q.adjustmentItem&&!rateItemChanged(r.before,a,q.adjustmentItem)))continue;
+   if(q.operationFrom||q.operationTo){
+    if(!operationDays.has(r.at))operationDays.set(r.at,r.at?localDay(r.at):'');
+    const day=operationDays.get(r.at);
+    if(!day||(q.operationFrom&&day<q.operationFrom)||(q.operationTo&&day>q.operationTo))continue;
+   }
+   rows.push({date:a.date,at:r.at,actor:r.actor,batchId:r.batchId,roomTypeId:a.roomTypeId,planCode:a.planCode,before:r.before?JSON.stringify(r.before):'',after:JSON.stringify(a)});
+  }
  }else if(q.kind==='customerDetails'){
   columns=['orderId','guest','phone','email','country','tags','start','end','status','charge','paid','due','deposit'];
   rows=selected.filter(o=>o.start<=q.to&&o.end>=q.from).map(o=>({orderId:o.id,guest:o.guest,phone:o.phone||'',email:o.email||'',country:o.country||'',tags:activeStayTags(state,q.propertyId,o.id).join(' / '),start:o.start,end:o.end,status:o.status,...folio(o)}));
@@ -862,10 +880,6 @@ export function parityReport(state,q){
   }
  }
 
- if(q.kind==='rateHistory'){
-  if(q.operationFrom&&!validDate(q.operationFrom)||q.operationTo&&!validDate(q.operationTo))throw Error('report_input');
-  rows=rows.filter(r=>(!q.operationFrom||localDay(r.at)>=q.operationFrom)&&(!q.operationTo||localDay(r.at)<=q.operationTo)&&(!q.planCode||r.planCode===q.planCode)&&(!q.actor||r.actor===q.actor)&&(!q.adjustmentItem||JSON.parse(r.before||'{}')[q.adjustmentItem]!==JSON.parse(r.after)[q.adjustmentItem]));
- }
  if(['shiftAccrual','managerBusiness'].includes(q.kind)){
   if(q.shiftTypeId){const windows=(state.handovers||[]).filter(h=>h.propertyId===q.propertyId&&h.shiftTypeId===q.shiftTypeId);rows=rows.filter(r=>r.at&&windows.some(h=>Date.parse(r.at)>=Date.parse(h.from)&&Date.parse(r.at)<Date.parse(h.to)));}
   if(q.lineKind&&q.section!=='handoverWindows')rows=rows.filter(r=>r.kind===q.lineKind);
