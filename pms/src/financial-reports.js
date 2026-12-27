@@ -300,7 +300,7 @@ export function roomBusinessSummary(state,q){
     totals:{revenue,sold,adr:ratio(revenue,sold),occ:available?ratio(sold,supplyNights):null,revpar:available?ratio(revenue,supplyNights):null,supplyNights}};
 }
 
-const MOVEMENTS=['create','assign','edit','lock','checkin','checkout','cancel','box_stays','restore_stays','undo_checkin','undo_checkout','restore_cancel'];
+export const MOVEMENTS=['create','assign','edit','lock','checkin','checkout','cancel','box_stays','restore_stays','undo_checkin','undo_checkout','restore_cancel'];
 function classify(a){
   const b=a.stayChange?.before||null,after=a.stayChange?.after||null;
   if(a.type==='assign'){
@@ -758,6 +758,71 @@ export function turnoverOverview(state,q){
   };
 }
 
+// P09 follows actual movements of funds. P19 and the folio summary continue
+// to show how a stay was paid, including the use/return of existing credit.
+// A stored-value deduction is already represented by its original funding.
+// Do not add batch headers, quick-entry mirrors, AR allocations or snapshots.
+export function transactionSources(state,query,can=()=>false){
+  const {propertyId,from,to,method=''}=query||{};
+  if(typeof method!=='string'||method==='method:')throw Error('report_input');
+  const target=method.startsWith('method:')?method.slice(7):method==='all'?'':method;
+  const matches=key=>!target||target===key;
+  const limited=state.roomScopeLimited?.includes(propertyId);
+  const sources=['regular','ar','stored','note'];
+  const restricted=sources.slice(1).filter(key=>limited||!can(key==='ar'?'ar_report_view':'payment'));
+  const empty=()=>{
+    const row={totalCount:0,totalAmount:0};
+    for(const key of sources){
+      row[key+'Count']=row[key+'Amount']=restricted.includes(key)?null:0;
+    }
+    return row;
+  };
+  const totals=empty(),groups=new Map(),entries=[];
+  const period={propertyId,from,to};
+  // The store projects only the current user's visible stays. A partially
+  // visible group contributes its own payment rows, never the parent total.
+  const cash=cashflowReport(state,period,row=>
+    ['payment','refund'].includes(row.kind)&&row.method!=='corporate'&&matches(row.method));
+  let unallocated=cash.unallocated;
+  function add(source,row,kind,sign,date){
+    const method=row.method||'unspecified';
+    if(!matches(method))return;
+    if(!validDate(date)){unallocated++;return;}
+    if(!inRange(date,period))return;
+    const value=amount(row.amount);
+    if(value<0)throw Error('report_amount');
+    const signed=value*sign;
+    const item={source,method,kind,date,actor:row.actor||'',amount:signed};
+    if(source==='regular')item.orderId=row.orderId;
+    entries.push(item);
+    if(!groups.has(method))groups.set(method,{method,...empty()});
+    for(const result of [groups.get(method),totals]){
+      result[source+'Count']++;
+      result[source+'Amount']=amount(result[source+'Amount']+signed);
+      result.totalCount++;
+      result.totalAmount=amount(result.totalAmount+signed);
+    }
+  }
+  for(const row of cash.rows)add('regular',row,row.kind,row.kind==='payment'?1:-1,row.date);
+  // Only the receipt event represents money received. Reversal belongs to
+  // the date of the reversing operation even if it references an old period.
+  if(!restricted.includes('ar'))for(const row of state.arEvents||[]){
+    if(row.propertyId!==propertyId||!['ar_write_off','ar_undo_write_off'].includes(row.type))continue;
+    add('ar',row,row.type,row.type==='ar_write_off'?1:-1,row.at?localDay(row.at):'');
+  }
+  if(!restricted.includes('stored'))for(const row of state.operationsHistory||[]){
+    if(row.propertyId!==propertyId||!['corporate_topup','corporate_topup_refund'].includes(row.type))continue;
+    add('stored',row,row.type,row.type==='corporate_topup'?1:-1,row.at?localDay(row.at):'');
+  }
+  if(!restricted.includes('note'))for(const row of cashNotes(state,propertyId)){
+    if(row.voided||!['income','expense'].includes(row.direction))continue;
+    add('note',row,row.direction,row.direction==='income'?1:-1,row.date);
+  }
+  const rows=[...groups.values()].sort((a,b)=>a.method.localeCompare(b.method));
+  entries.sort((a,b)=>a.date.localeCompare(b.date)||a.method.localeCompare(b.method));
+  return {rows,totals,entries,restricted,unallocated};
+}
+
 // Cash movement uses Malaysian transaction dates. Deposits stay in their own
 // bucket; live bookkeeping notes are included as 记一笔, not as stay revenue.
 // 总流水 is signed net of 总收款 and 总支出 (outflows stored as a negative
@@ -770,7 +835,10 @@ function cashflowMethodBucket(map,method){
 }
 export function cashflowOverview(state,q){
   const cash=cashflowReport(state,q);
-  const notes=cashNotes(state,q.propertyId).filter(note=>!note.voided&&validDate(note.date)&&inRange(note.date,q));
+  // A bookkeeping entry belongs to the store, with no associated channel.
+  // Repeating it under each channel would multiply it across filtered views.
+  const notes=q.source&&q.source!=='all'?[]:cashNotes(state,q.propertyId)
+    .filter(note=>!note.voided&&validDate(note.date)&&inRange(note.date,q));
   const noteIncome=notes.filter(note=>note.direction==='income').reduce((sum,note)=>sum+amount(note.amount),0);
   const noteExpense=notes.filter(note=>note.direction==='expense').reduce((sum,note)=>sum+amount(note.amount),0);
   const receipts=cash.totals.payment+noteIncome;
@@ -901,7 +969,7 @@ export function parityReport(state,q){
  for(const key of ['createdFrom','createdTo','completedFrom','completedTo'])if(q[key]&&!validDate(q[key]))throw Error('report_input');
  if(q.createdFrom&&q.createdTo&&q.createdFrom>q.createdTo||q.completedFrom&&q.completedTo&&q.completedFrom>q.completedTo)throw Error('report_input');
  const links=customerLinks(state,q.propertyId);
- const selected=orders.filter(o=>(!q.roomTypeId||o.roomTypeId===q.roomTypeId)&&(!q.status||!['revenueSummary','transactionSummary','channelSummary','salesSummary','accommodationSummary','ledgerRecords','customerProfiles','hourlyReservations','transactionDetail','quickEntries','managerBusiness','shiftAccrual'].includes(q.kind)||o.status===q.status)&&(!q.resourceId||o.resourceId===q.resourceId)&&(!q.planCode||o.ratePlanCode===q.planCode)&&(!q.customerId||links.get(o.id)===q.customerId)&&(!q.createdFrom||localDay(o.createdAt)>=q.createdFrom)&&(!q.createdTo||!!o.createdAt&&localDay(o.createdAt)<=q.createdTo)&&(!q.completedFrom||!!o.completedAt&&localDay(o.completedAt)>=q.completedFrom)&&(!q.completedTo||!!o.completedAt&&localDay(o.completedAt)<=q.completedTo));
+ const selected=orders.filter(o=>(!q.roomTypeId||o.roomTypeId===q.roomTypeId)&&(!q.status||!['revenueSummary','transactionSummary','channelSummary','salesSummary','accommodationSummary','financeChanges','ledgerRecords','customerProfiles','hourlyReservations','transactionDetail','quickEntries','managerBusiness','shiftAccrual'].includes(q.kind)||o.status===q.status)&&(!q.resourceId||o.resourceId===q.resourceId)&&(!q.planCode||o.ratePlanCode===q.planCode)&&(!q.customerId||links.get(o.id)===q.customerId)&&(!q.createdFrom||localDay(o.createdAt)>=q.createdFrom)&&(!q.createdTo||!!o.createdAt&&localDay(o.createdAt)<=q.createdTo)&&(!q.completedFrom||!!o.completedAt&&localDay(o.completedAt)>=q.completedFrom)&&(!q.completedTo||!!o.completedAt&&localDay(o.completedAt)<=q.completedTo));
  const allSource=!q.source||q.source==='all';
  let columns=[],rows=[],unallocated=0;
  if(['dailyInventory','futureInventory'].includes(q.kind)){
@@ -1156,7 +1224,12 @@ export function parityReport(state,q){
   const money=selected.flatMap(o=>(o.transactions||[]).filter(t=>['refund','deposit_out'].includes(t.kind)).map(t=>({at:t.at,businessDate:t.businessDate,kind:t.kind,orderId:o.id,guest:o.guest,amount:-t.amount,method:t.method,actor:t.actor,reason:t.note||t.reference||''})));
   const ops=(state.operationsHistory||[]).filter(r=>r.propertyId===q.propertyId&&['cash_note_void','corporate_topup_refund','meal_reverse'].includes(r.type)).map(r=>({at:r.at,businessDate:r.businessDate,kind:r.type,orderId:r.orderId||'',guest:'',amount:r.type==='corporate_topup_refund'?-r.amount:'',method:r.method||'',actor:r.actor,reason:r.reason||r.note||''}));
   const undo=(state.audit||[]).filter(a=>a.propertyId===q.propertyId&&['undo_checkout','settle_undo','settle_unsplit','reopen_folio','ar_undo_post','ar_undo_write_off','ar_undo_adjust','undo_reservation_payment','restore_cancel'].includes(a.type)).map(a=>({at:a.at,businessDate:a.businessDate||a.postingBusinessDate||'',kind:a.type,orderId:a.orderId||'',guest:a.guest||'',amount:'',method:'',actor:a.actor,reason:a.reason||''}));
-  rows=[...money,...ops,...undo].filter(r=>inRange(r.businessDate||localDay(r.at),q)).sort((a,b)=>String(b.at).localeCompare(String(a.at)));
+  // Property-level adjustments cannot be attributed to a filtered stay.
+  const stayFilter=!allSource||q.roomTypeId||q.status||q.resourceId||q.planCode||q.customerId||
+    q.createdFrom||q.createdTo||q.completedFrom||q.completedTo;
+  const ids=new Set(selected.map(o=>o.id));
+  rows=[...money,...ops,...undo].filter(r=>(!stayFilter||ids.has(r.orderId))&&(!q.method||q.method===r.method)&&
+    inRange(r.businessDate||localDay(r.at),q)).sort((a,b)=>String(b.at).localeCompare(String(a.at)));
   if(q.actor)rows=rows.filter(r=>r.actor===q.actor);
  }
  if(q.kind==='quickEntries'){
@@ -1177,7 +1250,7 @@ export function parityReport(state,q){
  }
  if(q.lineKind&&!(['shiftAccrual','managerBusiness'].includes(q.kind)&&['actorSummary','sourceSummary','receptionSummary','handoverWindows'].includes(q.section)))rows=rows.filter(r=>r.kind===q.lineKind||['revenueSummary','channelSummary','salesSummary','transactionSummary'].includes(q.kind)&&(!!q.dimension||!!q.dimension2||!!q.lineKind||!!q.actor||!!q.method));
  if(q.kind==='failedReservations'&&!allSource)rows=rows.filter(r=>r.source===q.source);
- if(q.status&&!['revenueSummary','transactionSummary','channelSummary','salesSummary','accommodationSummary','ledgerRecords','customerProfiles','transactionDetail','quickEntries','managerBusiness','shiftAccrual'].includes(q.kind))rows=rows.filter(r=>r.status===q.status);
+ if(q.status&&!['revenueSummary','transactionSummary','channelSummary','salesSummary','accommodationSummary','financeChanges','ledgerRecords','customerProfiles','transactionDetail','quickEntries','managerBusiness','shiftAccrual'].includes(q.kind))rows=rows.filter(r=>r.status===q.status);
  const query=String(q.search||'').trim().toLowerCase();rows=rows.filter(r=>!query||columns.some(k=>String(r[k]??'').toLowerCase().includes(query))).map(r=>Object.fromEntries(columns.map(k=>[k,r[k]??''])));
  if(q.kind==='futureInventory'&&q.layout==='matrix'){const sourceRows=rows,metrics=columns.filter(k=>!['date','roomTypeId','productId'].includes(k));columns=['roomTypeId','productId','metric',...days];rows=[];for(const id of [...new Set(sourceRows.map(r=>r.roomTypeId))])for(const metric of metrics){const selected=sourceRows.filter(r=>r.roomTypeId===id);rows.push(Object.fromEntries(columns.map(k=>[k,k==='roomTypeId'?id:k==='productId'?selected[0].productId:k==='metric'?metric:selected.find(r=>r.date===k)?.[metric]??''])));}}
  return {kind:q.kind,from:q.from,to:q.to,columns,rows,unallocated,totals:Object.fromEntries(columns.filter(k=>!['dailyInventory','futureInventory','housekeepingCalendar','housekeepingList','ledgerRecords','managerBusiness','shiftAccrual','accrualOperating','transactionDetail','quickEntries','quickNoteSummary','corporateTopups','corporateDeductions','financeChanges','cashNoteDetail'].includes(q.kind)).filter(k=>rows.some(r=>typeof r[k]==='number')).filter(k=>!['unitAmount','occupancy','adr','revpar'].includes(k)).map(k=>[k,rows.reduce((n,r)=>n+(typeof r[k]==='number'?r[k]:0),0)]))};

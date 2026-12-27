@@ -5,6 +5,7 @@ import {resolve,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {randomUUID} from 'node:crypto';
 import {Store} from '../server/store.js';
+import {directoryEntries} from '../src/demo-store.js';
 import {makeServer} from '../server/http.js';
 import {localDay,addDays} from '../src/dashboard.js';
 import {mixedRoomFixture} from './room-scope-fixture.mjs';
@@ -236,6 +237,63 @@ try{
   assert.deepEqual(store.read(user).revisions,original.revisions);
   assert.deepEqual(store.read(user).orders,original.orders);
   await desk.close();
+  // A second test phase on the same disposable in-memory server. Only the
+  // fixture builder writes, the browser makes read-only queries.
+  const post=command=>store.command(user,{key:randomUUID(),expectedRevision:store.read(user).revisions[propertyId],command:{propertyId,...command}});
+  post({type:'business_date_init',date:today});
+  post({type:'assign',orderId,resourceId:'TEST-KL-R8',reason:'TEST historical change'});
+  post({type:'payment',orderId,kind:'deposit_in',method:'cash',amount:1500});
+  const accountId=post({type:'ar_account_save',name:'TEST Business'}).id;
+  for(let i=0;i<2;i++){
+    const prior=post({type:'create',guest:'TEST previous '+i,source:'direct',productId:'room',gender:'any',start:addDays(today,-1),end:today,nightly:800}).id;
+    post({type:'ar_post',orderId:prior,accountId,dueDate:addDays(today,1)});
+  }
+  post({type:'ar_write_off',accountId,amount:1200,method:'cash'});
+  const entry=(kind,fields)=>{
+    post({type:'directory_entry_save',kind,...fields});
+    return directoryEntries(store.read(user),propertyId,kind).find(r=>r.name===fields.name).entryId;
+  };
+  const corporateId=entry('corporate',{name:'TEST Company',corpType:'agency'});
+  post({type:'corporate_topup',corporateId,method:'card',amount:5000});
+  post({type:'corporate_topup_refund',corporateId,method:'bank',amount:2000});
+  const itemId=entry('noteItem',{name:'TEST income',direction:'income',active:true});
+  post({type:'cash_note',itemId,direction:'income',amount:600,method:'cash',date:today});
+  const insert=store.db.prepare('INSERT INTO audit VALUES(?,?,?,?,?,?,?)');
+  const revision=store.read(user).revisions[propertyId],now=new Date().toISOString();
+  for(let i=0;i<505;i++)insert.run('synthetic-tail-'+i,propertyId,user.id,'memo_save',now,revision,'{}');
+  const snapshot=store.read(user);
+  assert(snapshot.auditTruncated&&!snapshot.audit.some(a=>a.type==='assign'));
+  const kinds=[];
+  page.on('request',r=>{const link=new URL(r.url());if(link.pathname==='/api/audit-history')kinds.push(link.searchParams.get('kind'));});
+  await page.reload();
+  await click('[data-property="TEST-KL"]');
+  await click('[data-home="cashflow"]');
+  const sourceTotal=page.locator('[data-source-total] [data-amount=total]');
+  assert.match(await sourceTotal.textContent(),/83\.25/);
+  for(const [source,amount] of [['regular','35.25'],['ar','12.00'],['stored','30.00'],['note','6.00']])
+    assert((await page.locator('[data-source-total] [data-amount='+source+']').textContent()).includes(amount));
+  await shot('source-summary','[data-source-summary]');
+  await page.setViewportSize({width:390,height:844});
+  const matrix=page.locator('[data-source-summary] .table-wrap');
+  await matrix.scrollIntoViewIfNeeded();
+  assert(await matrix.evaluate(el=>{el.scrollLeft=el.scrollWidth;return el.scrollWidth>el.clientWidth&&el.getBoundingClientRect().right<=innerWidth+1;}),'mobile source table scrolls in place');
+  await shot('mobile-source-summary','[data-source-summary]');
+  await page.setViewportSize({width:1440,height:940});
+  await click('#global-nav [data-view=dataCenter]');
+  await click('#nav [data-view=roomMovement]');
+  const changed=page.locator('[data-movement-kind=room_change]');
+  await changed.waitFor({state:'visible'});
+  assert.match(await changed.textContent(),/TEST historical change/);
+  assert(kinds.includes('movement'));
+  await shot('historical-movement','[data-movement-kind=room_change]');
+  await changed.locator('[data-open-stay]').click();
+  await click('#detail-tab-audit');
+  await page.locator('[data-stay-audit] tr').first().waitFor({state:'visible'});
+  assert(kinds.includes('stay'));
+  assert.deepEqual(store.read(user).revisions,snapshot.revisions);
+  assert.deepEqual(store.read(user).orders,snapshot.orders);
+  assert.deepEqual(errors,[]);
+  console.log('History outside 500 recent events and four-source summary MYR 83.25 passed');
   console.log('Scoped shared desk passed at desktop and mobile widths');
   console.log('Read-only UI walkthrough passed');
 }finally{

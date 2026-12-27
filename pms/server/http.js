@@ -602,6 +602,8 @@ export function makeServer(store, options = {}) {
         if(path==='/api/nobeds/messages-send'&&req.method==='POST')return json(res,200,setNobedsMessagesSend(store,session.user,await body(req)));
         if(path==='/api/nobeds/inbox-run'&&req.method==='POST'){const input=await body(req);nobedsStatus(store,session.user,input?.propertyId);return json(res,200,await runNobedsInbox(store,input.propertyId,{fetchImpl:nobedsFetch}));}
         if(path==='/api/state'&&req.method==='GET')return json(res,200,store.read(session.user));
+        if(path==='/api/audit-history'&&req.method==='GET')
+          return json(res,200,store.auditHistory(session.user,Object.fromEntries(url.searchParams)));
         if(path==='/api/commands'&&req.method==='POST')return json(res,200,store.command(session.user,await body(req)));
         if(path==='/api/logout'&&req.method==='POST'){
           store.logout(token);res.setHeader('Set-Cookie',`jovian_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secureCookie}`);return json(res,200,{ok:true});

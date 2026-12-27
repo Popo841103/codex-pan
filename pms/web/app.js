@@ -1082,6 +1082,82 @@ function openCheckout(orderId,{thenSettle=false}={}){
 
 function can(action){if(!backend.shared)return true;const scoped=backend.user?.allowedActionsByProperty?.[propertyId];return !!(scoped||backend.user?.allowedActions||[]).includes(action);}
 function button(action, id, label) { return `<button ${action!=='details'&&!can(action==='release-unit'?'bulk_unblock':action)?'disabled':''} data-action="${action}" data-id="${escape(id)}">${escape(t(label||action))}</button>`; }
+function needsHistory(){return backend.shared&&state.auditTruncated===true;}
+function historyMessage(){return '<div data-history-status role="status" aria-live="polite"></div>';}
+function loadHistory(target,query,show,{manual=false}={}){
+  // Discard late replies after a property, session, revision or page change.
+  const pid=propertyId,revision=state.revisions[pid],account=backend.user,locale=lang;
+  const marker=Symbol();target.historyRequest=marker;
+  const current=()=>target.isConnected&&target.historyRequest===marker&&pid===propertyId&&account===backend.user&&
+    lang===locale&&state.revisions?.[pid]===revision&&(!target.closest('dialog')||target.closest('dialog').open);
+  let cursor='',items=[];
+  const request=async()=>{
+    target.setAttribute('aria-busy','true');
+    target.textContent=rateLabel('正在查询历史记录…','Loading history…','Memuatkan sejarah…');
+    try{
+      do{
+        const page=await backend.auditHistory({...query,propertyId:pid,revision,...(cursor?{cursor}:{})});
+        if(!current())return;
+        if(page.propertyId!==pid||page.kind!==query.kind||page.revision!==revision||!Array.isArray(page.items)||
+           page.items.some(item=>item.propertyId!==pid)||page.nextCursor&&page.nextCursor===cursor)throw Error('stale_revision');
+        items=items.concat(page.items);
+        cursor=page.nextCursor;
+      }while(cursor&&!manual);
+      target.removeAttribute('aria-busy');
+      target.innerHTML=cursor?`<span>${escape(rateLabel('仅显示已加载的记录','Showing loaded entries only','Hanya rekod dimuatkan dipaparkan'))} · ${items.length}</span>
+        <button type="button" data-history-next>${rateLabel('加载更早记录','Load earlier entries','Muat rekod terdahulu')}</button>`:'';
+      if(cursor)target.querySelector('button').onclick=request;
+      show(items,!!cursor);
+    }catch(err){
+      if(!current())return;
+      target.removeAttribute('aria-busy');
+      const stale=err.message==='stale_revision'||[401,403,404,409].includes(err.status);
+      target.innerHTML=`<span role="alert">${stale?
+        rateLabel('数据或权限已变化，请刷新页面后重查。','Data or access changed. Refresh the page to query again.','Data atau akses berubah. Muat semula halaman untuk menyemak.'):
+        rateLabel('未能读取完整历史。','Could not load the full history.','Gagal memuatkan sejarah penuh.')}</span>`+
+        (stale?'':` <button type="button" data-history-retry>${rateLabel('重试','Retry','Cuba lagi')}</button>`);
+      const retry=target.querySelector('button');
+      if(retry)retry.onclick=request;
+    }
+  };
+  request();
+}
+function showPropertyAudit(){
+  const target=$('#content');
+  target.innerHTML=`<section class="panel" data-property-audit><h2>${t('audit')}</h2><div class="table-wrap"><table><thead><tr><th>${t('time')}</th><th>${t('action')}</th><th>ID</th></tr></thead><tbody></tbody></table></div>${historyMessage()}<p class="muted">${t('footer')}</p></section>`;
+  const time=new Intl.DateTimeFormat(lang==='zh'?'zh-CN':lang==='ms'?'ms-MY':'en-GB',{dateStyle:'short',timeStyle:'medium',timeZone:'Asia/Kuala_Lumpur'});
+  const draw=events=>{
+    target.querySelector('tbody').innerHTML=events.map(a=>`<tr><td>${escape(time.format(new Date(a.at)))}</td><td>${escape(t(a.type==='clean'?'cleanAction':a.type==='block'?'blockAction':a.type))}</td><td>${escape((a.orderId||a.resourceId||a.id).slice(0,20))}<small>${escape(a.actor||'')}</small></td></tr>`).join('');
+  };
+  if(needsHistory())loadHistory(target.querySelector('[data-history-status]'),{kind:'property'},draw,{manual:true});
+  else draw(state.audit.filter(a=>a.propertyId===propertyId));
+}
+function associatedEvents(ids,parent){
+  return state.audit.filter(a=>a.propertyId===propertyId&&(
+    parent&&a.reservationId===parent||ids.has(a.orderId)||ids.has(a.fromId)||ids.has(a.toId)||
+    a.stayIds?.some(id=>ids.has(id))||a.settledStayIds?.some(id=>ids.has(id))||
+    a.allocations?.some(item=>ids.has(item.orderId))||a.handledAuditOrders?.some(item=>ids.has(item.orderId))));
+}
+function stayAuditRows(logs){
+  return logs.map(a=>`<tr><td>${escape(a.at)}</td><td>${escape(t(a.type))}</td><td>${escape(a.actor||'local')}</td></tr>`).join('');
+}
+function reservationAuditRows(logs){
+  return logs.map(a=>`<tr><td>${escape(a.at)}</td><td>${escape(a.actor||'')}</td><td>${escape(t(a.type))}</td><td>${escape(a.orderId||'')}</td></tr>`).join('');
+}
+function showFinanceView(kind){
+  const target=$('#content');
+  const {from,to}=financeFilters.get(propertyId+'|'+kind)||{from:businessDate(),to:businessDate()};
+  const movement=kind==='roomMovement'&&isDate(from)&&isDate(to)&&from<=to;
+  if(!needsHistory()||!movement&&kind!=='commission'){
+    target.innerHTML=financialSummary(kind);return;
+  }
+  target.innerHTML='<section class="panel" data-history-report>'+historyMessage()+'</section>';
+  const shell=target.querySelector('[data-history-report]');
+  loadHistory(shell.firstElementChild,movement?{kind:'movement',from,to}:{kind:'commission'},items=>{
+    shell.outerHTML=financialSummary(kind,{...state,audit:items});
+  });
+}
+
 function render() {
   if(view==='calendar'||view==='dailyStays')loadCalendarDisplay();
   const channelToolsOpen = view==='channels' && $('.channel-tools')?.open;
@@ -1123,7 +1199,7 @@ function render() {
   const stat = (label,n,sub) => `<div class="stat"><span>${t(label)}</span><strong>${n}</strong><small>${escape(sub)}</small></div>`;
   const stats = `<div class="stats">${stat('total',resources.length,t('salesAlternatives'))}${stat('booked',active.filter(p=>p.demandId).length,date)}${stat('available',available,t('salesAlternatives'))}${stat('unassigned',orders.filter(o=>o.status==='confirmed'&&!isBoxed(o)&&!o.resourceId).length,t('allocation'))}</div>`;
   if(view==='home') { const scoped=nightAuditState();$('#content').innerHTML=(!scoped.businessDate&&can('business_date_init')?`<section class=panel data-business-date-prompt><p>开始营业前，请确认本店首个营业日（Asia/Kuala_Lumpur）；不会自动夜审。</p><input id=business-date-init type=date value="${localDay(new Date().toISOString())}"><button id=business-date-save>启用今日营业日</button></section>`:'')+dashboardPage(state,propertyId,date,lang,t,currency,can,{items:homeShortcuts(),memoText:memoDrafts.get(propertyId),businessDate:scoped.businessDate,lastAudit:(scoped.nightAudits||[]).slice().sort((a,b)=>b.at.localeCompare(a.at))[0]||null}); }
-  else if(['dataCenter','business','cashflow','comparison','managerDaily','guestLedger','roomCharge','roomBusiness','roomMovement','extraCharge','cancellation','occupants','registration','commission','arLedger','arReports'].includes(view)) { $('#content').innerHTML=financialSummary(view); }
+  else if(['dataCenter','business','cashflow','comparison','managerDaily','guestLedger','roomCharge','roomBusiness','roomMovement','extraCharge','cancellation','occupants','registration','commission','arLedger','arReports'].includes(view)) { showFinanceView(view); }
   else if(['nightAudit','nightAuditSettings'].includes(view)) { $('#content').innerHTML=nightAuditPage(nightAuditState(),propertyId,{t,escape,currency,can,lang,settings:view==='nightAuditSettings'}); }
   else if(view==='parityWorkspace') { $('#content').innerHTML=parityWorkspacePage({state,propertyId,lang,date,escape}); decorateReportFavorites(); }
   else if(view==='customers') { $('#content').innerHTML=customersPage(state,propertyId,t,escape,customerQuery); }
@@ -1172,7 +1248,7 @@ function render() {
   } else if(view==='orders') {
     $('#content').innerHTML=reservationList();
   } else {
-    $('#content').innerHTML = `<section class="panel"><h2>${t('audit')}</h2><div class="table-wrap"><table><thead><tr><th>${t('time')}</th><th>${t('action')}</th><th>ID</th></tr></thead><tbody>${state.audit.filter(a=>a.propertyId===propertyId).map(a=>`<tr><td>${escape(new Date(a.at).toLocaleString(lang==='zh'?'zh-CN':lang==='ms'?'ms-MY':'en-GB',{timeZone:'Asia/Kuala_Lumpur'}))}</td><td>${t(a.type==='clean'?'cleanAction':a.type==='block'?'blockAction':a.type)}</td><td>${escape((a.orderId||a.resourceId||a.id).slice(0,20))}<small>${escape(a.actor||'')}</small></td></tr>`).join('')}</tbody></table></div><p class="muted">${t('footer')}</p></section>`;
+    showPropertyAudit();
   }
   if(view==='channels')$('#content').insertAdjacentHTML('beforeend',`<details class="channel-tools"${channelToolsOpen?' open':''}><summary>${t('channelTools')}</summary><div data-channel-tools></div></details>`);
   const operationsTarget=view==='channels'?$('[data-channel-tools]'):$('#content');
@@ -1486,14 +1562,18 @@ function openDetail(id) {
   const basic=`<section><div class="panel-head"><h2>${escape(o.guest)}</h2><span class="badge">${t(o.source||'direct')} · ${t(o.status)} · ${t(inventoryState(o))}</span></div><dl class="guest-info">${['email','phone','country','guestLanguage'].map(name=>`<div><dt>${t(name)}</dt><dd>${escape(o[name]||'—')}</dd></div>`).join('')}<div><dt>${t('collection')}</dt><dd>${escape(t('collect_'+(o.collection||'hotel')))}</dd></div></dl>${tourismTaxLine(o)}<div class="folio-grid">${[['charge',f.charge],['paid',f.paid],['due',f.due],...(f.transferred?[['ar_post',f.transferred]]:[]),...(f.folioCredit?[['transfer_folio_credit',f.folioCredit]]:[]),['deposit',f.deposit]].map(([k,v])=>`<div><span>${t(k)}</span><strong>${currency(v)}</strong></div>`).join('')}</div><section class="stay-card"><h3>${t('stayInfo')}</h3><strong>${escape(resource?.label||t('unassigned'))}</strong><p>${o.start} → ${o.end} · ${o.hourly?o.hourly.hours+' h':f.nights+' '+t('nights')}</p><p>${o.hourly?'钟点房费（MYR）':t('nightly')}: ${currency(o.hourly?f.charge:o.nightly||0)} · ${t(o.status)}</p></section>${o.roomSegments?'<ul data-room-segments>'+o.roomSegments.map(p=>'<li>'+p.start+' → '+p.end+' · '+escape(state.resources.find(r=>r.id===p.resourceId)?.label||'—')+'</li>').join('')+'</ul>':''}${allocation}<h3>${t('channelNotes')}</h3><p class="text-block">${escape(o.channelNotes||'—')}</p><h3>${t('notes')}</h3><p class="text-block">${escape(o.notes||'—')}</p>${o.reservationId?`<button id="back-reservation">${t('backReservation')}</button><h3>${t('occupants')}</h3><p>${(o.occupants||[]).map(p=>escape(p.name||'—')+' · '+t(p.gender)).join(' / ')}</p><details><summary>${t('dailyRates')}</summary><div class="table-wrap"><table><tbody>${(o.nightlyRates||[]).map(r=>`<tr><td>${r.date}</td><td>${currency(r.amount)}</td></tr>`).join('')}</tbody></table></div></details><h3>${t('extraCharge')}</h3>${(o.extraCharges||[]).map(r=>`<p>${escape(r.name)} · ${r.quantity} × ${currency(r.unitAmount)} ${r.kind==='discount'?'−':'+'}</p>`).join('')}`:''}${editForm}<dl class="order-meta"><dt>ID</dt><dd>${escape(staffReportValue('orderId',o.id,state,lang))}</dd><dt>${t('createdAt')}</dt><dd>${escape(o.createdAt||'—')}</dd><dt>${t('createdBy')}</dt><dd>${escape(o.createdBy||'—')}</dd></dl></section>`;
   const closing='<section><h3>'+t(o.folioClosed?'folioClosed':f.due===0&&f.deposit===0?'folioReadyToClose':'folioOpen')+'</h3>'+ (o.folioClosed?'<form id="reopen-folio-form"><label>'+t('folioReopenReason')+'<input name="reason" required maxlength="500"></label><label><input name="confirmed" type="checkbox" required>'+t('reopenConfirm')+'</label><button '+(can('reopen_folio')?'':'disabled')+'>'+t('reopenFolio')+'</button></form>':'<form id="settle-form"><p>'+t('settleNote')+'</p><label><input name="confirmed" type="checkbox" required>'+t('settleConfirm')+'</label><button '+(can('settle')&&settlementBalance.due===0&&settlementBalance.deposit===0?'':'disabled')+'>'+t('settle')+'</button></form>')+'</section>';
   const bill=`${can('ar_post')&&can('ar_report_view')?arPostForm(state,o,{t,currency,totals:f}):''}${o.splitBills||(!o.folioClosed&&!o.folioTransfers?.length&&!isBoxed(o)&&can("settle_split"))?splitBillPanel(o,f):""}${o.splitBills?"":closing}<div class="folio-grid">${[['charge',f.charge],['paid',f.paid],['due',f.due],...(f.transferred?[['ar_post',f.transferred]]:[]),...(f.folioCredit?[['transfer_folio_credit',f.folioCredit]]:[]),['deposit',f.deposit]].map(([k,v])=>`<div><span>${t(k)}</span><strong>${currency(v)}</strong></div>`).join('')}</div><p class="muted">${t('billExplanation')}</p><form id="payment-form">${o.splitBills?`<label>${t("splitBill")}<select name="billId"><option value="">—</option>${o.splitBills.filter(b=>!b.closedBy).map(b=>`<option value="${escape(b.id)}">${escape(b.label)}</option>`).join("")}</select></label>`:""}<h3>${t('transactions')}</h3><p class="muted">${t('financialNote')}</p><div class="pay-lines"><div class="form-row pay-line"><label>${t('kind')}<select name="kind">${opts(['payment','refund','deposit_in','deposit_out'])}</select></label>${currencySelectFor()}<label>${t('amount')}<input name="amount" type="number" min="0.01" max="1000000" step="0.01" required><small class="fx-hint"></small></label><label>${t('method')}<select name="method" required>${paymentOptions()}${corporateOptionsFor()}</select></label><button type="button" class="pay-remove" data-pay-remove hidden aria-label="${escape(t('cancel'))}">×</button></div></div><button type="button" class="pay-add" data-pay-add ${can('payment')&&!o.folioClosed?'':'disabled'}>＋ ${escape({zh:'再加一笔',en:'Add another line',ms:'Tambah baris'}[lang]||'Add another line')}</button>${corporateSelectFor()}<label>${t('notes')}<input name="note" maxlength="500"></label><label>${t('reference')}<input name="reference" maxlength="100"></label><button class="primary" ${can('payment')&&!o.folioClosed?'':'disabled'}>${t('record')}</button></form><div class="table-wrap"><table><thead><tr>${['time','kind','amount','method','notes'].map(k=>`<th>${t(k)}</th>`).join('')}</tr></thead><tbody>${(o.transactions||[]).map(p=>`<tr><td>${escape(p.at.slice(0,16))} UTC</td><td>${t(p.kind)}</td><td>${currency(p.amount)}${p.currency?`<small class="muted"> (${escape(p.currency)} ${(p.foreignAmount/100).toFixed(2)})</small>`:''}</td><td>${p.methodName?escape(p.methodName)+' <small class="muted">('+t(p.method)+')</small>':t(p.method)}</td><td>${escape(p.note||'')}<small>${escape(p.reference||'')}</small></td></tr>`).join('')}</tbody></table></div>`;
-  const logs=state.audit.filter(a=>a.propertyId===propertyId&&(a.orderId===id||a.stayIds?.includes(id)));
-  const audit=`${renderFolioHistory(o,{t,currency})}<p class="muted">${t('auditLimit')}</p><div class="table-wrap"><table><thead><tr><th>${t('time')}</th><th>${t('action')}</th><th>${t('createdBy')}</th></tr></thead><tbody>${logs.map(a=>`<tr><td>${escape(a.at)}</td><td>${escape(t(a.type))}</td><td>${escape(a.actor||'local')}</td></tr>`).join('')}</tbody></table></div><h3>${t('inventoryHistory')}</h3><ul>${(o.inventoryHistory||[]).map(h=>`<li>${escape(h.at)} · ${t(h.action==='boxed'?'boxed':'reserved')} · ${escape(h.actor)} · ${escape(h.reason)}</li>`).join('')}</ul><h3>${t('assign')}</h3><ul>${(o.history||[]).map(h=>`<li>${escape(h.from||'—')} → ${escape(h.to)} · ${escape(h.at||'')}</li>`).join('')}</ul>`;
+  const logs=needsHistory()?[]:associatedEvents(new Set([id]));
+  const audit=`${renderFolioHistory(o,{t,currency})}<p class="muted">${t('auditLimit')}</p>${historyMessage()}<div class="table-wrap"><table><thead><tr><th>${t('time')}</th><th>${t('action')}</th><th>${t('createdBy')}</th></tr></thead><tbody data-stay-audit>${stayAuditRows(logs)}</tbody></table></div><h3>${t('inventoryHistory')}</h3><ul>${(o.inventoryHistory||[]).map(h=>`<li>${escape(h.at)} · ${t(h.action==='boxed'?'boxed':'reserved')} · ${escape(h.actor)} · ${escape(h.reason)}</li>`).join('')}</ul><h3>${t('assign')}</h3><ul>${(o.history||[]).map(h=>`<li>${escape(h.from||'—')} → ${escape(h.to)} · ${escape(h.at||'')}</li>`).join('')}</ul>`;
   const channel=`<h3>${t('channelInfo')}</h3><dl class="order-meta"><dt>${t('source')}</dt><dd>${escape(t(o.source||'direct'))}</dd><dt>${t('channelOrderId')}</dt><dd>${escape(o.channelOrderId||'—')}</dd></dl><p class="muted">${t('channelNotConnected')}</p><h3>${t('channelNotes')}</h3><p class="text-block">${escape(o.channelNotes||'—')}</p>`;
   let policyPreview='';try{const preview=previewCancellation(o,new Date().toISOString());policyPreview='<p>'+escape(rateLabel('订单政策快照','Booked policy snapshot','Polisi tempahan'))+': '+escape(o.cancellationPolicy?.kind||'manual')+' · '+(preview.fee===null?escape(rateLabel('人工核定费用','Manually confirm fee','Sahkan caj manual')):escape(currency(preview.fee)))+(preview.deadline?' · '+escape(preview.deadline):'')+'</p><p class="muted">'+escape(rateLabel('仅房费政策预览；附加消费需另核定，不会自动取消、收款或退款。','Room-fee policy preview only; confirm extras separately. No automatic cancellation, charge or refund.','Pratonton polisi caj bilik sahaja; semak caj tambahan berasingan. Tiada pembatalan atau bayaran automatik.'))+'</p>';}catch{policyPreview='<p>'+escape(rateLabel('政策预览不可用，请人工核定。','Policy preview unavailable; confirm manually.','Pratonton polisi tiada; sahkan manual.'))+'</p>';}
   const cancellation=o.status==='confirmed'&&!o.folioClosed?`<details><summary>${t('cancel')}</summary><form id="cancel-form">${policyPreview}<p class="muted">${t('cancelNote')}</p>${cancelRoomPicker(o)}<label>${t('reason')}<input name="reason" required maxlength="500"></label><label>${t('finalCharge')}<input name="finalCharge" type="number" min="0" max="1000000" step="0.01" required></label><button ${can('cancel')?'':'disabled'}>${t('cancel')}</button></form></details>`:'';
   const undo={checked_in:['undo_checkin','checkin'],checked_out:['undo_checkout','checkout'],cancelled:['restore_cancel','cancel']}[o.status];
   $('#detail-body').innerHTML=`<div class="detail-head"><div role="tablist" aria-label="${t('details')}">${[['details','details'],['bill','billInfo'],['audit','audit'],['channel','channelInfo']].map(([key,label])=>`<button role="tab" id="detail-tab-${key}" aria-selected="${key===detailTab}" aria-controls="detail-panel" data-detail-tab="${key}" tabindex="${key===detailTab?0:-1}">${t(label)}</button>`).join('')}</div><button id="detail-close" aria-label="${t('close')}">×</button></div><div id="detail-error" role="alert"></div><div class="detail-scroll" id="detail-panel" role="tabpanel" aria-labelledby="detail-tab-${detailTab}">${o.external?`<p class="external-mirror" data-external-mirror>${escape(rateLabel('来自 SmartOrder · 订单号 ','From SmartOrder · order ','Dari SmartOrder · pesanan ')+o.external.orderNum+(o.external.channel?' · '+o.external.channel:'')+' · '+(o.external.released?rateLabel('已转为 JOVIAN 本地订单','converted to a JOVIAN stay','kini tempahan JOVIAN'):rateLabel('改期、改价、取消请在 SmartOrder 操作；入住、退房、收款、同房型换房在这里办理','change dates, price or cancel in SmartOrder; check-in, check-out, payments and same-type room moves are done here','tukar tarikh/harga/batal di SmartOrder; daftar masuk, keluar dan bayaran di sini')))}${o.external.conflict?`<br><strong class="external-conflict">${escape(rateLabel('⚠ SmartOrder 显示这张单已取消，但客人已在 JOVIAN 办理入住，请核对后在 SmartOrder 处理','⚠ SmartOrder shows this cancelled, but the guest is checked in here. Check and fix it in SmartOrder','⚠ SmartOrder menunjukkan batal tetapi tetamu sudah daftar masuk'))}</strong>`:''}</p>`:''}${o.hourly?'<p data-hourly-stay>'+escape(o.hourly.usageDate+' '+o.hourly.startTime+' → '+o.hourly.endTime+' · '+o.hourly.hours+'h · ')+rateLabel('按小时段占库存和计费；不可在普通改期中重报价。','Whole day inventory protection, hourly pricing; no repricing in the ordinary date editor.','Perlindungan inventori sehari, harga jam; tiada harga semula dalam editor tarikh biasa.')+'</p>':''}${{details:basic,bill,audit,channel}[detailTab]}${detailTab==='details'?cancellation:''}</div><div class="detail-footer"><div class="detail-footer-secondary"><details class="detail-more"><summary>${t('moreActions')} ⌃</summary><div class="detail-more-menu">${undo?`<button data-stay-reversal="${undo[0]}" ${can(undo[1])?'':'disabled'}>${t(undo[0])}</button>`:''}${o.status==='confirmed'?`<button id="detail-box" ${can(isBoxed(o)?'restore_stays':'box_stays')&&!o.locked&&(isBoxed(o)||!o.folioClosed&&!o.splitBills&&!o.arMoves?.length&&!o.folioTransfers?.length)?'':'disabled'}>${t(isBoxed(o)?'restore_stays':'box_stays')}</button>`:''}<button data-internal-invoice="${escape(id)}">${parityLabel('invoice',lang)}</button><button data-issue-invoice="${escape(id)}">${rateLabel('开具发票','Issue invoice','Keluarkan invois')}</button><button data-reservation-history="${escape(id)}">${rateLabel('整单住宿与日志','Reservation stays and history','Penginapan dan sejarah tempahan')}</button><button data-stay-preview="scheduled">${t('scheduled')}</button><button id="print-order" data-stay-preview="print">${t('printCenter')}</button><button data-stay-smart-lock ${can('smart_lock_passcodes')?'':'disabled'}>${t('smartLockList')}</button><button data-stay-preview="self-checkin">${t('selfCheckinPreview')}</button></div></details><button data-detail-go="details">${t('editOrder')}</button></div><div class="detail-footer-primary">${o.status==='checked_in'?`<button data-detail-go="details">${t('extendStay')}</button>${button('checkout',id)}<button data-detail-go="bill">${t('cashier')}</button><button class="primary" data-settle-flow="${escape(id)}" ${can('checkout')?'':'disabled'}>${t('settleOrder')}</button>`:`<button data-detail-go="bill">${t(o.status==='checked_out'&&!o.folioClosed?'cashier':'billInfo')}</button>${!finished&&!isBoxed(o)?button(o.status==='confirmed'?'checkin':'checkout',id):''}${o.status==='checked_out'&&!o.folioClosed?`<button class="primary" data-settle-flow="${escape(id)}">${t('settleOrder')}</button>`:''}`}</div></div>`;
   $('#detail-close').onclick=()=>$('#detail-dialog').close();
+  if(detailTab==='audit'&&needsHistory()){
+    const target=$('#detail-panel [data-stay-audit]');
+    loadHistory($('#detail-panel [data-history-status]'),{kind:'stay',orderId:id},items=>{target.innerHTML=stayAuditRows(items);});
+  }
   const act=async command=>{try{await commit({...command,orderId:id});openDetail(id);autoPrintAfter(command.type,id);}catch(e){$('#detail-error').textContent=errorText(e);}};
   $('#detail-body').onclick=e=>{
     const tab=e.target.closest('[data-detail-tab]'),go=e.target.closest('[data-detail-go]'),action=e.target.closest('[data-action]');
@@ -1790,9 +1870,9 @@ $('#login-form').onsubmit=async e=>{
 $('#refresh').onclick=async()=>{try{await refreshShared();}catch(e){$('#message').textContent=errorText(e);if(e.status===401)showLogin();}};
 $('#logout').onclick=async()=>{if(!leaveDialogs()){$('#message').textContent=t('busy');return;}try{await backend.logout();state=seed();memoDrafts.clear();composer.close();$('#detail-dialog').close();$('#order-dialog').close();$('#property-dialog').close();$('#utility-dialog').close();showLogin();}catch(e){$('#message').textContent=errorText(e);}};
 for(const [language,values] of Object.entries({
- zh:{'':'使用默认色',all:'全部',tripcom:'Trip.com',previous:'上一段',next:'下一段',singleDay:'单日房态',quickOrder:'快速下单',orderBox:'待分房预订',displaySettings:'显示设置',legend:'图例说明',batchOperations:'批量清洁／开关房',viewStart:'日历开始日期',backToBusiness:'回到营业日期',calendarSearch:'姓名、邮箱、手机、订单号、备注',filters:'筛选',resetFilters:'重置筛选',salesGroup:'销售分组',dailyAvailable:'独立可售（房／床／整套）',sharedOccupied:'共用空间已占',noMatchingResources:'没有符合筛选的房间或床位。',holdExplanation:'未人工分配的订单已占用内部预留容量，以虚线显示；不是额外可售库存。',stayInfo:'住宿信息',nights:'晚',email:'邮箱',phone:'手机号码',country:'国家／地区',guestLanguage:'客人语言',channelOrderId:'渠道订单号（手工参考）',channelNotes:'渠道备注（手工记录）',specialColor:'订单特殊色',peach:'浅橙',blue:'玫瑰粉',green:'浅绿',violet:'浅紫',createdAt:'创建时间',createdBy:'操作员',lockRoom:'锁定房间',unlockRoom:'解锁房间',billInfo:'账单信息',channelInfo:'渠道信息',print:'打印当前标签',billExplanation:'住宿费用、净实收和押金分别核算。这里是测试收付记录，未连接银行或会计总账；取消不自动退款。',auditLimit:'仅显示本账号可见的最近500条门店记录中与此单有关的操作；换房操作记录不代表按日期分段库存。',channelNotConnected:'尚未接通渠道。来源、渠道号和备注均为本系统记录，不表示已同步或收到OTA款项。',legendExplanation:'以下为JOVIAN当前图例；SmartOrder完整图例尚未验证。订单状态以文字和边框标识，底色可另行指定。',colorExplanation:'订单特殊色只用于标记，不改变入住、付款或库存状态。',windowDays:'显示天数',groupBy:'分组方式',physicalRoom:'物理房间',compactRows:'紧凑行高',bulkExplanation:'仅修改勾选的测试房床，整批成功或整批回退。存在在住客人时拒绝清洁变更及关房，不会挤掉已分配预订。',bulkDateExplanation:'日期区间只用于开关房；结束日期不包含在内。置脏净修改的是当前清洁状态。',markDirty:'置脏',closeRooms:'停用房床',openRooms:'开放所选日期',selectAll:'选择本店全部房床',confirmBulk:'确认执行所选测试操作',bulk_clean:'批量置脏净',bulk_block:'批量停用',bulk_unblock:'批量开放'},
- en:{'':'Default color',all:'All',tripcom:'Trip.com',previous:'Previous',next:'Next',singleDay:'Single day',quickOrder:'Quick reservation',orderBox:'Unassigned reservations',displaySettings:'Display settings',legend:'Legend',batchOperations:'Bulk cleaning / blocks',viewStart:'Calendar starts',backToBusiness:'Business date',calendarSearch:'Name, email, phone, reference or notes',filters:'Filters',resetFilters:'Reset filters',salesGroup:'Sales group',dailyAvailable:'Available individually (rooms / beds / suites)',sharedOccupied:'Shared space occupied',noMatchingResources:'No matching rooms or beds.',holdExplanation:'Unassigned reservations already consume internal capacity. Dashed holds are not extra availability.',stayInfo:'Accommodation',nights:'nights',email:'Email',phone:'Phone',country:'Country / region',guestLanguage:'Guest language',channelOrderId:'Channel reference (manual)',channelNotes:'Channel notes (manual)',specialColor:'Reservation color',peach:'Peach',blue:'Rose',green:'Green',violet:'Violet',createdAt:'Created',createdBy:'Operator',lockRoom:'Lock room',unlockRoom:'Unlock room',billInfo:'Billing',channelInfo:'Channel information',print:'Print current tab',billExplanation:'Accommodation, net payments and deposits are separate. Test records only; no banking or general ledger connection. Cancellation does not refund automatically.',auditLimit:'Related entries from the latest 500 property events visible to this account. Move logs do not represent dated allocation segments.',channelNotConnected:'No channel connection. Source, reference and notes are local records, not proof of synchronization or OTA settlement.',legendExplanation:'Current JOVIAN legend. SmartOrder’s full legend is unverified. Text and borders indicate state; the fill may be customized.',colorExplanation:'Custom color does not change occupancy, payment or inventory state.',windowDays:'Visible days',groupBy:'Group by',physicalRoom:'Physical room',compactRows:'Compact rows',bulkExplanation:'Selected test units only. All changes commit or roll back together. In-house units reject cleaning changes and blocks; fixed reservations are never displaced.',bulkDateExplanation:'Dates apply only to blocks / releases, excluding the end date. Cleaning changes the current state.',markDirty:'Mark dirty',closeRooms:'Block units',openRooms:'Release selected dates',selectAll:'Select all property units',confirmBulk:'Confirm selected test action',bulk_clean:'Bulk cleaning',bulk_block:'Bulk block',bulk_unblock:'Bulk release'},
- ms:{'':'Warna lalai',all:'Semua',tripcom:'Trip.com',previous:'Sebelumnya',next:'Seterusnya',singleDay:'Satu hari',quickOrder:'Tempahan pantas',orderBox:'Tempahan belum ditetapkan',displaySettings:'Tetapan paparan',legend:'Petunjuk',batchOperations:'Pembersihan / sekatan pukal',viewStart:'Mula kalendar',backToBusiness:'Tarikh operasi',calendarSearch:'Nama, e-mel, telefon, rujukan atau nota',filters:'Penapis',resetFilters:'Tetap semula penapis',salesGroup:'Kumpulan jualan',dailyAvailable:'Tersedia sendiri (bilik / katil / suite)',sharedOccupied:'Ruang kongsi diduduki',noMatchingResources:'Tiada bilik atau katil sepadan.',holdExplanation:'Tempahan belum ditetapkan telah menggunakan kapasiti dalaman. Pegangan putus bukan kapasiti tambahan.',stayInfo:'Maklumat penginapan',nights:'malam',email:'E-mel',phone:'Telefon',country:'Negara / wilayah',guestLanguage:'Bahasa tetamu',channelOrderId:'Rujukan saluran (manual)',channelNotes:'Nota saluran (manual)',specialColor:'Warna tempahan',peach:'Pic',blue:'Ros',green:'Hijau',violet:'Ungu',createdAt:'Dicipta',createdBy:'Pengendali',lockRoom:'Kunci bilik',unlockRoom:'Buka kunci bilik',billInfo:'Maklumat bil',channelInfo:'Maklumat saluran',print:'Cetak tab semasa',billExplanation:'Caj, bayaran bersih dan deposit diasingkan. Rekod ujian sahaja; tiada sambungan bank atau lejar am. Pembatalan tidak memulangkan wang secara automatik.',auditLimit:'Rekod berkaitan daripada 500 aktiviti hartanah terkini yang boleh dilihat akaun ini. Log pindah bukan segmen penetapan bertarikh.',channelNotConnected:'Tiada sambungan saluran. Sumber, rujukan dan nota ialah rekod setempat, bukan bukti penyegerakan atau penyelesaian OTA.',legendExplanation:'Petunjuk JOVIAN semasa. Petunjuk penuh SmartOrder belum disahkan. Teks dan sempadan menunjukkan status; warna latar boleh diubah.',colorExplanation:'Warna khas tidak mengubah status penginapan, bayaran atau inventori.',windowDays:'Bilangan hari',groupBy:'Kumpul mengikut',physicalRoom:'Bilik fizikal',compactRows:'Baris padat',bulkExplanation:'Unit ujian dipilih sahaja. Semua perubahan berjaya atau dibatalkan bersama. Unit yang diduduki menolak perubahan pembersihan dan sekatan; tempahan tetap tidak dipindah.',bulkDateExplanation:'Tarikh hanya untuk sekatan / pelepasan, tidak termasuk tarikh akhir. Pembersihan mengubah keadaan semasa.',markDirty:'Tanda kotor',closeRooms:'Sekat unit',openRooms:'Buka tarikh dipilih',selectAll:'Pilih semua unit hartanah',confirmBulk:'Sahkan tindakan ujian dipilih',bulk_clean:'Pembersihan pukal',bulk_block:'Sekatan pukal',bulk_unblock:'Pelepasan pukal'}
+ zh:{'':'使用默认色',all:'全部',tripcom:'Trip.com',previous:'上一段',next:'下一段',singleDay:'单日房态',quickOrder:'快速下单',orderBox:'待分房预订',displaySettings:'显示设置',legend:'图例说明',batchOperations:'批量清洁／开关房',viewStart:'日历开始日期',backToBusiness:'回到营业日期',calendarSearch:'姓名、邮箱、手机、订单号、备注',filters:'筛选',resetFilters:'重置筛选',salesGroup:'销售分组',dailyAvailable:'独立可售（房／床／整套）',sharedOccupied:'共用空间已占',noMatchingResources:'没有符合筛选的房间或床位。',holdExplanation:'未人工分配的订单已占用内部预留容量，以虚线显示；不是额外可售库存。',stayInfo:'住宿信息',nights:'晚',email:'邮箱',phone:'手机号码',country:'国家／地区',guestLanguage:'客人语言',channelOrderId:'渠道订单号（手工参考）',channelNotes:'渠道备注（手工记录）',specialColor:'订单特殊色',peach:'浅橙',blue:'玫瑰粉',green:'浅绿',violet:'浅紫',createdAt:'创建时间',createdBy:'操作员',lockRoom:'锁定房间',unlockRoom:'解锁房间',billInfo:'账单信息',channelInfo:'渠道信息',print:'打印当前标签',billExplanation:'住宿费用、净实收和押金分别核算。这里是测试收付记录，未连接银行或会计总账；取消不自动退款。',auditLimit:'本店此住宿项的可见操作，换房记录不代表按日期分段库存。',channelNotConnected:'尚未接通渠道。来源、渠道号和备注均为本系统记录，不表示已同步或收到OTA款项。',legendExplanation:'以下为JOVIAN当前图例；SmartOrder完整图例尚未验证。订单状态以文字和边框标识，底色可另行指定。',colorExplanation:'订单特殊色只用于标记，不改变入住、付款或库存状态。',windowDays:'显示天数',groupBy:'分组方式',physicalRoom:'物理房间',compactRows:'紧凑行高',bulkExplanation:'仅修改勾选的测试房床，整批成功或整批回退。存在在住客人时拒绝清洁变更及关房，不会挤掉已分配预订。',bulkDateExplanation:'日期区间只用于开关房；结束日期不包含在内。置脏净修改的是当前清洁状态。',markDirty:'置脏',closeRooms:'停用房床',openRooms:'开放所选日期',selectAll:'选择本店全部房床',confirmBulk:'确认执行所选测试操作',bulk_clean:'批量置脏净',bulk_block:'批量停用',bulk_unblock:'批量开放'},
+ en:{'':'Default color',all:'All',tripcom:'Trip.com',previous:'Previous',next:'Next',singleDay:'Single day',quickOrder:'Quick reservation',orderBox:'Unassigned reservations',displaySettings:'Display settings',legend:'Legend',batchOperations:'Bulk cleaning / blocks',viewStart:'Calendar starts',backToBusiness:'Business date',calendarSearch:'Name, email, phone, reference or notes',filters:'Filters',resetFilters:'Reset filters',salesGroup:'Sales group',dailyAvailable:'Available individually (rooms / beds / suites)',sharedOccupied:'Shared space occupied',noMatchingResources:'No matching rooms or beds.',holdExplanation:'Unassigned reservations already consume internal capacity. Dashed holds are not extra availability.',stayInfo:'Accommodation',nights:'nights',email:'Email',phone:'Phone',country:'Country / region',guestLanguage:'Guest language',channelOrderId:'Channel reference (manual)',channelNotes:'Channel notes (manual)',specialColor:'Reservation color',peach:'Peach',blue:'Rose',green:'Green',violet:'Violet',createdAt:'Created',createdBy:'Operator',lockRoom:'Lock room',unlockRoom:'Unlock room',billInfo:'Billing',channelInfo:'Channel information',print:'Print current tab',billExplanation:'Accommodation, net payments and deposits are separate. Test records only; no banking or general ledger connection. Cancellation does not refund automatically.',auditLimit:'Visible operations for this stay at this property. Move logs do not represent dated allocation segments.',channelNotConnected:'No channel connection. Source, reference and notes are local records, not proof of synchronization or OTA settlement.',legendExplanation:'Current JOVIAN legend. SmartOrder’s full legend is unverified. Text and borders indicate state; the fill may be customized.',colorExplanation:'Custom color does not change occupancy, payment or inventory state.',windowDays:'Visible days',groupBy:'Group by',physicalRoom:'Physical room',compactRows:'Compact rows',bulkExplanation:'Selected test units only. All changes commit or roll back together. In-house units reject cleaning changes and blocks; fixed reservations are never displaced.',bulkDateExplanation:'Dates apply only to blocks / releases, excluding the end date. Cleaning changes the current state.',markDirty:'Mark dirty',closeRooms:'Block units',openRooms:'Release selected dates',selectAll:'Select all property units',confirmBulk:'Confirm selected test action',bulk_clean:'Bulk cleaning',bulk_block:'Bulk block',bulk_unblock:'Bulk release'},
+ ms:{'':'Warna lalai',all:'Semua',tripcom:'Trip.com',previous:'Sebelumnya',next:'Seterusnya',singleDay:'Satu hari',quickOrder:'Tempahan pantas',orderBox:'Tempahan belum ditetapkan',displaySettings:'Tetapan paparan',legend:'Petunjuk',batchOperations:'Pembersihan / sekatan pukal',viewStart:'Mula kalendar',backToBusiness:'Tarikh operasi',calendarSearch:'Nama, e-mel, telefon, rujukan atau nota',filters:'Penapis',resetFilters:'Tetap semula penapis',salesGroup:'Kumpulan jualan',dailyAvailable:'Tersedia sendiri (bilik / katil / suite)',sharedOccupied:'Ruang kongsi diduduki',noMatchingResources:'Tiada bilik atau katil sepadan.',holdExplanation:'Tempahan belum ditetapkan telah menggunakan kapasiti dalaman. Pegangan putus bukan kapasiti tambahan.',stayInfo:'Maklumat penginapan',nights:'malam',email:'E-mel',phone:'Telefon',country:'Negara / wilayah',guestLanguage:'Bahasa tetamu',channelOrderId:'Rujukan saluran (manual)',channelNotes:'Nota saluran (manual)',specialColor:'Warna tempahan',peach:'Pic',blue:'Ros',green:'Hijau',violet:'Ungu',createdAt:'Dicipta',createdBy:'Pengendali',lockRoom:'Kunci bilik',unlockRoom:'Buka kunci bilik',billInfo:'Maklumat bil',channelInfo:'Maklumat saluran',print:'Cetak tab semasa',billExplanation:'Caj, bayaran bersih dan deposit diasingkan. Rekod ujian sahaja; tiada sambungan bank atau lejar am. Pembatalan tidak memulangkan wang secara automatik.',auditLimit:'Aktiviti penginapan ini yang boleh dilihat di premis ini. Log pindah bukan segmen penetapan bertarikh.',channelNotConnected:'Tiada sambungan saluran. Sumber, rujukan dan nota ialah rekod setempat, bukan bukti penyegerakan atau penyelesaian OTA.',legendExplanation:'Petunjuk JOVIAN semasa. Petunjuk penuh SmartOrder belum disahkan. Teks dan sempadan menunjukkan status; warna latar boleh diubah.',colorExplanation:'Warna khas tidak mengubah status penginapan, bayaran atau inventori.',windowDays:'Bilangan hari',groupBy:'Kumpul mengikut',physicalRoom:'Bilik fizikal',compactRows:'Baris padat',bulkExplanation:'Unit ujian dipilih sahaja. Semua perubahan berjaya atau dibatalkan bersama. Unit yang diduduki menolak perubahan pembersihan dan sekatan; tempahan tetap tidak dipindah.',bulkDateExplanation:'Tarikh hanya untuk sekatan / pelepasan, tidak termasuk tarikh akhir. Pembersihan mengubah keadaan semasa.',markDirty:'Tanda kotor',closeRooms:'Sekat unit',openRooms:'Buka tarikh dipilih',selectAll:'Pilih semua unit hartanah',confirmBulk:'Sahkan tindakan ujian dipilih',bulk_clean:'Pembersihan pukal',bulk_block:'Sekatan pukal',bulk_unblock:'Pelepasan pukal'}
 }))Object.assign(words[language],values);
 for(const language of Object.keys(words))Object.assign(words[language],catalogWords[language],calendarActionWords[language],communicationWords[language],checkinWords[language],nightAuditWords[language]);
 Object.assign(words.zh,{salesAlternatives:'独立销售选项，整套与子房不可相加'});
@@ -1896,9 +1976,9 @@ const referenceTools={
 };
 for(const [locale,labels] of Object.entries(referenceTools))Object.assign(words[locale],labels);
 
-function roomStatusRows(){
+function roomStatusRows(events){
   const resources=state.resources.filter(r=>r.propertyId===propertyId);
-  return state.audit.filter(event=>event.propertyId===propertyId).flatMap(event=>{
+  return events.filter(event=>event.propertyId===propertyId).flatMap(event=>{
     let rows=event.roomStatusRows;
     if(!rows){
       const type=event.type;
@@ -1928,20 +2008,46 @@ function roomStatusRows(){
 }
 
 function showRoomLogs(){
-  const rows=roomStatusRows();
   const filters=[['room','roomNo'],['action','operation'],['operator','createdBy']];
   const actions=['blocked','open','clean','dirty','out_of_service'];
-  const values={room:[...new Set(rows.map(r=>r.roomLabel).filter(Boolean))].sort(),action:actions,operator:[...new Set(rows.map(r=>r.actor).filter(Boolean))].sort()};
   const headings=['roomTypeName','roomNo','operation','startTime','endTime','notes','createdBy','operationTime'];
-  openUtility('roomLogs',`<section data-room-status-logs><p>${t('roomLogLimit')}</p><div class="order-filters"><label>${t('logDate')}<input name="date" type="date"></label>${filters.map(([name,label])=>`<label>${t(label)}<select name="${name}"><option value="">${t('all')}</option>${values[name].map(value=>`<option value="${escape(value)}">${escape(name==='action'?t('log_'+value):value)}</option>`).join('')}</select></label>`).join('')}</div><div class="table-wrap"><table><thead><tr>${headings.map(key=>`<th>${t(key)}</th>`).join('')}</tr></thead><tbody></tbody></table></div></section>`);
+  openUtility('roomLogs',`<section data-room-status-logs><p>${t('roomLogLimit')}</p><div class="order-filters"><label>${t('logDate')}<input name="date" type="date"></label>${filters.map(([name,label])=>`<label>${t(label)}<select name="${name}"></select></label>`).join('')}</div><div class="table-wrap"><table><thead><tr>${headings.map(key=>`<th>${t(key)}</th>`).join('')}</tr></thead><tbody></tbody></table></div>${historyMessage()}</section>`);
   const panel=$('[data-room-status-logs]');
+  const field=name=>panel.querySelector('[name="'+name+'"]');
   const dateFormatter=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kuala_Lumpur'});
-  const update=()=>{
-    const value=name=>panel.querySelector('[name="'+name+'"]').value;
-    const visible=rows.filter(row=>(!value('room')||row.roomLabel===value('room'))&&(!value('action')||row.action===value('action'))&&(!value('operator')||row.actor===value('operator'))&&(!value('date')||row.at&&Number.isFinite(Date.parse(row.at))&&dateFormatter.format(new Date(row.at))===value('date')));
-    panel.querySelector('tbody').innerHTML=visible.map(row=>`<tr>${[row.roomTypeName,row.roomLabel,t('log_'+row.action),row.start,row.end,row.note,row.actor,row.at].map(field=>`<td>${escape(field||'—')}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="8">${t('empty')}</td></tr>`;
+  const stamp=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kuala_Lumpur',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  const clock=at=>at&&Number.isFinite(Date.parse(at))?dateFormatter.format(new Date(at))+' '+stamp.format(new Date(at)):'—';
+  let rows=[],key=null;
+  const draw=()=>{
+    const date=field('date').value;
+    const visible=rows.filter(row=>!filters.some(([name])=>field(name).value&&field(name).value!==row[{room:'roomLabel',operator:'actor',action:'action'}[name]])&&
+      (!date||clock(row.at).slice(0,10)===date));
+    panel.querySelector('tbody').innerHTML=visible.map(row=>`<tr>${[row.roomTypeName,row.roomLabel,t('log_'+row.action),row.start,row.end,row.note,row.actor,clock(row.at)].map(value=>`<td>${escape(value||'—')}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="8">${t('empty')}</td></tr>`;
   };
-  panel.oninput=update;panel.onchange=update;update();
+  const show=events=>{
+    rows=roomStatusRows(events);
+    const values={room:rows.map(r=>r.roomLabel),operator:rows.map(r=>r.actor),action:actions};
+    for(const [name] of filters){
+      const select=field(name),picked=select.value;
+      const available=[...new Set([...values[name],picked].filter(Boolean))];
+      if(name!=='action')available.sort();
+      select.innerHTML=`<option value="">${t('all')}</option>`+available.map(value=>`<option value="${escape(value)}">${escape(name==='action'?t('log_'+value):value)}</option>`).join('');
+      select.value=picked;
+    }
+    draw();
+  };
+  const update=()=>{
+    const date=field('date').value;
+    const manual=!date&&!filters.some(([name])=>field(name).value);
+    const next=date|| (manual?'recent':'filtered');
+    if(!needsHistory()||next===key){draw();return;}
+    key=next;
+    panel.querySelector('tbody').innerHTML='';
+    loadHistory(panel.querySelector('[data-history-status]'),{kind:'roomStatus',...(date?{from:date,to:date}:{})},show,{manual});
+  };
+  panel.oninput=panel.onchange=update;
+  show(needsHistory()?[]:state.audit);
+  if(needsHistory())update();
 }
 
 const lockWords={
@@ -2292,7 +2398,7 @@ $('#content').addEventListener('click',event=>{
 });
 const financeFilters=new Map();
 const arSelection=new Map();
-function financialSummary(kind){
+function financialSummary(kind,historyState=state){
  if(kind==='dataCenter'){
   const key=propertyId+'|'+kind;
   const today=businessDate();
@@ -2315,12 +2421,12 @@ function financialSummary(kind){
   const options={...filters,propertyId,from:filters.from,to:filters.to,source:filters.source,sources:sourceValues,t,currency,lang};
   if(kind==='roomCharge')return roomChargePage(state,options);
   if(kind==='roomBusiness')return roomBusinessPage(state,{...options,dimension:filters.dimension});
-  if(kind==='roomMovement')return roomMovementPage(state,{...options,movement:filters.movement||'all'});
+  if(kind==='roomMovement')return roomMovementPage(historyState,{...options,movement:filters.movement||'all'});
   if(kind==='extraCharge')return extraChargePage(state,options);
   if(kind==='cancellation')return cancellationPenaltyPage(state,options);
   if(kind==='occupants')return roomOccupantPage(state,{...options,basis:filters.basis||'arrival'});
   if(kind==='registration')return registrationRecordPage(state,{...options,basis:filters.basis||'arrival'});
-  return commissionPeriodPanel(state,{...options,can})+commissionPage(state,{...options,can});
+  return commissionPeriodPanel(state,{...options,can})+commissionPage(historyState,{...options,can});
  }
  if(kind==='comparison'){
   if(!financeFilters.has(key)){const defaults=defaultComparisonPeriods(businessDate(),businessDate());financeFilters.set(key,{source:'all',...Object.fromEntries(Object.entries(defaults).flatMap(([period,dates])=>[[period+'From',dates.from],[period+'To',dates.to]]))});}
@@ -2328,7 +2434,7 @@ function financialSummary(kind){
   return comparisonPage(state,{propertyId,periods,source:filters.source,sources:sourceValues,t,currency});
  }
  const filters=financeFilters.get(key)||{from:businessDate(),to:businessDate(),source:'all'};
- return financialPage(state,{kind,propertyId,...filters,sources:sourceValues,lang,t,currency});
+ return financialPage(state,{kind,propertyId,...filters,sources:sourceValues,lang,t,currency,can});
 }
 $('#content').addEventListener('change',event=>{const field=event.target.dataset.financeFilter;
 if(!field||!['from','to','date','source','dimension','movement','beforeRoomType','afterRoomType','roomTypeId','actor','itemName','stayType','chargeType','basis','transactionKind','method','operator','arReport','currentFrom','currentTo','monthFrom','monthTo','yearFrom','yearTo','preset','query','creator'].includes(field))return;const key=propertyId+'|'+view;const date=view==='arReports'?(state.businessDates?.[propertyId]||businessDate()):businessDate();const filters=financeFilters.get(key)||{from:view==='arReports'?date.slice(0,7)+'-01':date,to:date,source:'all',tab:'revenue',preset:'today',query:'',creator:'all'};
@@ -3040,7 +3146,13 @@ $('#detail-body').addEventListener('click',event=>{
  const siblings=state.orders.filter(o=>o.propertyId===propertyId&&(stay.reservationId?o.reservationId===stay.reservationId:o.id===stay.id));
  const ids=new Set(siblings.map(o=>o.id));
  const scoped=reportScope(state,propertyId);
- openUtility(rateLabel('整单住宿与日志','Reservation stays and history','Penginapan dan sejarah tempahan'),`<section data-reservation-history-query><p>${siblings.map(o=>escape(staffReportValue('orderId',o.id,scoped,lang)+' · '+o.start+' → '+o.end+' · '+o.status+' · '+(staffReportValue('resourceId',o.resourceId,scoped,lang)||'—'))).join('<br>')}</p><table><tbody>${state.audit.filter(a=>a.propertyId===propertyId&&(ids.has(a.orderId)||a.stayIds?.some(id=>ids.has(id))||a.reservationId&&a.reservationId===stay.reservationId)).map(a=>`<tr><td>${escape(a.at)}</td><td>${escape(a.actor)}</td><td>${escape(a.type)}</td><td>${escape(a.orderId||'')}</td></tr>`).join('')}</tbody></table></section>`);
+ openUtility(rateLabel('整单住宿与日志','Reservation stays and history','Penginapan dan sejarah tempahan'),`<section data-reservation-history-query><p>${siblings.map(o=>escape(staffReportValue('orderId',o.id,scoped,lang)+' · '+o.start+' → '+o.end+' · '+o.status+' · '+(staffReportValue('resourceId',o.resourceId,scoped,lang)||'—'))).join('<br>')}</p><table><tbody>${needsHistory()?'':reservationAuditRows(associatedEvents(ids,stay.reservationId))}</tbody></table>${historyMessage()}</section>`);
+ if(needsHistory()){
+   const root=$('[data-reservation-history-query]');
+   loadHistory(root.querySelector('[data-history-status]'),{kind:'reservation',orderId:stay.id},items=>{
+     root.querySelector('tbody').innerHTML=reservationAuditRows(items);
+   });
+ }
 });
 
 $('#content').addEventListener('click',event=>{
@@ -3101,11 +3213,37 @@ function drillReceipt(form,report,index){
  f.kind.value='transactionDetail';f.kind.dispatchEvent(new window.Event('change',{bubbles:true}));
 }
 // Recompute CSV from the current property and controls, never a previous report.
-function runParityQuery(){
+const reportHistory=new WeakMap();
+function runParityQuery({reuse=false}={}){
  const form=document.querySelector('[data-parity-query]');if(!form)return null;
  const output=form.querySelector('output'),csv=form.querySelector('[data-parity-csv]');
  try{const data=syncReportControls(form);
-  const report=parityReport(state,{...data,propertyId,businessDate:businessDate()});
+  const purpose=data.kind==='financeChanges'?'finance':['managerBusiness','shiftAccrual'].includes(data.kind)?'reception':null;
+  const {from,to}=data;
+  let reportState=state;
+  if(purpose&&needsHistory()&&isDate(from)&&isDate(to)&&from<=to){
+    const revision=state.revisions[propertyId];
+    const key=JSON.stringify([propertyId,revision,purpose,from,to]);
+    const cached=reportHistory.get(form);
+    if(reuse&&cached?.key===key)reportState={...state,audit:cached.items};
+    else{
+      // Until all matching pages arrive, never permit a partial financial export.
+      reportHistory.delete(form);
+      output.textContent='';csv.disabled=true;
+      $('[data-parity-note]').textContent='';
+      const box=$('[data-parity-results]');
+      box.innerHTML=historyMessage();
+      const status=box.firstElementChild;
+      loadHistory(status,{kind:purpose,from,to},items=>{
+        if(!form.isConnected||form.elements.kind.value!==data.kind||
+           form.elements.from.value!==from||form.elements.to.value!==to)return;
+        reportHistory.set(form,{key,items});
+        runParityQuery({reuse:true});
+      });
+      return null;
+    }
+  }else reportHistory.delete(form);
+  const report=parityReport(reportState,{...data,propertyId,businessDate:businessDate()});
   if(receiptReports.has(data.kind)){
    report.dimension=data.dimension||'method';report.dimension2=data.dimension2||'';
   }
@@ -3114,7 +3252,7 @@ function runParityQuery(){
    '住宿收银按交易行统计，合并收款按分摊行列示。汇总按马来西亚交易日，明细可改按订单日期选单。退款和退押金从各自净额扣除，押金独立核算。内部转移不计流水。',
    'Stay transactions count allocated lines. Summary uses Malaysian transaction days. Details can also select by stay dates. Refunds reduce their respective net amounts. Deposits are separate. Internal transfers are excluded.',
    'Transaksi penginapan dikira mengikut baris agihan. Ringkasan mengikut hari transaksi Malaysia. Butiran boleh ditapis mengikut tarikh tempahan. Pulangan mengurangkan jumlah bersih masing-masing. Deposit diasingkan. Pindahan dalaman dikecualikan.'):
-   ['shiftAccrual','managerBusiness','ledgerRecords','accrualOperating','guestBalances'].includes(data.kind)?rateLabel('本页只按已记录营业日选账，交易另列马来西亚自然日；旧交易缺营业日不倒填。权责经营的月累计截至所选结束日，押金独列负债。客账期末=期初+费用−净收款−AR−账单转入，缺日期时仅为已知账项余额。完整住宿账簿页为当前整单快照。班次仅筛选已交班窗口内有时间记录的操作，房晚不凭空分班；接待日志从本版起完整保留，旧日志仅含可读最近500条，房卡及储值未接通。','This page selects only recorded business dates and separately displays Malaysia transaction days; missing legacy business dates are not inferred. Month-to-date ends on the selected end date; deposits are separate liabilities. Guest closing = opening + charges − net receipts − AR − folio credit, covering known dated items only. Full stay ledger is a current complete snapshot. Shift filters use completed handover windows for timestamped events; nights are not assigned to shifts. Reception history is complete from this version; older history is limited to 500 visible audit entries; room cards and stored value are unconnected.','Halaman ini memilih hari perniagaan direkod dan memaparkan hari transaksi Malaysia berasingan; tarikh lama tiada tidak diteka. Jumlah bulanan berakhir pada tarikh akhir dipilih; deposit ialah liabiliti berasingan. Baki akhir = awal + caj − terimaan bersih − AR − kredit folio untuk item bertarikh diketahui. Lejar penuh ialah petikan semasa. Syif menggunakan jendela serahan lengkap bagi rekod bermasa; malam tidak ditugaskan kepada syif. Sejarah penerimaan lengkap mulai versi ini; sejarah lama terhad kepada 500 audit terlihat; kad bilik dan nilai tersimpan belum disambung.'):
+   ['shiftAccrual','managerBusiness','ledgerRecords','accrualOperating','guestBalances'].includes(data.kind)?rateLabel('本页只按已记录营业日选账，交易另列马来西亚自然日；旧交易缺营业日不倒填。权责经营的月累计截至所选结束日，押金独列负债。客账期末=期初+费用−净收款−AR−账单转入，缺日期时仅为已知账项余额。完整住宿账簿页为当前整单快照。班次仅筛选已交班窗口内有时间记录的操作，房晚不凭空分班；接待历史按营业日核对可见记录，同一事件只记一次。未接通实体发卡及外部储值。','This page selects only recorded business dates and separately displays Malaysia transaction days; missing legacy business dates are not inferred. Month-to-date ends on the selected end date; deposits are separate liabilities. Guest closing = opening + charges − net receipts − AR − folio credit, covering known dated items only. Full stay ledger is a current complete snapshot. Shift filters use completed handover windows for timestamped events; nights are not assigned to shifts. Visible reception events are counted once per event on the posted business day. Physical card issuance and external stored value are not connected.','Halaman ini memilih hari perniagaan direkod dan memaparkan hari transaksi Malaysia berasingan; tarikh lama tiada tidak diteka. Jumlah bulanan berakhir pada tarikh akhir dipilih; deposit ialah liabiliti berasingan. Baki akhir = awal + caj − terimaan bersih − AR − kredit folio untuk item bertarikh diketahui. Lejar penuh ialah petikan semasa. Syif menggunakan jendela serahan lengkap bagi rekod bermasa; malam tidak ditugaskan kepada syif. Setiap rekod penerimaan yang dibenarkan dikira sekali pada hari perniagaan direkod. Kad fizikal dan nilai tersimpan luar belum disambung.'):
    ['housekeepingCalendar','housekeepingList'].includes(data.kind)?rateLabel('计划周转不是任务；未生成派工、检查员或历史清洁状态。','Planned turnover is not a task; no assignments, inspectors or historical cleanliness are inferred.','Pertukaran dirancang bukan tugas; tiada tugasan, pemeriksa atau kebersihan sejarah disimpulkan.'):
    data.kind==='rateHistory'?rateLabel('按受影响房价日筛选；操作时间另列，原快照保留。','Filtered by affected rate date; recorded time is separate and original snapshots remain.','Ditapis mengikut tarikh kadar terjejas; masa rekod berasingan dan petikan asal kekal.'):
    data.kind==='invoice'?rateLabel('完整住宿项费用快照，不按查询区间切割账项；仅内部核对，无税务提交。搜索住宿项编号可查看单项。','Full stay charges, not sliced by query dates; internal review only, no tax submission. Search a stay ID for one invoice.','Caj penuh penginapan, tidak dipotong mengikut julat; semakan dalaman sahaja, tiada penyerahan cukai. Cari ID penginapan untuk satu invois.'):
@@ -3154,7 +3292,7 @@ $('#content').addEventListener('click',event=>{
   form.elements.kind.dispatchEvent(new window.Event('change',{bubbles:true}));return;
  }
  if(event.target.closest('[data-parity-csv]')){
-  const report=runParityQuery();if(!report)return;
+  const report=runParityQuery({reuse:true});if(!report)return;
   const scope=reportScope(state,propertyId);
   const rows=report.rows.map(row=>Object.fromEntries(report.columns.map(k=>[k,reportCell(report,k,row[k],scope,lang)])));
   parityDownload(parityCsv({...report,rows},k=>parityLabel(reportColumn(report,k),lang)),'jovian-'+report.kind+'-'+report.from+'-'+report.to+'.csv','text/csv;charset=utf-8');

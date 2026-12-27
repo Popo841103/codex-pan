@@ -1,25 +1,98 @@
 import {staffReportValue} from './workspace-ui.js';
 import {commissionPeriod} from '../src/demo-store.js';
-import {receivableReports} from '../src/financial-reports.js';
+import {receivableReports,transactionSources} from '../src/financial-reports.js';
 import {accommodationReport,accommodationBreakdown,cashflowReport,financialComparison,managerDailyReport,guestLedger,roomChargeDetail,roomBusinessSummary,roomMovementLog,extraChargeDetail,cancellationPenaltyDetail,roomOccupantDetail,registrationRecord,commissionDetail,turnoverOverview,cashflowOverview,channelOverview,salesOverview,overviewPresetRange,matchOverviewPreset} from '../src/financial-reports.js';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const financialWords={
 zh:{reportFrom:'开始日期',reportTo:'结束日期',reportDaily:'每日汇总',reportMethods:'支付方式汇总',reportDetails:'逐笔明细',reportUnallocated:'未确定营业日的费用（不计入期间汇总）',reportBusinessNote:'按住宿营业日统计收费，押金不计收入。缺少营业日的最终费用另列，不推定归属。',reportCashNote:'按马来西亚自然交易日统计手工收付记录；不代表银行到账。押金独立核算。',report_input:'请检查门店与日期范围。',report_amount:'账目金额无效，报表已停止计算。',reportTotal:'期间合计',reportNetRoom:'住宿净收款',reportNetDeposit:'押金净收款'},
 en:{reportFrom:'From',reportTo:'To',reportDaily:'Daily summary',reportMethods:'Payment methods',reportDetails:'Transaction details',reportUnallocated:'Charges without a business date (excluded from period totals)',reportBusinessNote:'Charges follow accommodation business dates; deposits are not revenue. Undated final charges remain unallocated.',reportCashNote:'Manual receipts use Malaysian transaction dates, not bank settlement. Deposits remain separate.',report_input:'Check the property and date range.',report_amount:'Invalid ledger amount; calculation stopped.',reportTotal:'Period total',reportNetRoom:'Net accommodation receipts',reportNetDeposit:'Net deposit receipts'},
 ms:{reportFrom:'Tarikh mula',reportTo:'Tarikh akhir',reportDaily:'Ringkasan harian',reportMethods:'Kaedah bayaran',reportDetails:'Butiran transaksi',reportUnallocated:'Caj tanpa tarikh operasi (tidak termasuk jumlah tempoh)',reportBusinessNote:'Caj mengikut tarikh operasi penginapan; deposit bukan hasil. Caj akhir tanpa tarikh diasingkan.',reportCashNote:'Rekod manual mengikut tarikh transaksi Malaysia, bukan penyelesaian bank. Deposit diasingkan.',report_input:'Semak hartanah dan julat tarikh.',report_amount:'Amaun lejar tidak sah; pengiraan dihentikan.',reportTotal:'Jumlah tempoh',reportNetRoom:'Terimaan bersih penginapan',reportNetDeposit:'Terimaan bersih deposit'}};
-export function financialPage(state,{kind,propertyId,from,to,source='all',dimension='date',lang='en',transactionKind='all',method='all',operator='all',sources=[],t,currency}){
+const sourceText={
+ zh:{
+  regular:'常规',ar:'AR 核销',stored:'储值',note:'记一笔',total:'合计',count:'笔数',amount:'金额',method:'支付方式',
+  scope:'汇总所有渠道的交易，按马来西亚操作日统计。记一笔按填报日期统计，作废记录不计入。',
+  basis:'退款、撤销核销和支出按负数列示。储值只计充值与退充值。住宿押金和企业余额抵扣在下方单列。交易金额与营业收入分开统计。',
+  restricted:'横线表示无权查看，合计只含可见来源。',undated:'缺少有效日期，未计入的交易笔数',
+  stays:'住宿收付与押金',detail:'下列筛选只影响住宿明细和小计。住宿净收款含企业余额抵扣及退回，押金单独核算。',corporate:'企业余额',
+  byType:'按收银类型',byOperator:'按操作人'
+ },
+ en:{
+  regular:'Regular',ar:'AR settlement',stored:'Stored value',note:'Bookkeeping',total:'Total',count:'Count',amount:'Amount',method:'Payment method',
+  scope:'All channels, by transaction date in Malaysia. Bookkeeping uses the entered date and excludes voided entries.',
+  basis:'Refunds, reversed AR receipts and expenses are negative. Stored value includes top-ups and top-up refunds. Deposits and corporate balance redemptions appear below. Revenue is reported separately.',
+  restricted:'A dash marks a restricted source. Totals cover visible sources only.',undated:'Transactions excluded due to missing or invalid dates',
+  stays:'Stay payments and deposits',detail:'These filters apply only to stay details and subtotals. Net stay receipts include corporate balance redemptions and returns. Deposits are separate.',corporate:'Corporate balance',
+  byType:'By cashier type',byOperator:'By operator'
+ },
+ ms:{
+  regular:'Biasa',ar:'Penyelesaian AR',stored:'Nilai tersimpan',note:'Catatan kewangan',total:'Jumlah',count:'Bilangan',amount:'Amaun',method:'Kaedah bayaran',
+  scope:'Semua saluran mengikut tarikh transaksi di Malaysia. Catatan kewangan mengikut tarikh yang dimasukkan dan mengecualikan catatan yang dibatalkan.',
+  basis:'Bayaran balik, pembatalan terimaan AR dan perbelanjaan bertanda negatif. Nilai tersimpan meliputi tambah nilai dan bayaran balik tambah nilai. Deposit dan penggunaan baki korporat dipaparkan di bawah. Hasil dilaporkan berasingan.',
+  restricted:'Tanda sengkang menunjukkan sumber terhad. Jumlah hanya merangkumi sumber yang boleh dilihat.',undated:'Transaksi dikecualikan kerana tarikh tiada atau tidak sah',
+  stays:'Bayaran penginapan dan deposit',detail:'Penapis ini hanya untuk butiran dan jumlah kecil penginapan. Terimaan bersih termasuk penggunaan dan pemulangan baki korporat. Deposit dikira berasingan.',corporate:'Baki korporat',
+  byType:'Mengikut jenis transaksi',byOperator:'Mengikut pengendali'
+ }
+};
+function paymentSourceTable(report,{copy,currency,t,methodLabel}){
+ const keys=['regular','ar','stored','note','total'];
+ const headings=keys.map(key=>`<th scope="colgroup" colspan="2">${copy[key]}</th>`).join('');
+ const subheadings=keys.map(()=>`<th scope="col">${copy.count}</th><th scope="col">${copy.amount}</th>`).join('');
+ const cells=row=>keys.map(key=>{
+   const count=row[key+'Count'],value=row[key+'Amount'];
+   return `<td data-count="${key}">${count==null?'—':esc(count)}</td><td data-amount="${key}">${value==null?'—':esc(signedOverviewMoney(currency,value))}</td>`;
+ }).join('');
+ const rows=report.rows.map(row=>`<tr data-source-method="${esc(row.method)}"><th scope="row">${esc(methodLabel(row.method))}</th>${cells(row)}</tr>`).join('');
+ return `<section data-source-summary>
+   <p>${copy.scope}</p>
+   <div class="table-wrap"><table aria-label="${esc(t('reportMethods'))}">
+    <thead><tr><th scope="col" rowspan="2">${copy.method}</th>${headings}</tr><tr>${subheadings}</tr></thead>
+    <tbody>${rows||`<tr><td colspan="11">${esc(t('noData'))}</td></tr>`}</tbody>
+    <tfoot><tr data-source-total><th scope="row">${copy.total}</th>${cells(report.totals)}</tr></tfoot>
+   </table></div>
+   ${report.restricted.length?`<p class="muted" data-source-restricted>${copy.restricted}</p>`:''}
+   ${report.unallocated?`<p role="status" data-source-undated>${copy.undated} · ${esc(report.unallocated)}</p>`:''}
+   <p class="muted">${copy.basis}</p>
+ </section>`;
+}
+export function financialPage(state,{kind,propertyId,from,to,source='all',dimension='date',lang='en',transactionKind='all',method='all',operator='all',sources=[],t,currency,can}){
  const dimensionFilter=kind==='business'?'<label>'+esc(t('reportDimension'))+'<select data-finance-filter="dimension">'+['date','source','roomTypeId'].map(k=>'<option value="'+k+'" '+(dimension===k?'selected':'')+'>'+esc(t(k==='roomTypeId'?'roomTypes':k))+'</option>').join('')+'</select></label>':'';
  const actorOptions=[['all',t('all')],['unknown',t('unspecified')],...[...new Set(state.orders.filter(o=>o.propertyId===propertyId).flatMap(o=>(o.transactions||[]).map(tr=>tr.actor)).filter(Boolean))].sort().map(actor=>['actor:'+actor,actor])];
  const operatorFilter='<label>'+esc(t('createdBy'))+'<select data-finance-filter="operator">'+actorOptions.map(([value,label])=>'<option value="'+esc(value)+'" '+(operator===value?'selected':'')+'>'+esc(label)+'</option>').join('')+'</select></label>';
- const cashierFilters=kind==='cashflow'?operatorFilter+'<label>'+esc(t('kind'))+'<select data-finance-filter="transactionKind">'+['all','payment','refund','deposit_in','deposit_out'].map(k=>'<option value="'+k+'" '+(transactionKind===k?'selected':'')+'>'+esc(t(k))+'</option>').join('')+'</select></label><label>'+esc(t('method'))+'<select data-finance-filter="method">'+['all','cash','bank','card','ota','unspecified'].map(k=>'<option value="'+k+'" '+(method===k?'selected':'')+'>'+esc(t(k))+'</option>').join('')+'</select></label>':'';
- const filters=`<div class="order-filters"><label>${esc(t('reportFrom'))}<input data-finance-filter="from" type="date" value="${esc(from)}"></label><label>${esc(t('reportTo'))}<input data-finance-filter="to" type="date" value="${esc(to)}"></label><label>${esc(t('source'))}<select data-finance-filter="source">${['all',...sources].map(id=>`<option value="${esc(id)}" ${source===id?'selected':''}>${esc(t(id))}</option>`).join('')}</select></label>${dimensionFilter}${cashierFilters}</div>`;
+ const copy=sourceText[lang]||sourceText.en;
+ const methodLabel=name=>name==='corporate'?copy.corporate:['cash','card','bank','ota','unspecified'].includes(name)?t(name):name;
+ const channelFilter=`<label>${esc(t('source'))}<select data-finance-filter="source">${['all',...sources].map(id=>`<option value="${esc(id)}" ${source===id?'selected':''}>${esc(t(id))}</option>`).join('')}</select></label>`;
+ const stayFilters=`<div class="order-filters">${channelFilter}${operatorFilter}<label>${esc(t('kind'))}<select data-finance-filter="transactionKind">${['all','payment','refund','deposit_in','deposit_out'].map(k=>`<option value="${k}" ${transactionKind===k?'selected':''}>${esc(t(k))}</option>`).join('')}</select></label></div>`;
+ const filtersFor=(methods=[])=>{
+   const values=[...new Set(['all','cash','bank','card','ota','unspecified',...methods.map(m=>m==='all'||m.startsWith('method:')?'method:'+m:m),method])];
+   const paymentFilter=`<label>${copy.method}<select data-finance-filter="method">${values.map(id=>`<option value="${esc(id)}" ${method===id?'selected':''}>${esc(id==='all'?t('all'):methodLabel(id.replace(/^method:/,'')))}</option>`).join('')}</select></label>`;
+   return `<div class="order-filters"><label>${esc(t('reportFrom'))}<input data-finance-filter="from" type="date" value="${esc(from)}"></label><label>${esc(t('reportTo'))}<input data-finance-filter="to" type="date" value="${esc(to)}"></label>${kind==='cashflow'?paymentFilter:channelFilter+dimensionFilter}</div>`;
+ };
+ let filters=filtersFor();
  const table=(headers,rows)=>`<div class="table-wrap"><table><thead><tr>${headers.map(h=>`<th>${esc(t(h))}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
  const link=r=>`<button ${r.kind?'data-finance-detail':''} data-open-stay="${esc(r.orderId)}">${esc(r.guest||r.orderId)}</button>`;
  const money=n=>esc(currency(n));
  try{
  const query={propertyId,from,to,source,transactionKind,method,operator};let content;
  if(kind==='business'){const report=accommodationBreakdown(state,query,dimension);content=`<p>${esc(t('reportBusinessNote'))}</p><h3>${esc(t('reportTotal'))}: ${money(report.total)}</h3><h3>${esc(t('reportDaily'))}</h3>${table(['reportDate','amount'],report.daily.map(r=>`<tr><td>${esc(r.date)}</td><td>${money(r.amount)}</td></tr>`))}<h3>${esc(t('reportGrouped'))}</h3>${table(['reportDimension','roomCharge','extraCharge','unitNights','amount','details'],report.groups.map(g=>`<tr><td>${esc(dimension==='source'?t(g.key):dimension==='roomTypeId'?(state.roomTypes||[]).find(r=>r.id===g.key&&r.propertyId===propertyId)?.names?.[lang]||g.key:g.key)}</td><td>${money(g.roomFee)}</td><td>${money(g.extras)}</td><td>${g.unitNights}</td><td>${money(g.total)}</td><td>${g.orderIds.map(orderId=>link({orderId,guest:state.orders.find(o=>o.id===orderId&&o.propertyId===propertyId)?.guest})).join(' ')}</td></tr>`))}<h3>${esc(t('reportDetails'))}</h3>${table(['date','guest','source','kind','amount'],report.rows.map(r=>`<tr><td>${esc(r.date)}</td><td>${link(r)}</td><td>${esc(t(r.source))}</td><td>${esc(r.name||t(r.kind))}</td><td>${money(r.amount)}</td></tr>`))}${report.unallocatedCharges.length?`<h3>${esc(t('reportUnallocated'))}</h3>${table(['guest','amount'],report.unallocatedCharges.map(r=>`<tr><td>${link(r)}</td><td>${money(r.amount)}</td></tr>`))}`:''}`;}
- else{const report=cashflowReport(state,query);content=`<p>${esc(t('reportCashNote'))}</p><h3>${esc(t('reportNetRoom'))}: ${money(report.totals.netAccommodation)} · ${esc(t('reportNetDeposit'))}: ${money(report.totals.netDeposit)}</h3><h3>${esc(t('reportMethods'))}</h3>${table(['method','payment','refund','deposit_in','deposit_out'],report.methods.map(r=>`<tr><td>${esc(t(r.method))}</td>${['payment','refund','deposit_in','deposit_out'].map(k=>`<td>${money(r[k])}<small>${r.counts[k]} ${esc(t('reportEntries'))}</small></td>`).join('')}</tr>`))}${cashierGroupTables(report.rows,{esc,t,money,table})}<h3>${esc(t('reportDetails'))}</h3>${table(['date','guest','kind','method','amount','createdBy'],report.rows.map(r=>`<tr><td>${esc(r.date)}</td><td>${link(r)}</td><td>${esc(t(r.kind))}</td><td>${esc(t(r.method))}</td><td>${money(r.amount)}</td><td>${esc(r.actor||'—')}</td></tr>`))}`;}
+ else{
+   // Cross-source totals share dates and payment method. Channel, cashier and
+   // stay-kind filters apply only to the existing accommodation ledger.
+   const period={propertyId,from,to};
+   const all=transactionSources(state,period,can);
+   const selected=method==='all'?all:transactionSources(state,{...period,method},can);
+   const custom=method.startsWith('method:');
+   const report=custom?cashflowReport(state,{...query,method:'all'},r=>r.method===method.slice(7)):cashflowReport(state,query);
+   filters=filtersFor([...all.rows,...report.methods].map(r=>r.method));
+   content=paymentSourceTable(selected,{copy,currency,t,methodLabel})+
+    `<section data-stay-receipts><h3>${copy.stays}</h3><p class="muted">${copy.detail}</p>${stayFilters}
+      <h3>${esc(t('reportNetRoom'))} · ${money(report.totals.netAccommodation)} · ${esc(t('reportNetDeposit'))} · ${money(report.totals.netDeposit)}</h3>
+      <h3>${esc(t('reportMethods'))}</h3>
+      ${table(['method','payment','refund','deposit_in','deposit_out'],report.methods.map(r=>`<tr><td>${esc(methodLabel(r.method))}</td>${['payment','refund','deposit_in','deposit_out'].map(k=>`<td>${money(r[k])}<small>${r.counts[k]} ${esc(t('reportEntries'))}</small></td>`).join('')}</tr>`))}
+      ${cashierGroupTables(report.rows,{esc,t,money,table,copy})}
+      <h3>${esc(t('reportDetails'))}</h3>
+      ${table(['date','guest','kind','method','amount','createdBy'],report.rows.map(r=>`<tr><td>${esc(r.date)}</td><td>${link(r)}</td><td>${esc(t(r.kind))}</td><td>${esc(methodLabel(r.method))}</td><td>${money(r.amount)}</td><td>${esc(r.actor||'—')}</td></tr>`))}
+    </section>`;
+ }
  return `<section class="panel" data-financial-basis="${kind==='business'?'business-day':'transaction-day'}"><h2>${esc(t(kind==='business'?'businessSummary':'cashflowSummary'))}</h2>${filters}${content}</section>`;
  }catch(error){return `<section class="panel">${filters}<p role="alert">${esc(t(error.message))}</p></section>`;}
 }
@@ -170,7 +243,10 @@ export function roomMovementPage(state,{propertyId,from,to,source='all',sources=
   const roomTypes=new Map((state.roomTypes||[]).filter(item=>item.propertyId===propertyId).map(item=>[item.id,item]));
   const typeName=id=>{
     const type=roomTypes.get(id);
-    return type?.names?.[lang]||type?.names?.en||type?.name||id;
+    const label=type?.names?.[lang]||type?.names?.en||type?.names?.zh||type?.names?.ms||type?.name;
+    if(label||!type?.legacy)return label||id;
+    const product=t(type.productId==='room'?'rooms':type.productId==='bed'?'beds':'suite');
+    return type.gender&&type.gender!=='any'?product+' · '+t(type.gender):product;
   };
   const kind=id=>t('movement_'+id);
   const status=id=>id==='reserved'||id==='boxed'?t('movementStatus_'+id):id?t(id):null;
@@ -200,7 +276,7 @@ export function roomMovementPage(state,{propertyId,from,to,source='all',sources=
   const headings=['time','movementOperator','movementType','guest','source','movementStatus','movementRoomType','movementRoom','movementStart','movementEnd','movementNightly','movementCharge','mdrCancellation','reason'];
   return shell(`${rangeFilter(from,to,sources,source,t).replace('</div>',()=>filters+'</div>')}
    <p>${esc(t('roomMovementNote'))}</p>${counts}
-   <div class="table-wrap"><table><thead><tr>${headings.map(h=>`<th>${esc(t(h))}</th>`).join('')}</tr></thead><tbody>${body||`<tr><td colspan="${headings.length}">${esc(t('empty'))}</td></tr>`}</tbody></table></div>`);
+   <div class="table-wrap" data-movement-grid><table><thead><tr>${headings.map(h=>`<th>${esc(t(h))}</th>`).join('')}</tr></thead><tbody>${body||`<tr><td colspan="${headings.length}">${esc(t('empty'))}</td></tr>`}</tbody></table></div>`);
  }catch(error){return shell(rangeFilter(from,to,sources,source,t)+`<p role="alert">${esc(t(error.message))}</p>`);}
 }
 
@@ -269,7 +345,7 @@ const accommodationWords={
   roomChargeNote:'\u6bcf\u4e00\u665a\u6309\u5176\u81ea\u8eab\u4ef7\u683c\u5217\u793a\uff1b\u53d6\u6d88\u8fdd\u7ea6\u91d1\u4e0d\u7b97\u623f\u8d39\uff0c\u5386\u53f2\u8ba2\u5355\u672a\u7ed1\u5b9a\u4ef7\u8ba1\u5212\u65f6\u5982\u5b9e\u663e\u793a\u672a\u8bb0\u5f55\u3002',
   roomBusinessNote:'\u623f\u3001\u5957\u4e0e\u5e8a\u5206\u522b\u8ba1\u7b97\u3002\u5957\u623f\u552e\u51fa\u540e\u5176\u7ec4\u6210\u623f\u95f4\u4e0e\u5e8a\u4f4d\u5f53\u665a\u4e0d\u518d\u5355\u72ec\u53ef\u552e\uff0c\u4e0d\u91cd\u590d\u8ba1\u5165\u3002',
   movementType:'\u5f02\u52a8\u7c7b\u578b',movementRoom:'\u524d\u540e\u623f\u95f4',movementStart:'\u5165\u4f4f\u65e5',movementEnd:'\u79bb\u5e97\u65e5',movementNightly:'\u524d\u540e\u623f\u4ef7',
-  roomMovementNote:'按马来西亚操作日期筛选。共享模式仅载入可见门店最近 500 条审计记录。房型按当前房号映射，渠道取当前订单。— 表示未记录或不适用。',
+  roomMovementNote:'按马来西亚操作日期筛选。只查询本店有权查看的历史记录。房型按当前房号映射，渠道取当前订单。— 表示未记录或不适用。',
   movement_in_house_room_change:'在住换房',movementOperator:'操作人',movementBeforeType:'修改前房型',movementAfterType:'修改后房型',movementRoomType:'前后房型',movementStatus:'前后状态',movementCharge:'前后消费',
   movementStatus_reserved:'占用库存',movementStatus_boxed:'已暂存',movement_drag_room:'拖动换房',movement_undo_checkin:'撤销入住',movement_undo_checkout:'撤销退房',movement_restore_cancel:'恢复预订',
   movement_early_departure:'\u63d0\u524d\u9000\u623f',movement_late_departure:'\u5ef6\u8fdf\u9000\u623f',movement_date_change:'\u6539\u671f',movement_price_change:'\u6539\u4ef7',movement_room_change:'换房',
@@ -284,7 +360,7 @@ const accommodationWords={
   roomChargeNote:'Every night is listed at its own rate. Cancellation penalties are not room revenue, and orders made before rate plans were linked show as not recorded rather than being guessed.',
   roomBusinessNote:'Rooms, suites and beds are counted separately. Once a suite is sold, the rooms and beds inside it cannot be sold separately that night and are not counted twice.',
   movementType:'Movement',movementRoom:'Unit before / after',movementStart:'Arrival',movementEnd:'Departure',movementNightly:'Rate before / after',
-  roomMovementNote:'Dates follow Malaysia local time. Shared mode loads the latest 500 audit entries across accessible properties. Room types use current room mappings and channels use current orders. — means unrecorded or not applicable.',
+  roomMovementNote:'Dates follow Malaysia local time. Only permitted history at this property is included. Room types use current room mappings and channels use current orders. — means unrecorded or not applicable.',
   movement_in_house_room_change:'In-house room change',movementOperator:'Operator',movementBeforeType:'Room type before',movementAfterType:'Room type after',movementRoomType:'Room type before / after',movementStatus:'Status before / after',movementCharge:'Charges before / after',
   movementStatus_reserved:'Inventory reserved',movementStatus_boxed:'In reservation box',movement_drag_room:'Drag to change room',movement_undo_checkin:'Undo check-in',movement_undo_checkout:'Undo check-out',movement_restore_cancel:'Restore reservation',
   movement_early_departure:'Early departure',movement_late_departure:'Late departure',movement_date_change:'Date change',movement_price_change:'Price change',movement_room_change:'Room change',
@@ -299,7 +375,7 @@ const accommodationWords={
   roomChargeNote:'Setiap malam disenaraikan pada kadarnya sendiri. Penalti pembatalan bukan hasil bilik, dan pesanan sebelum pelan kadar dipautkan ditunjukkan sebagai tidak direkod.',
   roomBusinessNote:'Bilik, suite dan katil dikira berasingan. Setelah suite terjual, bilik dan katil di dalamnya tidak boleh dijual berasingan pada malam itu dan tidak dikira dua kali.',
   movementType:'Pergerakan',movementRoom:'Unit sebelum / selepas',movementStart:'Ketibaan',movementEnd:'Pelepasan',movementNightly:'Kadar sebelum / selepas',
-  roomMovementNote:'Tarikh mengikut waktu Malaysia. Mod dikongsi memuatkan 500 rekod audit terkini bagi semua premis yang boleh diakses. Jenis bilik mengikut tetapan semasa dan saluran mengikut tempahan semasa. — bermaksud tidak direkodkan atau tidak berkenaan.',
+  roomMovementNote:'Tarikh mengikut waktu Malaysia. Hanya rekod yang dibenarkan di premis ini dipaparkan. Jenis bilik mengikut tetapan semasa dan saluran mengikut tempahan semasa. — bermaksud tidak direkodkan atau tidak berkenaan.',
   movement_in_house_room_change:'Tukar bilik semasa menginap',movementOperator:'Pengendali',movementBeforeType:'Jenis bilik sebelum',movementAfterType:'Jenis bilik selepas',movementRoomType:'Jenis bilik sebelum / selepas',movementStatus:'Status sebelum / selepas',movementCharge:'Caj sebelum / selepas',
   movementStatus_reserved:'Inventori ditempah',movementStatus_boxed:'Dalam kotak tempahan',movement_drag_room:'Seret untuk tukar bilik',movement_undo_checkin:'Buat asal daftar masuk',movement_undo_checkout:'Buat asal daftar keluar',movement_restore_cancel:'Pulihkan tempahan',
   movement_early_departure:'Keluar awal',movement_late_departure:'Keluar lewat',movement_date_change:'Tukar tarikh',movement_price_change:'Tukar harga',movement_room_change:'Tukar bilik',
@@ -420,7 +496,7 @@ export function commissionPage(state,{propertyId,from,to,source='all',sources=[]
     :`<span>${esc(currency(c.amount))}</span><small>${esc(c.reference||'')} · ${esc(c.settledAt?t('commissionSettled'):t('commissionRecorded'))}</small>`;
   const history=`<h3>${esc(t('commissionHistory'))}</h3><p class="muted">${esc(t('commissionHistoryNote'))}</p>${historyRows.length
     ?table(['commissionHistoryAt','commissionHistoryActor','commissionHistoryBooking','commissionHistoryBefore','commissionHistoryAfter'],
-      historyRows.map(a=>`<tr><td>${esc(a.at||'')}</td><td>${esc(a.actor||'')}</td><td>${esc((state.orders||[]).find(o=>o.id===a.orderId)?.guest||a.orderId||'')}</td><td>${commissionCell(a.commissionChange?.before)}</td><td>${commissionCell(a.commissionChange?.after)}</td></tr>`).join(''))
+      historyRows.map(a=>`<tr><td>${esc(a.at||'')}</td><td>${esc(a.actor||'')}</td><td>${esc((state.orders||[]).find(o=>o.propertyId===propertyId&&o.id===a.orderId)?.guest||a.orderId||'')}</td><td>${commissionCell(a.commissionChange?.before)}</td><td>${commissionCell(a.commissionChange?.after)}</td></tr>`).join(''))
     :`<p class="muted">${esc(t('commissionHistoryEmpty'))}</p>`}`;
   return shell(rangeFilter(from,to,sources,source,t)+`<p role="status">${esc(t('commissionNote'))}</p><p class="muted">${esc(t('commissionNoteDetail'))}</p>${editor}${totals}${byChannel}${detail}${history}${unallocated}`);
  }catch(error){return shell(rangeFilter(from,to,sources,source,t)+`<p role="alert">${esc(t(error.message))}</p>`);}
@@ -660,13 +736,13 @@ Object.assign(financialWords.zh,{"commissionCorrection":"登记月结更正","co
 Object.assign(financialWords.en,{"commissionCorrection":"Record month-end correction","commissionCorrectedAmount":"Corrected commission total","commissionPendingCorrections":"Corrections pending month close","commissionPeriods":"Commission month-end records","commissionMonth":"Commission month","commission_close_month":"Close commission month","commissionCloseConfirm":"Confirm freezing this commission month","commissionPeriodNote":"Invoices use their first recorded business month. Legacy entries use the available Malaysia recording timestamp. Only entered and settled commissions enter the snapshot.","commission_period":"The month is active, closed, out of sequence, or an earlier month remains open.","commission_pending":"Unsettled invoices or entries without a usable month remain."});
 Object.assign(financialWords.ms,{"commissionCorrection":"Rekod pembetulan bulan tutup","commissionCorrectedAmount":"Jumlah komisen dibetulkan","commissionPendingCorrections":"Pembetulan menunggu tutup bulan","commissionPeriods":"Rekod tutup bulan komisen","commissionMonth":"Bulan komisen","commission_close_month":"Tutup bulan komisen","commissionCloseConfirm":"Sahkan pembekuan bulan ini","commissionPeriodNote":"Invois mengikut bulan operasi rekod pertama. Rekod lama menggunakan cap masa Malaysia yang tersedia. Hanya komisen direkod dan selesai diringkaskan.","commission_period":"Bulan aktif, sudah ditutup, tidak berturutan atau ada bulan terdahulu belum ditutup.","commission_pending":"Ada komisen belum selesai atau tanpa bulan yang sah."});
 // 前台收支 汇总 (reference): totals by cashier type and by operator, from the same rows.
-function cashierGroupTables(rows,{esc,t,money,table}){
+function cashierGroupTables(rows,{esc,t,money,table,copy}){
  const kinds=['payment','refund','deposit_in','deposit_out'];
  const byKind=kinds.map(k=>({k,amount:rows.filter(r=>r.kind===k).reduce((n,r)=>n+r.amount,0),count:rows.filter(r=>r.kind===k).length}));
  const actors=[...new Set(rows.map(r=>r.actor||'—'))].sort();
  const byActor=actors.map(a=>({a,...Object.fromEntries(kinds.map(k=>[k,rows.filter(r=>(r.actor||'—')===a&&r.kind===k).reduce((n,r)=>n+r.amount,0)]))}));
- const zh=/[\u4e00-\u9fff]/.test(t('payment'));
- return `<h3>${esc(zh?'按收银类型':'By cashier type')}</h3>${table(['kind','amount'],byKind.map(r=>`<tr><td>${esc(t(r.k))}</td><td>${money(r.amount)}<small>${r.count} ${esc(t('reportEntries'))}</small></td></tr>`))}<h3>${esc(zh?'按操作人':'By operator')}</h3>${table(['createdBy',...kinds],byActor.map(r=>`<tr><td>${esc(r.a)}</td>${kinds.map(k=>`<td>${money(r[k])}</td>`).join('')}</tr>`))}`;
+
+ return `<h3>${copy.byType}</h3>${table(['kind','amount'],byKind.map(r=>`<tr><td>${esc(t(r.k))}</td><td>${money(r.amount)}<small>${r.count} ${esc(t('reportEntries'))}</small></td></tr>`))}<h3>${copy.byOperator}</h3>${table(['createdBy',...kinds],byActor.map(r=>`<tr><td>${esc(r.a)}</td>${kinds.map(k=>`<td>${money(r[k])}</td>`).join('')}</tr>`))}`;
 }
 
 Object.assign(financialWords.zh,{
@@ -677,7 +753,7 @@ Object.assign(financialWords.zh,{
   overviewToday:'今天',overviewYesterday:'昨天',overviewLast7:'近7天',overviewMonth:'本月',overviewCustom:'自定义',
   overviewRangeTo:'至',overviewNoteTitle:'统计说明',
   revenueOverviewNote:'住宿总营业额按住宿营业日汇总房费、违约金和餐食/客房消费；押金不是收入。优惠另列，不计入消费总计。佣金只统计已录入的渠道账单，未录入的不会估一个数字。所选日期为单日时，趋势图显示截至结束日的近7天；更长区间最多显示31天。',
-  cashflowOverviewNote:'流水按马来西亚自然交易日统计。总收款含住宿收款和记一笔收入；总支出含退款和记一笔支出，页面以负号列示；总流水等于总收款加总支出（可为负）。押金在「款项分类」中单独列出，不计入这三项。支付方式按账单上的收款方式名称汇总。「款项分类」按本系统已有款项拆分，SmartOrder 原页该开关的细项未经截图核对。此处不估算应收核销或企业储值。',cashflowOverviewTitle:'流水概况',cashflowByMethod:'支付方式',cashflowByCategory:'款项分类',receiptMix:'收款分布',outflowMix:'总支出分布',categoryStayReceipts:'住宿收款',categoryRefund:'退款',categoryNoteIncome:'记一笔收入',categoryNoteExpense:'记一笔支出',categoryDepositIn:'收押金',categoryDepositOut:'退押金',cashflowCategoryNote:'款项分类按本系统已有款项拆分（住宿收款、退款、记一笔收入/支出、收押金、退押金）。SmartOrder 原页该开关的细项未经截图核对。',
+  cashflowOverviewNote:'记一笔未关联渠道，仅在全部渠道中列示。住宿收退款按马来西亚操作日统计，记一笔按填报日期统计。总收款含住宿收款和记一笔收入。总支出含退款和记一笔支出，按负数显示。总流水是两者之和。押金在「款项分类」内单列。此处不含 AR 核销和企业充值。',cashflowOverviewTitle:'流水概况',cashflowByMethod:'支付方式',cashflowByCategory:'款项分类',receiptMix:'收款分布',outflowMix:'总支出分布',categoryStayReceipts:'住宿收款',categoryRefund:'退款',categoryNoteIncome:'记一笔收入',categoryNoteExpense:'记一笔支出',categoryDepositIn:'收押金',categoryDepositOut:'退押金',cashflowCategoryNote:'按住宿收款、退款、记一笔收支及收退押金分类。押金不计入总流水。',
   channelOverviewNote:'渠道消费与间夜按住宿营业日、订单来源汇总；与下单日销售额分开。趋势窗口规则与营业额汇总相同。',
   salesOverviewNote:'销售汇总按订单创建日（马来西亚日期，或已记录的创建营业日）统计已入账费用，与当日住宿营业额分开。暂存箱订单不计。缺少创建日的订单不推定日期。',
   overviewTurnover:'总流水',overviewReceipts:'总收款',overviewOutflows:'总支出',overviewNetDeposit:'押金净收款',
@@ -695,7 +771,7 @@ Object.assign(financialWords.en,{
   overviewToday:'Today',overviewYesterday:'Yesterday',overviewLast7:'Last 7 days',overviewMonth:'This month',overviewCustom:'Custom',
   overviewRangeTo:'to',overviewNoteTitle:'Notes',
   revenueOverviewNote:'Stay turnover sums room charges, cancellation fees and other stay consumption by accommodation business date. Deposits are not revenue. Discounts are listed separately and excluded from the spend total. Commission counts only recorded channel invoices; nothing is estimated. For a single-day range the trend shows the seven days ending on the end date; longer ranges show up to 31 days.',
-  cashflowOverviewNote:'Cash movement uses Malaysian transaction dates. Receipts include stay payments and bookkeeping income. Outflows include refunds and bookkeeping expenses and are shown with a leading minus. Turnover equals receipts plus signed outflows and may be negative. Deposits appear under Category and are not included in those three totals. Payment method uses the name on the bill. The Category switch uses JOVIAN’s existing kinds; SmartOrder’s own category list was not verified from a screenshot. AR settlement and corporate stored value are not estimated here.',cashflowOverviewTitle:'Cashflow overview',cashflowByMethod:'Payment method',cashflowByCategory:'Category',receiptMix:'Receipt mix',outflowMix:'Outflow mix',categoryStayReceipts:'Stay receipts',categoryRefund:'Refunds',categoryNoteIncome:'Bookkeeping income',categoryNoteExpense:'Bookkeeping expense',categoryDepositIn:'Deposits in',categoryDepositOut:'Deposits out',cashflowCategoryNote:'Category uses existing JOVIAN kinds (stay receipts, refunds, bookkeeping income/expense, deposits in/out). SmartOrder’s own category list was not verified from a screenshot.',
+  cashflowOverviewNote:'Bookkeeping entries have no channel and appear only under All channels. Stay payments and refunds use Malaysian transaction dates. Bookkeeping uses the entered date. Net cashflow combines receipts and bookkeeping income with refunds and expenses shown as negative amounts. Deposits are listed separately under Category. AR settlements and corporate top-ups are excluded.',cashflowOverviewTitle:'Cashflow overview',cashflowByMethod:'Payment method',cashflowByCategory:'Category',receiptMix:'Receipt mix',outflowMix:'Outflow mix',categoryStayReceipts:'Stay receipts',categoryRefund:'Refunds',categoryNoteIncome:'Bookkeeping income',categoryNoteExpense:'Bookkeeping expense',categoryDepositIn:'Deposits in',categoryDepositOut:'Deposits out',cashflowCategoryNote:'Categories show stay payments, refunds, bookkeeping income and expenses, and deposits received or returned. Deposits stay outside the net cashflow total.',
   channelOverviewNote:'Channel spend and unit nights follow accommodation business dates and the booking source, not created-date sales. The trend window follows the same rule as the turnover tab.',
   salesOverviewNote:'Sales use the booking created date (Malaysia calendar, or a recorded created business date) and the order’s posted charges, not same-day stay revenue. Boxed bookings are excluded. Bookings without a created date are not assigned one.',
   overviewTurnover:'Gross movement',overviewReceipts:'Receipts',overviewOutflows:'Outflows',overviewNetDeposit:'Net deposits',
@@ -713,7 +789,7 @@ Object.assign(financialWords.ms,{
   overviewToday:'Hari ini',overviewYesterday:'Semalam',overviewLast7:'7 hari lalu',overviewMonth:'Bulan ini',overviewCustom:'Tersuai',
   overviewRangeTo:'hingga',overviewNoteTitle:'Nota statistik',
   revenueOverviewNote:'Jumlah hasil penginapan merangkumi caj bilik, fi pembatalan dan perbelanjaan lain mengikut tarikh operasi. Deposit bukan hasil. Diskaun disenaraikan berasingan dan tidak termasuk dalam jumlah perbelanjaan. Komisen hanya daripada invois saluran yang direkod, tanpa anggaran. Julat sehari menunjukkan trend 7 hari hingga tarikh akhir; julat lebih panjang sehingga 31 hari.',
-  cashflowOverviewNote:'Aliran tunai mengikut tarikh transaksi Malaysia. Terima termasuk bayaran penginapan dan pendapatan catatan. Keluar termasuk pulangan dan perbelanjaan catatan, dipaparkan dengan tanda minus. Jumlah aliran ialah terima tambah keluar bertanda, dan boleh negatif. Deposit disenaraikan di bawah Kategori dan tidak termasuk dalam tiga jumlah itu. Kaedah bayaran menggunakan nama pada bil. Suis Kategori menggunakan jenis sedia ada JOVIAN; senarai asal SmartOrder tidak disahkan daripada tangkapan skrin. Penyelesaian AR dan nilai simpanan korporat tidak dianggarkan di sini.',cashflowOverviewTitle:'Gambaran aliran tunai',cashflowByMethod:'Kaedah bayaran',cashflowByCategory:'Kategori',receiptMix:'Agihan terimaan',outflowMix:'Agihan keluar',categoryStayReceipts:'Terimaan penginapan',categoryRefund:'Pulangan',categoryNoteIncome:'Pendapatan catatan',categoryNoteExpense:'Perbelanjaan catatan',categoryDepositIn:'Deposit masuk',categoryDepositOut:'Deposit keluar',cashflowCategoryNote:'Kategori menggunakan jenis sedia ada JOVIAN. Senarai kategori SmartOrder tidak disahkan daripada tangkapan skrin.',
+  cashflowOverviewNote:'Catatan kewangan tiada saluran dan hanya dipaparkan apabila semua saluran dipilih. Bayaran dan bayaran balik penginapan mengikut tarikh transaksi Malaysia. Catatan kewangan mengikut tarikh yang dimasukkan. Aliran bersih menggabungkan terimaan dan pendapatan catatan dengan bayaran balik dan perbelanjaan bertanda negatif. Deposit diasingkan di bawah Kategori. Penyelesaian AR dan tambah nilai korporat tidak termasuk.',cashflowOverviewTitle:'Gambaran aliran tunai',cashflowByMethod:'Kaedah bayaran',cashflowByCategory:'Kategori',receiptMix:'Agihan terimaan',outflowMix:'Agihan keluar',categoryStayReceipts:'Terimaan penginapan',categoryRefund:'Pulangan',categoryNoteIncome:'Pendapatan catatan',categoryNoteExpense:'Perbelanjaan catatan',categoryDepositIn:'Deposit masuk',categoryDepositOut:'Deposit keluar',cashflowCategoryNote:'Kategori memisahkan bayaran penginapan, bayaran balik, catatan pendapatan dan perbelanjaan serta deposit masuk dan keluar. Deposit tidak termasuk dalam jumlah aliran bersih.',
   channelOverviewNote:'Perbelanjaan dan malam unit saluran mengikut tarikh operasi dan sumber tempahan, bukan jualan tarikh cipta. Tetingkap trend sama seperti tab hasil.',
   salesOverviewNote:'Jualan mengikut tarikh tempahan dicipta (kalendar Malaysia atau tarikh operasi cipta yang direkod) dan caj yang telah diakaun, bukan hasil penginapan hari yang sama. Tempahan dalam kotak dikecualikan. Tempahan tanpa tarikh cipta tidak diberi tarikh.',
   overviewTurnover:'Jumlah aliran',overviewReceipts:'Terimaan',overviewOutflows:'Keluar',overviewNetDeposit:'Deposit bersih',

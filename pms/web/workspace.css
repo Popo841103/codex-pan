@@ -813,3 +813,26 @@ main td button,dialog td button{white-space:nowrap}
  #utility-body .folio-grid>div,#utility-body .folio-grid>div:last-child{padding:10px}
  #utility-body .folio-grid strong{font-size:16px!important}
 }
+[data-source-summary]{min-width:0;max-width:100%}
+[data-source-summary] .table-wrap{max-width:100%;overflow-x:auto}
+[data-source-summary] table{width:100%;font-variant-numeric:tabular-nums}
+[data-source-summary] thead th{text-align:center;white-space:nowrap}
+[data-source-summary] thead tr:nth-child(2) th:nth-child(odd){min-width:60px}
+[data-source-summary] tbody td,[data-source-summary] tfoot td{text-align:right;white-space:nowrap}
+[data-source-summary] tr>:nth-last-child(2){border-inline-start:1px solid var(--brand-tint)}
+[data-source-summary] tr>:last-child{font-weight:650}
+[data-source-summary] tfoot tr>*{background:var(--brand-soft);font-weight:700;border-top:1px solid var(--brand-tint)}
+[data-source-summary] :is(tbody,tfoot) tr>:first-child,[data-source-summary] thead th[rowspan]{
+  position:sticky;left:0;z-index:1;text-align:left;white-space:nowrap;background:var(--panel,#fff);box-shadow:1px 0 var(--brand-tint)
+}
+[data-source-summary] thead th[rowspan],[data-source-summary] tfoot tr>:first-child{background:var(--brand-soft)}
+[data-history-status]:not(:empty){display:flex;align-items:center;gap:10px;padding:14px 0;flex-wrap:wrap;color:var(--brand-link)}
+[data-history-status] [role=alert]{color:var(--danger,#a3332b)}
+[data-movement-grid]{overflow-x:auto;max-width:100%}
+[data-movement-grid] table{width:max-content;min-width:100%;font-variant-numeric:tabular-nums}
+[data-movement-grid] :is(th,td){white-space:nowrap}
+[data-movement-grid] td:last-child{min-width:150px;max-width:320px;white-space:normal;overflow-wrap:anywhere}
+[data-movement-grid] td:nth-child(4) button{max-width:220px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+[data-movement-grid] :is(th,td):nth-child(3){font-weight:600;color:var(--brand-link)}
+[data-room-status-logs] :is(th,td:not(:nth-child(6))){white-space:nowrap}
+[data-room-status-logs] td:nth-child(6){min-width:120px;overflow-wrap:anywhere}

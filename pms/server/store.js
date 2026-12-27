@@ -6,7 +6,8 @@ import {GuestMessages,guestPermissions} from './guest-messages.js';
 import {SupportDesk,supportPermissions} from './support.js';
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
-import { promoQuote } from '../src/demo-store.js';
+import { promoQuote, isDate } from '../src/demo-store.js';
+import { MOVEMENTS } from '../src/financial-reports.js';
 import { seed, apply, preview, folio, nightAuditExceptions, severityOf, severityRank, cleanNoticeLevels, cleanNoticeRules, escalateSeverity, reminderForAccount } from '../src/demo-store.js';
 export { severityOf } from '../src/demo-store.js';
 import { InventoryConflict } from '../src/inventory.js';
@@ -1422,6 +1423,101 @@ export class Store {
     if(!this.db.prepare('SELECT 1 FROM users WHERE id=? AND active=1').get(user.id)||
        !this.db.prepare('SELECT 1 FROM user_properties WHERE user_id=? AND property_id=?').get(user.id,propertyId))error(403,'forbidden');
   }
+  // Read only a single purpose at a time. Recheck both membership and room
+  // scope for every page, including the anchor. No extra copy of the ledger.
+  auditHistory(user,params={}){
+    const {propertyId,kind,from,to,orderId,cursor,revision}=params;
+    const actions={
+      movement:MOVEMENTS,
+      roomStatus:['block','unblock','bulk_block','bulk_unblock','clean','bulk_clean'],
+      finance:['undo_checkout','settle_undo','settle_unsplit','reopen_folio','ar_undo_post','ar_undo_write_off','ar_undo_adjust','undo_reservation_payment','restore_cancel'],
+      reception:['create','create_reservation','create_hourly','checkin','checkout','cancel','undo_checkin','undo_checkout','restore_cancel'],
+      commission:['commission_save'],property:null,stay:null,reservation:null
+    };
+    const bad=()=>error(400,'report_input');
+    if(!Object.hasOwn(actions,kind)||typeof propertyId!=='string'||!propertyId||
+       !/^(0|[1-9]\d*)$/.test(String(revision))||!Number.isSafeInteger(Number(revision)))bad();
+    const dated=['finance','reception','movement'].includes(kind);
+    if(dated||from!=null||to!=null){
+      if((!dated&&kind!=='roomStatus')||!isDate(from)||!isDate(to)||from>to)bad();
+    }
+    const linked=kind==='stay'||kind==='reservation';
+    if(linked?typeof orderId!=='string'||!orderId:orderId!=null)bad();
+    if(cursor!=null&&(typeof cursor!=='string'||!cursor||cursor.length>200))bad();
+    this.authorize(user,propertyId);
+    const actor=this.db.prepare('SELECT id,role FROM users WHERE active=1 AND id=?').get(user.id);
+    const prop=this.db.prepare('SELECT revision,body FROM properties WHERE id=?').get(propertyId);
+    if(!actor||!prop)error(403,'forbidden');
+    if(prop.revision!==Number(revision))error(409,'stale_revision');
+    const scope=this.roomTypeScope(actor,propertyId);
+    const body=scope||linked?upgradeCatalog(JSON.parse(prop.body)):null;
+    const view=scope?roomScopeView(body,propertyId,scope):null;
+    const permissions=this.permissionsFor(actor,propertyId);
+    let related,parent;
+    if(linked){
+      const visible=body.orders.filter(o=>o.propertyId===propertyId&&(!view||view.orders.has(o.id)));
+      const order=visible.find(o=>o.id===orderId);
+      if(!order)error(404,'not_found');
+      parent=kind==='reservation'?order.reservationId:null;
+      related=new Set(visible.filter(o=>o.id===orderId||parent&&o.reservationId===parent).map(o=>o.id));
+    }
+    const fields=(row,names)=>Object.fromEntries(names.filter(key=>row[key]!=null).map(key=>[key,row[key]]));
+    const allowed=actions[kind];
+    const project=a=>{
+      if(allowed&&!allowed.includes(a.action))return null;
+      const row=roomScopeAudit({...JSON.parse(a.summary),id:a.id,propertyId,type:a.action,actor:a.actor,at:a.at,revision:a.revision},view);
+      if(!row)return null;
+      if(kind==='finance'&&row.type.startsWith('ar_')&&!permissions.includes('ar_report_view'))return null;
+      if(from){
+        const day=kind==='finance'?row.businessDate||row.postingBusinessDate||localDay(a.at):
+          kind==='reception'?row.postingBusinessDate:localDay(a.at);
+        if(!day||day<from||day>to)return null;
+      }
+      if(linked&&!(parent&&parent===row.reservationId)&&!related.has(row.orderId)&&
+         !related.has(row.fromId)&&!related.has(row.toId)&&!row.stayIds?.some(id=>related.has(id))&&
+         !row.settledStayIds?.some(id=>related.has(id))&&!row.allocations?.some(m=>related.has(m.orderId))&&
+         !row.handledAuditOrders?.some(m=>related.has(m.orderId)))return null;
+      const base=fields(row,['id','propertyId','type','at','actor','revision','orderId']);
+      if(kind==='movement'){
+        const snapshot=s=>s?fields(s,['resourceId','start','end','nightly','charge','status','finalCharge']):null;
+        const change=row.stayChange;
+        if(change)base.stayChange={before:snapshot(change.before),after:snapshot(change.after),reason:change.reason};
+        if(row.fields?.includes('dragDate'))base.fields=['dragDate'];
+        if(row.stayIds)base.stayIds=row.stayIds;
+        if(row.inventoryChange){
+          const {before,after,reason}=row.inventoryChange;
+          const members=list=>(list||[]).map(r=>fields(r,['id','inventoryStatus','resourceId']));
+          base.inventoryChange={before:members(before),after:members(after),reason};
+        }
+      }else if(kind==='roomStatus'){
+        Object.assign(base,fields(row,['resourceId','resourceIds','cleaning','start','end','roomStatusRows','blockChange']));
+      }else if(kind==='commission'){
+        const part=x=>x?fields(x,['amount','reference','settledAt']):null;
+        base.commissionChange={before:part(row.commissionChange?.before),after:part(row.commissionChange?.after)};
+      }else if(kind==='finance')Object.assign(base,fields(row,['businessDate','postingBusinessDate','reason']));
+      else if(kind==='reception')Object.assign(base,fields(row,['reservationId','postingBusinessDate','source','resourceId']));
+      else if(kind==='property'&&row.resourceId)base.resourceId=row.resourceId;
+      return base;
+    };
+    // Page by the same (operation time, insertion order) pair as the initial
+    // view. Identical timestamps are common for batch operations.
+    const select='SELECT a.*,a.rowid seq,u.username actor FROM audit a JOIN users u ON u.id=a.actor_id WHERE a.property_id=?';
+    const args=[propertyId];let sql=select;
+    if(cursor){
+      const anchor=this.db.prepare(select+' AND a.id=?').get(propertyId,cursor);
+      if(!anchor||!project(anchor))bad();
+      sql+=' AND (a.at,a.rowid)<(?,?)';args.push(anchor.at,anchor.seq);
+    }
+    if(allowed){sql+=' AND a.action IN ('+allowed.map(()=>'?').join(',')+')';args.push(...allowed);}
+    const items=[];let nextCursor=null;
+    for(const a of this.db.prepare(sql+' ORDER BY a.at DESC,a.rowid DESC').iterate(...args)){
+      const entry=project(a);if(!entry)continue;
+      if(items.length===100){nextCursor=items.at(-1).id;break;}
+      items.push(entry);
+      if(kind==='commission'&&items.length===50)break;
+    }
+    return {propertyId,kind,revision:prop.revision,items,nextCursor};
+  }
   read(user) {
     const fresh=this.db.prepare('SELECT * FROM users WHERE id=? AND active=1').get(user.id);
     if(!fresh)error(401,'login_required');
@@ -1443,6 +1539,7 @@ export class Store {
       const scope=this.roomTypeScope(fresh,id),view=roomScopeView(body,id,scope);
       if(view){
         roomViews.set(id,view);
+        (result.roomScopeLimited??=[]).push(id);
         const slots=sharedOccupancy(body,view);
         (result.sharedOccupancy??=[]).push(...slots);
         (result.sharedAvailability??=[]).push(...sharedAvailability(body,view,slots));
@@ -1517,8 +1614,9 @@ export class Store {
     for(const a of audit){
       const row=roomScopeAudit({...JSON.parse(a.summary),id:a.id,propertyId:a.property_id,type:a.action,
         at:a.at,actor:a.actor,revision:a.revision},roomViews.get(a.property_id));
-      if(row)result.audit.push(row);
-      if(result.audit.length===500)break;
+      if(!row)continue;
+      if(result.audit.length===500){result.auditTruncated=true;break;}
+      result.audit.push(row);
     }
     result.members=this.visibleMembers(fresh);
     result.memberAudit=this.visibleMemberAudit(fresh);

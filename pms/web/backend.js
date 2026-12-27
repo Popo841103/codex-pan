@@ -18,6 +18,9 @@ export class Backend {
   }
   async login(username,password){const auth=await this.request('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})});this.user=auth.user;this.csrf=auth.csrf;}
   async state(){return this.request('/api/state');}
+  async auditHistory(query,signal){
+    return this.request('/api/audit-history?'+new URLSearchParams(query),{signal,cache:'no-store'});
+  }
   // Cheap poll for the notice bell: unread count and the newest few, nothing else.
   async notifications(){return this.request('/api/notifications');}
   async execute(command,revision,key){return this.request('/api/commands',{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':this.csrf},body:JSON.stringify({key,expectedRevision:revision,command})});}

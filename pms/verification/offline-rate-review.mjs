@@ -4,7 +4,7 @@
 import {readFileSync,writeFileSync} from 'node:fs';
 import {dirname,posix,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {seed,apply} from '../src/demo-store.js';
+import {seed,apply,directoryEntries} from '../src/demo-store.js';
 import {offlineRoomFixture} from './room-scope-fixture.mjs';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const read=path=>readFileSync(resolve(root,path),'utf8');
@@ -28,6 +28,10 @@ state=apply(state,{type:'create',propertyId,id:'overview-synthetic',date:'2027-1
   guest:'TEST Overview',productId:'room',gender:'any',resourceId:'TEST-KL-R1',start:'2027-12-31',end:'2028-01-02',nightly:12000});
 state=apply(state,{type:'payment',propertyId,id:'receipt-synthetic',orderId:'overview-synthetic',at:'2027-12-31T03:10:00Z',
   kind:'payment',method:'cash',amount:3525,actor:'offline-test'});
+const manual={propertyId,actor:'offline-test',at:'2028-01-01T01:25:00Z'};
+state=apply(state,{...manual,type:'directory_entry_save',id:'synthetic-income',kind:'noteItem',name:'TEST receipt',direction:'income',active:true});
+const itemId=directoryEntries(state,propertyId,'noteItem')[0].entryId;
+state=apply(state,{...manual,type:'cash_note',id:'synthetic-manual',itemId,direction:'income',date:'2027-12-31',method:'cash',amount:600});
 const room=state.resources.find(r=>r.productId==='room').roomTypeId,bed=state.resources.find(r=>r.productId==='bed').roomTypeId;
 for(const [code,name,roomTypeIds,extra] of [['STD','Standard',[room,bed]],['WK','Week',[room]],['DER','Linked',[room],{parentCode:'STD',adjustmentMode:'percent',adjustment:1000}]]){
   state=apply(state,{type:'rate_plan_save',propertyId,id:'fixture-'+code,at:'2027-01-01T00:00:00Z',actor:'offline-test',code,name,roomTypeIds,...extra});
@@ -149,6 +153,17 @@ function offlineTest(initial,entry){
     input('[data-finance-filter=query]','Overview');
     assert(get('[data-room-charge-totals]').textContent.includes('120.00'));
     assert(document.querySelectorAll('#content [data-open-stay]').length===1);
+    step='movement and sources';
+    click('#nav [data-view=roomMovement]');
+    assert(get('[data-movement-grid]').textContent.includes('TEST Overview'));
+    click('#global-nav [data-view=home]');
+    click('[data-home=cashflow]');
+    const amountFor=key=>get('[data-source-total] [data-amount='+key+']').textContent;
+    assert(amountFor('regular').includes('35.25')&&amountFor('note').includes('6.00')&&amountFor('total').includes('41.25'));
+    input('[data-finance-filter=to]','2028-01-01');
+    input('[data-finance-filter=from]','2028-01-01');
+    assert(!amountFor('total').includes('6.00')&&!amountFor('total').includes('41.25'));
+    click('#global-nav [data-view=dataCenter]');
     step='cashier receipts';
     click('#nav [data-view=parityWorkspace]');
     click('[data-transaction-view=transactionDetail]');
@@ -206,7 +221,7 @@ function offlineTest(initial,entry){
     click('[data-item-apply]');
     assert(get('#reservation-total').textContent.includes('157.75'));
     for(const k of ['orders','resources','blocks'])assert(JSON.stringify(data()[k])===JSON.stringify(initial[k]));
-    status('PASS | '+(navigator.userAgent.includes('Edg/')?'Edge':'Chromium')+' | scope 175.50 | shortcuts | 20 changes | 6 tabs | 152.50 + 5.25 | room 120.00 | receipt 35.25');
+    status('PASS | '+(navigator.userAgent.includes('Edg/')?'Edge':'Chromium')+' | sources 41.25 | movement | scope 175.50 | shortcuts | 20 changes | 6 tabs | 152.50 + 5.25 | room 120.00 | receipt 35.25');
   }
   run().catch(e=>status('FAIL '+step+' '+e.name+' '+String(e.message).slice(0,90)));
 }
