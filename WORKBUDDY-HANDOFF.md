@@ -1,5 +1,19 @@
 # JOVIAN WorkBuddy continuation — 2026-11-11
 
+## 2026-12-27　房态表、跨页预览与导出
+
+在原仓库 Popo841103/codex-pan 的 jovian-pms-test 分支接续 3e85c57。[运行时 4cef13a](https://github.com/Popo841103/codex-pan/commit/4cef13a0dd0318082d11b4facc0f519b68960eb3) 经 [Actions 52105620641](https://github.com/Popo841103/codex-pan/actions/runs/52105620641) 部署到原测试站，Ubuntu Node 826/826，Python 5/5。未新建仓库、分支或服务，未改账号、数据库、部署流程和现有财务规则。
+
+房态 → 房态表支持按日、入住或离店日期查询房间与床位，按房型、房号、分组、状态、脏净、渠道、入住类型和关键字筛选。预订人链接返回原住宿详情。手机展开「更多筛选」。房情表保留按房型汇总。单日与房态表共用占用判定，未重新排房的暂存恢复单不再显示在旧房段。两天 80 行按 50 + 30 翻页，打印预览和 CSV 包含两页，未实际打印。
+
+Windows Node 26.13.1 通过 824/826，保留 NOBEDS 配置与宾客加密密钥的两项文件权限失败。Python 5/5，DOM 54/54。Chromium 在隔离共享服务通过桌面与 390 像素宽度复核，33 张合成截图只存本机。多区间价格只提交一次，修订号增加 1，重载后 12 项变化和 4 组禁止到店历史可核对，R01 住宿与原订单、资源、关房和营业日不变。
+
+Edge 离线合成页通过 80 行预览和三语回归。桌面 Edge 访问临时 127.0.0.1 端口两次超时，另一独立进程也无法连接。共享交互由同进程启动的隔离 Chromium 验证，未确认桌面 Edge 共享模式。Actions 成功后另行核验公网 /healthz 返回 ok、jovian-pms、test-only。15 份公开资产标识与换行归一后的 SHA-256 均一致。未对线上订单执行操作，未从外部读取 /server/。
+
+参考系统的筛选枚举、独立权限、打印模板和导出格式仍未验证。31 天区间和 50 行分页为 JOVIAN 展示选择，清洁状态与清洁备注仅取当前值。NOBEDS、支付和 TTHotel 仍未配置。详见[依据与核对口径](docs/pms/room-board-2026-12-27.md)。
+
+---
+
 ## 2026-12-27　房型授权、按人员交班和窄屏报表入口
 
 继续使用原仓库 Popo841103/codex-pan 和 jovian-pms-test 分支，接续 e0db7d4。[运行时 4771018](https://github.com/Popo841103/codex-pan/commit/4771018d614adef691c2442ed950e6f416861fff) 经 [Actions 52102292324](https://github.com/Popo841103/codex-pan/actions/runs/52102292324) 验证并部署到既有测试站。Ubuntu Node 818/818，Python 5/5。未更改发布方式、账号和历史账本。
