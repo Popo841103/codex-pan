@@ -1,5 +1,5 @@
 import {folio,deskReplies,deskSettings,deskTasks,deskSettingFields} from '../src/demo-store.js';
-import {parityKinds,parityReport} from '../src/financial-reports.js';
+import {parityKinds,parityReport,parityCsv} from '../src/financial-reports.js';
 import {mealEntitlements,housekeepingTasks} from '../src/demo-store.js';
 import { nightAuditExceptions, nextDay, noticeKinds, noticeLevels, noticeDefaults, noticeRuleKinds, severityOf } from '../src/demo-store.js';
 import { isBoxed, blockType } from '../src/inventory-actions.js';
@@ -36,10 +36,10 @@ const accommodationMenu=[
   ['operationsDisplay','frontDeskSettings','settings'],['promoCodes','promoCodes','pig']
 ];
 export function navigation(view,t,showNobeds=false){
- const section=view=>['bookingEngineSetup','bookingPayments','icalWorkspace'].includes(view)?'channels':view==='enterprises'?'customers':view==='parityWorkspace'?'stats':['calendar','overview','tasks','rates','rateHistory','hkCalendar','hkList'].includes(view)?'rooms':['business','cashflow','comparison','audit','nightAudit','managerDaily','guestLedger','roomCharge','roomBusiness','roomMovement','extraCharge','cancellation','occupants','registration','commission','arLedger','arReports','cashNotes','dataCenter'].includes(view)?'stats':[...accommodationMenu.map(([id])=>id),'integration','nightAuditSettings','notifications','teamAccess','propertySite','propertyNew','cashNoteSettings','cashierRates','consumables','taxSettings','printSettings','invoiceSettings','importCenter','paymentMethods','bookingRequests','dataCleanup','smartorderSync','nobedsSync'].includes(view)?'settings':view;
+ const section=view=>['bookingEngineSetup','bookingPayments','icalWorkspace'].includes(view)?'channels':view==='enterprises'?'customers':view==='parityWorkspace'?'stats':['calendar','overview','roomBoard','tasks','rates','rateHistory','hkCalendar','hkList'].includes(view)?'rooms':['business','cashflow','comparison','audit','nightAudit','managerDaily','guestLedger','roomCharge','roomBusiness','roomMovement','extraCharge','cancellation','occupants','registration','commission','arLedger','arReports','cashNotes','dataCenter'].includes(view)?'stats':[...accommodationMenu.map(([id])=>id),'integration','nightAuditSettings','notifications','teamAccess','propertySite','propertyNew','cashNoteSettings','cashierRates','consumables','taxSettings','printSettings','invoiceSettings','importCenter','paymentMethods','bookingRequests','dataCleanup','smartorderSync','nobedsSync'].includes(view)?'settings':view;
  const mains=[['home','home','home'],['calendar','roomState','home'],['channels','channels','channels'],['orders','mainOrders','orders'],['customers','customers','customers'],['dataCenter','operationalReports','stats'],['resourcesSettings','settings','settings']];
  const group=section(view);
- const side={rooms:[['calendar','navCalendar','home'],['rates','rateInventory','cash'],['rateHistory','rateHistory','audit'],['overview','navSummary','summary'],['tasks','tasks','clean'],['hkCalendar','hkOverview','clean'],['hkList','hkTaskList','clean']],orders:[['orders','orders','orders'],['audit','audit','audit']],stats:[['#','dataCenterGroup'],['dataCenter','dataCenter','summary'],['roomBusiness','dataCenterStay','stats'],['cashNotes','cashNotes','cash'],['#','reportCenterGroup'],['parityWorkspace','parityWorkspace','summary'],['arReports','arReports','stats'],['arLedger','arLedger','cash'],['managerDaily','managerDailyReport','stats'],['guestLedger','guestLedger','cash'],['roomCharge','roomChargeDetail','stats'],['roomBusiness','roomBusinessSummary','stats'],['roomMovement','roomMovementLog','audit'],['extraCharge','otherChargeDetail','cash'],['cancellation','cancellationPenaltyDetail','pig'],['occupants','roomOccupantDetail','single'],['registration','registrationRecord','audit'],['commission','commissionDetail','cash'],['comparison','comparison','summary'],['business','businessSummary','stats'],['cashflow','cashflowSummary','cash']],settings:[['#','settingsGroupStay'],...accommodationMenu,['#','settingsGroupFinance'],['cashNoteSettings','cashNoteSettings','cash'],['cashierRates','cashierRates','cash'],['taxSettings','taxSettings','cash'],['paymentMethods','paymentMethods','cash'],['invoiceSettings','invoiceSettings','audit'],['#','settingsGroupAccounts'],['teamAccess','teamAccess','lock'],['#','settingsGroupStore'],['propertySite','propertySite','globe'],['propertyNew','newProperty','home'],['#','settingsGroupGeneral'],['notifications','notifications','bell'],['nightAuditSettings','nightAuditSettings','audit'],['printSettings','printSettings','settings'],['importCenter','importCenter','settings'],['bookingRequests','bookingRequests','message'],['dataCleanup','dataMaintenance','refresh'],['#','settingsGroupHousekeeping'],['consumables','consumables','clean'],['#','settingsGroupCheckin'],['selfCheckinSettings','selfCheckinSettings','single'],['#','settingsGroupIntegrations'],['integration','integration','lock'],['smartorderSync','smartorderSync','refresh'],...(showNobeds?[['nobedsSync','nobedsSync','refresh']]:[]),['bookingEngineSetup','bookingEngineSetup','globe']],channels:[['channels','channels','channels'],['bookingEngineSetup','bookingEngineSetup','globe'],['bookingPayments','bookingPayments','cash'],['icalWorkspace','icalWorkspace','audit'],['parityWorkspace','parityWorkspace','summary']],customers:[['parityWorkspace','parityWorkspace','summary'],['customers','customerDirectory','customers'],['enterprises','enterpriseCustomers','customers']]}[group]||[];
+ const side={rooms:[['calendar','navCalendar','home'],['rates','rateInventory','cash'],['rateHistory','rateHistory','audit'],['overview','navSummary','summary'],['roomBoard','navOverview','summary'],['tasks','tasks','clean'],['hkCalendar','hkOverview','clean'],['hkList','hkTaskList','clean']],orders:[['orders','orders','orders'],['audit','audit','audit']],stats:[['#','dataCenterGroup'],['dataCenter','dataCenter','summary'],['roomBusiness','dataCenterStay','stats'],['cashNotes','cashNotes','cash'],['#','reportCenterGroup'],['parityWorkspace','parityWorkspace','summary'],['arReports','arReports','stats'],['arLedger','arLedger','cash'],['managerDaily','managerDailyReport','stats'],['guestLedger','guestLedger','cash'],['roomCharge','roomChargeDetail','stats'],['roomBusiness','roomBusinessSummary','stats'],['roomMovement','roomMovementLog','audit'],['extraCharge','otherChargeDetail','cash'],['cancellation','cancellationPenaltyDetail','pig'],['occupants','roomOccupantDetail','single'],['registration','registrationRecord','audit'],['commission','commissionDetail','cash'],['comparison','comparison','summary'],['business','businessSummary','stats'],['cashflow','cashflowSummary','cash']],settings:[['#','settingsGroupStay'],...accommodationMenu,['#','settingsGroupFinance'],['cashNoteSettings','cashNoteSettings','cash'],['cashierRates','cashierRates','cash'],['taxSettings','taxSettings','cash'],['paymentMethods','paymentMethods','cash'],['invoiceSettings','invoiceSettings','audit'],['#','settingsGroupAccounts'],['teamAccess','teamAccess','lock'],['#','settingsGroupStore'],['propertySite','propertySite','globe'],['propertyNew','newProperty','home'],['#','settingsGroupGeneral'],['notifications','notifications','bell'],['nightAuditSettings','nightAuditSettings','audit'],['printSettings','printSettings','settings'],['importCenter','importCenter','settings'],['bookingRequests','bookingRequests','message'],['dataCleanup','dataMaintenance','refresh'],['#','settingsGroupHousekeeping'],['consumables','consumables','clean'],['#','settingsGroupCheckin'],['selfCheckinSettings','selfCheckinSettings','single'],['#','settingsGroupIntegrations'],['integration','integration','lock'],['smartorderSync','smartorderSync','refresh'],...(showNobeds?[['nobedsSync','nobedsSync','refresh']]:[]),['bookingEngineSetup','bookingEngineSetup','globe']],channels:[['channels','channels','channels'],['bookingEngineSetup','bookingEngineSetup','globe'],['bookingPayments','bookingPayments','cash'],['icalWorkspace','icalWorkspace','audit'],['parityWorkspace','parityWorkspace','summary']],customers:[['parityWorkspace','parityWorkspace','summary'],['customers','customerDirectory','customers'],['enterprises','enterpriseCustomers','customers']]}[group]||[];
  const buttons=items=>items.map(([id,key,name])=>id==='#'?`<div class="side-group" role="presentation">${t(key)}</div>`:`<button data-view="${id}" class="${section(id)===group&&items===mains||id===view?'active':''}" ${id===view?'aria-current="page"':''}>${items===mains?'':icon(name)}<span>${t(key)}</span></button>`).join('');
  return {main:buttons(mains),side:buttons(side)};
 }
@@ -1377,7 +1377,7 @@ export function internalSourcePanel({state,propertyId,lang,admin,sources,escape:
  ${admin?`<form data-source-command="message_draft_save"><label>${L('草稿版本','Draft version','Versi draf')}<select name=draftId><option value="">${L('新增','New','Baharu')}</option>${drafts.map(r=>`<option value="${esc(r.draftId)}">${esc(r.title)}</option>`).join('')}</select></label><label>${L('住宿','Stay','Penginapan')}<select name=orderId>${orders.map(o=>`<option value="${esc(o.id)}">${esc(staffReportValue('orderId',o.id,state,lang))}</option>`).join('')}</select></label>${input('dueDate',L('到期日','Due date','Tarikh akhir'),'type=date required')}${input('title',L('标题','Title','Tajuk'),'required maxlength=100')}<label>${L('纯文字内容','Plain text','Teks biasa')}<textarea name=text required maxlength=1000></textarea></label><label>${L('状态','Status','Status')}<select name=status>${['draft','done','cancelled'].map(v=>`<option value="${v}">${({draft:L('草稿','Draft','Draf'),done:L('人工已处理','Handled manually','Dikendalikan manual'),cancelled:L('取消','Cancelled','Dibatalkan')})[v]}</option>`).join('')}</select></label>${input('reason',L('原因','Reason','Sebab'),'required maxlength=200')}<button>${L('保存草稿版本','Save draft version','Simpan versi draf')}</button><output role=status></output></form>`:''}
  <div data-message-drafts>${drafts.map(r=>`<article><strong>${esc(r.title)}</strong><p>${esc(r.dueDate)} · ${esc(staffReportValue('orderId',r.orderId,state,lang))} · ${esc(r.status)}</p><pre>${esc(r.text)}</pre></article>`).join('')}</div><details><summary>${L('草稿追加历史','Append-only draft history','Sejarah draf tambah sahaja')}</summary>${(state.deskHistory||[]).filter(r=>r.propertyId===propertyId&&r.type==='message_draft_save').map(r=>`<p>${esc(r.at)} · ${esc(r.actor)} · ${esc(r.title)} · ${esc(r.status)} · ${esc(r.reason)}</p>`).join('')}</details></section>`;
 }
-import {preview as dailyPlan} from '../src/demo-store.js';
+import {preview as dailyPlan,isDate as boardDate} from '../src/demo-store.js';
 import {queueOrders,localDay,departureDate} from '../src/dashboard.js';
 import {rateItemChanged} from '../src/rates.js';
 import {saleResources,typeName,overlapsAtoms,isClean} from '../src/catalog.js';
@@ -1563,23 +1563,79 @@ export function stayDisplayName(order,showOccupant=false){
  return order.guest||'';
 }
 
-export function dailyStayPage({state,propertyId,date,dailyGroup='product',showOccupant=false,query='',status='',roomType='',roomGroup='',source='',roomState='',queue='',lang,escape:esc,t=k=>k,plan}){
- const L=(zh,en,ms)=>({zh,en,ms}[lang]||en);
- const all=L('全部','All','Semua'),rooms=saleResources(state,propertyId);
- const types=(state.roomTypes||[]).filter(r=>r.propertyId===propertyId);
- const groups=state.properties.find(r=>r.id===propertyId)?.displayPreferences?.groups||[];
+// The list and single-day cards read the same sales units, shared inventory
+// and cleaning flags. Only an explicit assignment can identify a guest.
+function roomDayIndex(state,propertyId,plan){
+ const rooms=saleResources(state,propertyId);
+ const types=state.roomTypes.filter(r=>r.propertyId===propertyId);
+ const groups=state.properties.find(p=>p.id===propertyId)?.displayPreferences?.groups||[];
  const byRoom=new Map(groups.flatMap(g=>g.roomIds.map(id=>[id,g])));
  const groupOf=r=>r&&byRoom.get(r.roomId||r.id);
- const typeLabel=r=>typeName(r,lang,[r.productId,r.gender].filter(Boolean).map(t).join(' · ')||'—');
  const units=new Map(state.resources.filter(r=>r.propertyId===propertyId).map(r=>[r.id,r]));
  const stays=state.orders.filter(o=>o.propertyId===propertyId&&!isBoxed(o)&&o.status!=='cancelled');
  const booked=new Map(stays.map(o=>[o.id,o]));
- const onDay=r=>r.start<=date&&date<r.end;
- const blocks=state.blocks.filter(b=>b.propertyId===propertyId&&onDay(b));
- const active=(plan??dailyPlan(state,propertyId)).filter(p=>onDay(p)&&booked.has(p.demandId));
- const sharedOccupancy=(state.sharedOccupancy||[]).filter(p=>p.propertyId===propertyId&&(onDay(p)||p.inHouse&&p.end<=date));
- const plannedType=new Map(active.map(p=>[p.demandId,units.get(p.resourceId)?.roomTypeId]));
- const states={
+ const blocks=state.blocks.filter(b=>b.propertyId===propertyId);
+ const shared=(state.sharedOccupancy||[]).filter(p=>p.propertyId===propertyId);
+ const assigned=(plan??dailyPlan(state,propertyId)).filter(p=>booked.has(p.demandId));
+ const cleanById=new Map(rooms.map(r=>[r.id,isClean(state,r)?'clean':'dirty']));
+ const cleaning=r=>r?cleanById.get(r.id)||'':'';
+ // One atom may affect both a standalone room and one or more suites.
+ const salesByAtom=new Map();
+ for(const room of rooms)for(const atom of room.atoms){
+   if(!salesByAtom.has(atom))salesByAtom.set(atom,[]);
+   salesByAtom.get(atom).push(room);
+ }
+ const affected=entry=>new Set(entry.atoms.flatMap(a=>salesByAtom.get(a)||[]));
+ function day(date){
+   const onDay=p=>p.start<=date&&date<p.end;
+   const selectedUnit=o=>{
+     if(!o.resourceId)return;
+     const segment=o.roomSegments?.find(onDay);
+     return units.get(segment?.resourceId||o.resourceId);
+   };
+   const flags=new Map(rooms.map(r=>[r.id,new Set([cleaning(r)])]));
+   const plannedType=new Map(),byUnit=new Map();
+   for(const b of blocks)if(onDay(b))for(const r of affected(b)){
+     flags.get(r.id).add('blocked').add(blockType(b));
+   }
+   for(const r of rooms)if(r.productId==='suite')flags.get(r.id).add('bundle');
+   for(const p of shared)if(onDay(p)||p.inHouse&&p.end<=date){
+     for(const r of affected(p))flags.get(r.id).add('shared');
+   }
+   for(const o of stays){
+     const end=departureDate(o);
+     if(o.start>date||end<date&&o.status!=='checked_in')continue;
+     const unit=selectedUnit(o);
+     if(!unit)continue;
+     if(!byUnit.has(unit.id))byUnit.set(unit.id,[]);
+     byUnit.get(unit.id).push(o);
+     // A due or overdue departure still occupies the physical space. Never
+     // extend its inventory interval or give the planner a different room.
+     if(o.status==='checked_in'&&end<=date)for(const r of affected(unit)){
+       flags.get(r.id).add(r.id===unit.id?(end===date?'dueOut':'overdue'):'shared');
+     }
+   }
+   for(const p of assigned)if(onDay(p)){
+     const order=booked.get(p.demandId);
+     plannedType.set(p.demandId,units.get(p.resourceId)?.roomTypeId);
+     for(const r of affected(p)){
+       const list=flags.get(r.id);
+       if(order.hourly&&p.resourceId===r.id)list.add('hourly');
+       list.add(p.resourceId!==r.id?'shared':!order.resourceId?'provisional':order.status);
+     }
+   }
+   for(const list of flags.values()){
+     if(list.has('checked_in'))list.add(list.has('clean')?'occupiedClean':'occupiedDirty');
+     else if(!['blocked','confirmed','shared','provisional','dueOut','overdue'].some(k=>list.has(k)))
+       list.add(list.has('clean')?'vacantClean':'vacantDirty');
+   }
+   return {selectedUnit,plannedType,flags,byUnit};
+ }
+ return {rooms,types,groups,groupOf,stays,cleaning,day};
+}
+
+function roomFlagLabels(L){
+ return {
    clean:L('净房','Clean','Bersih'),dirty:L('脏房','Dirty','Kotor'),blocked:L('关房','Blocked','Disekat'),
    confirmed:L('已预订','Reserved','Ditempah'),checked_in:L('在住','In house','Menginap'),
    dueOut:L('预离未退房','Due out, still in house','Akan berlepas, masih menginap'),
@@ -1591,35 +1647,186 @@ export function dailyStayPage({state,propertyId,date,dailyGroup='product',showOc
    vacantClean:L('空净','Vacant, clean','Kosong, bersih'),vacantDirty:L('空脏','Vacant, dirty','Kosong, kotor'),
    hourly:L('钟点房','Hourly','Mengikut jam'),bundle:L('包栋','Bundle','Pakej')
  };
- const cleaning=r=>!r?'':isClean(state,r)?'clean':'dirty';
- // The night allocation ends before check-out is processed. Preserve the
- // physical occupancy warning here without extending the inventory plan.
- const departures=stays.filter(o=>o.status==='checked_in'&&departureDate(o)<=date)
-   .map(o=>({room:units.get(o.roomSegments?.at(-1)?.resourceId||o.resourceId),flag:departureDate(o)===date?'dueOut':'overdue'}))
-   .filter(d=>d.room);
- // A shared atom can block a suite even when the assigned room is a component.
- // The inventory plan may hold a unit for an unassigned stay. It never assigns the room here.
- const flags=new Map(rooms.map(r=>{
-   const list=new Set([cleaning(r)].filter(Boolean));
-   for(const b of blocks)if(overlapsAtoms(r,b)){list.add('blocked');list.add(blockType(b));}
-   if(r.productId==='suite')list.add('bundle');
-   if(sharedOccupancy.some(p=>overlapsAtoms(r,p)))list.add('shared');
-   for(const {room,flag} of departures)if(overlapsAtoms(r,room))list.add(room.id===r.id?flag:'shared');
-   for(const p of active){
-     if(!overlapsAtoms(r,p))continue;
-     const order=booked.get(p.demandId);
-     if(order.hourly&&p.resourceId===r.id)list.add('hourly');
-     list.add(p.resourceId!==r.id?'shared':!order.resourceId?'provisional':order.status);
-   }
-   if(list.has('checked_in'))list.add(list.has('clean')?'occupiedClean':'occupiedDirty');
-   else if(!['blocked','confirmed','shared','provisional','dueOut','overdue'].some(k=>list.has(k)))
-     list.add(list.has('clean')?'vacantClean':'vacantDirty');
-   return [r.id,list];
- }));
- const selectedUnit=o=>{
-   const segment=o.roomSegments?.find(onDay);
-   return units.get(segment?.resourceId||o.resourceId);
+}
+
+export const boardPageSize=50;
+function boardCopy(lang){
+ const L=(zh,en,ms)=>({zh,en,ms}[lang]||en);
+ const headers={
+   date:L('日期','Date','Tarikh'),room:L('房号 / 床号','Room / bed','Bilik / katil'),
+   roomType:L('房型','Room type','Jenis bilik'),group:L('分组','Group','Kumpulan'),
+   roomState:L('房间状态','Room status','Status bilik'),cleaning:L('脏净','Cleaning','Kebersihan'),
+   occupancy:L('在住 / 空房','Occupancy','Penghunian'),status:L('预订状态','Reservation status','Status tempahan'),
+   guest:L('预订人','Booked by','Penempah'),start:L('入住日期','Arrival','Ketibaan'),
+   end:L('离店日期','Departure','Berlepas'),source:L('渠道','Channel','Saluran'),
+   stayType:L('入住类型','Stay type','Jenis penginapan'),
+   roomNote:L('房间备注（清洁）','Room note (cleaning)','Nota bilik (pembersihan)'),
+   notes:L('订单备注','Reservation notes','Nota tempahan')
  };
+ const flags=roomFlagLabels(L);
+ const occupancy={occupied:flags.checked_in,vacant:L('空房','Vacant','Kosong'),
+   blocked:flags.blocked,shared:flags.shared,provisional:flags.provisional};
+ const status={confirmed:flags.confirmed,checked_in:flags.checked_in,checked_out:L('已退房','Checked out','Telah daftar keluar')};
+ const stayType={normal:L('正常','Overnight','Bermalam'),hourly:flags.hourly};
+ const sort={room:headers.room,type:headers.roomType,group:headers.group};
+ const dateType={day:L('房态日期','Room status date','Tarikh status bilik'),start:headers.start,end:headers.end};
+ return {L,headers,flags,occupancy,status,stayType,sort,dateType};
+}
+
+// One sales unit and date can have several stays. Keep the physical status
+// for the full day, but never merge a departing guest with the next arrival.
+export function roomBoardReport({state,propertyId,lang='en',t=k=>k,from,to=from,plan,
+  query='',dateType='day',sort='room',roomTypeId,groupId,roomState,cleaning,occupancy,status,source,stayType}){
+ const copy=boardCopy(lang),{L,headers}=copy;
+ const index=roomDayIndex(state,propertyId,plan);
+ const typeLabels=new Map(index.types.map(type=>[type.id,typeName(type,lang,[type.productId,type.gender].filter(Boolean).map(t).join(' · '))]));
+ const groups=new Map(index.groups.map(g=>[g.id,g.name]));
+ groups.set('ungrouped',L('未分组','Ungrouped','Tanpa kumpulan'));
+ const sources=new Map(index.stays.filter(o=>o.source).map(o=>[o.source,t(o.source)]));
+ const invalid=!boardDate(from)||!boardDate(to)||from>to||Date.parse(to)-Date.parse(from)>30*86400000||
+   !Object.hasOwn(copy.dateType,dateType)||!Object.hasOwn(copy.sort,sort);
+ const rows=[],columns=Object.keys(headers);
+ const result={rows,headers,columns,copy,from,to,invalid,typeLabels,groups,sources};
+ if(invalid)return result;
+ const term=query.trim().toLowerCase(),matches=values=>values.some(v=>String(v??'').toLowerCase().includes(term));
+ const units=index.rooms.filter(r=>(!roomTypeId||r.roomTypeId===roomTypeId)&&
+   (!groupId||(index.groupOf(r)?.id||'ungrouped')===groupId)&&(!cleaning||index.cleaning(r)===cleaning))
+   .sort(roomDisplayOrder(state,propertyId,sort));
+ const assignedOnly=dateType!=='day'||status||source||stayType;
+ for(let date=from;;date=nextDay(date)){
+   const day=index.day(date);
+   for(const r of units){
+     const flags=day.flags.get(r.id);
+     if(roomState&&!flags.has(roomState))continue;
+     const presence=['checked_in','dueOut','overdue'].some(k=>flags.has(k))?'occupied':
+       ['blocked','shared','provisional'].find(k=>flags.has(k))||'vacant';
+     if(occupancy&&presence!==occupancy)continue;
+     const group=index.groupOf(r)?.id||'ungrouped',type=typeLabels.get(r.roomTypeId)||t(r.productId);
+     const note=r.cleaningNote||'';
+     const matchesRoom=!term||matches([r.label,type,note]);
+     const onUnit=day.byUnit.get(r.id);
+     if(!onUnit&&assignedOnly)continue;
+     const roomFlags=[...flags];
+     const stateText=roomFlags.filter(k=>!['clean','dirty','occupiedClean','occupiedDirty','vacantClean','vacantDirty'].includes(k)&&
+       !(k==='blocked'&&['maintenance','hold','out_of_service'].some(code=>flags.has(code))))
+       .map(k=>copy.flags[k]).filter(Boolean).join(' · ');
+     for(const o of onUnit||[null]){
+       const end=o?departureDate(o):'',kind=o?(o.hourly?'hourly':'normal'):'';
+       if(dateType==='start'&&o?.start!==date||dateType==='end'&&end!==date)continue;
+       if(status&&o?.status!==status||source&&o?.source!==source||stayType&&kind!==stayType)continue;
+       if(!matchesRoom&&!matches([o?.guest,o?.notes]))continue;
+       rows.push({date,resourceId:r.id,room:r.label,roomTypeId:r.roomTypeId,roomType:type,
+         groupId:group,group:groups.get(group),flags:roomFlags,roomState:stateText,
+         cleaning:index.cleaning(r),occupancy:presence,status:o?.status||'',guest:o?.guest||'',
+         orderId:o?.id||'',start:o?.start||'',end,source:o?.source||'',stayType:kind,
+         arrivalTime:o?.hourly?.startTime||o?.arrivalTime||'',departureTime:o?.hourly?.endTime||o?.departureTime||'',
+         roomNote:note,notes:o?.notes||''});
+     }
+   }
+   if(date===to)break;
+ }
+ return result;
+}
+
+function boardValues(report,row){
+ const {copy,sources}=report;
+ const timed=(day,time)=>[day,time].filter(Boolean).join(' ');
+ return {...row,cleaning:copy.flags[row.cleaning],occupancy:copy.occupancy[row.occupancy],
+   status:copy.status[row.status]||'',stayType:copy.stayType[row.stayType]||'',source:sources.get(row.source)||'',
+   start:timed(row.start,row.arrivalTime),end:timed(row.end,row.departureTime)};
+}
+
+export function roomBoardCsv(report){
+ if(report.invalid||!report.rows.length)return '';
+ return parityCsv({columns:report.columns,rows:report.rows.map(r=>boardValues(report,r))},key=>report.headers[key]);
+}
+
+export function roomBoardTable(report,rows,esc,linked){
+ const {columns,headers,copy:{L}}=report;
+ const body=rows.map(row=>{
+   const values=boardValues(report,row);
+   const cells=columns.map(key=>{
+     let content=esc(values[key]||'—');
+     if(key==='guest'&&linked&&row.orderId)content=`<button type="button" class="link" data-open-stay="${esc(row.orderId)}">${content}</button>`;
+     if(key==='room')return `<th scope="row" data-field="${key}">${content}</th>`;
+     if(key==='occupancy'||key==='cleaning')content=`<span class="board-value" data-state="${esc(row[key])}">${content}</span>`;
+     return `<td data-field="${key}">${content}</td>`;
+   });
+   return `<tr data-date="${esc(row.date)}" data-unit="${esc(row.resourceId)}">${cells.join('')}</tr>`;
+ }).join('');
+ return `<div class="table-wrap room-board-table" tabindex="0" role="region" aria-label="${L('房态表','Room status','Status bilik')}">
+   <table><thead><tr>${columns.map(key=>`<th scope="col" data-field="${key}">${headers[key]}</th>`).join('')}</tr></thead>
+    <tbody>${body||`<tr><td colspan="${columns.length}" class="muted">${L('没有符合条件的房态','No matching rooms','Tiada bilik sepadan')}</td></tr>`}</tbody></table></div>`;
+}
+
+function boardExplanation(L){
+ return L('按日列出已排房的住宿。同房交接和多笔钟点房分行显示。脏净和清洁备注为当前记录，未排房只标占位。空房仍可能有预订，不能据此判断可售量。',
+   'Assigned stays are listed by day. Same-day handoffs and hourly stays have separate rows. Cleaning and its notes are current. Unassigned holds carry no guest. Vacant rooms may be reserved.',
+   'Penginapan yang diberi bilik disenaraikan mengikut hari. Pertukaran tetamu dan penginapan mengikut jam dipaparkan berasingan. Status dan nota pembersihan adalah semasa. Pegangan tanpa bilik tidak memaparkan tetamu. Bilik kosong mungkin telah ditempah.');
+}
+
+export function roomBoardPreview(report,propertyName,esc){
+ if(report.invalid||!report.rows.length)return '';
+ const {L}=report.copy;
+ return `<section data-board-print><h3>${esc(propertyName)} · ${esc(report.from)} → ${esc(report.to)}</h3>
+   <p>${boardExplanation(L)}</p><p>${L('预览全部筛选结果','Preview all matching rows','Pratonton semua baris sepadan')} · ${report.rows.length}</p>
+   ${roomBoardTable(report,report.rows,esc,false)}</section>`;
+}
+
+export function roomBoardPage(report,filters,page,esc,t){
+ const {L,headers,flags,occupancy,status,stayType,sort,dateType}=report.copy;
+ const total=report.rows.length,pages=Math.max(1,Math.ceil(total/boardPageSize));
+ const extras=['roomTypeId','groupId','roomState','cleaning','occupancy','status','source','stayType'].filter(key=>filters[key]).length;
+ const start=page*boardPageSize,rows=report.rows.slice(start,start+boardPageSize);
+ function field(key,title,options,all=true){
+   const choices=options instanceof Map?[...options]:Object.entries(options);
+   const option=([value,label])=>`<option value="${esc(value)}"${filters[key]===value?' selected':''}>${esc(label)}</option>`;
+   return `<label>${title}<select name="${key}">${all?option(['',L('全部','All','Semua')]):''}${choices.map(option).join('')}</select></label>`;
+ }
+ const date=(key,title)=>`<label>${title}<input name="${key}" type="date" required value="${esc(filters[key])}"></label>`;
+ const disabled=!total?' disabled':'';
+ return `<section data-room-board class="panel">
+   <div class="board-head"><h2>${t('navOverview')}</h2>
+    <div><button type="button" data-board-preview${disabled}>${L('打印预览','Print preview','Pratonton cetak')}</button>
+     <button type="button" data-board-csv${disabled}>${L('导出 CSV','Export CSV','Eksport CSV')}</button></div>
+   </div>
+   <form data-board-query novalidate>
+    ${field('dateType',L('日期类型','Date type','Jenis tarikh'),dateType,false)}
+    ${date('from',L('开始日期','From','Dari'))}
+    ${date('to',L('结束日期','To','Hingga'))}
+    <label class="board-search">${L('搜索','Search','Cari')}<input name="query" type="search" value="${esc(filters.query||'')}" placeholder="${L('房型、房号、预订人或备注','Room type, number, guest or notes','Jenis bilik, nombor, tetamu atau nota')}"></label>
+    ${field('sort',L('排序','Sort by','Susun mengikut'),sort,false)}
+    <button type="button" data-board-more aria-controls="board-filters" aria-expanded="false">${L('更多筛选','Filters','Penapis')}${extras?' ('+extras+')':''}</button>
+    <div id="board-filters">
+    ${field('roomTypeId',headers.roomType,report.typeLabels)}
+    ${field('groupId',headers.group,report.groups)}
+    ${field('roomState',headers.roomState,flags)}
+    ${field('cleaning',headers.cleaning,{clean:flags.clean,dirty:flags.dirty})}
+    ${field('occupancy',headers.occupancy,occupancy)}
+    ${field('status',headers.status,status)}
+    ${field('source',headers.source,report.sources)}
+    ${field('stayType',headers.stayType,stayType)}
+    </div>
+    <div class="board-actions"><button type="button" data-board-reset>${L('重置','Reset','Tetap semula')}</button>
+     <button type="submit" class="primary">${L('查询','Search','Cari')}</button></div>
+   </form>
+   <div class="board-meta"><strong data-board-total aria-live="polite">${L('结果','Results','Hasil')} · ${total}</strong>
+    <span data-board-pending role="status" hidden>${L('筛选已更改，请重新查询','Filters changed. Search again.','Penapis berubah. Cari semula.')}</span>
+    ${pages>1?`<div><button type="button" data-board-prev${page===0?' disabled':''}>${L('上一页','Previous','Sebelumnya')}</button>
+     <span>${page+1} / ${pages}</span>
+     <button type="button" data-board-next${page+1>=pages?' disabled':''}>${L('下一页','Next','Seterusnya')}</button></div>`:''}
+   </div>
+   ${report.invalid?`<p class="error" data-board-error role="alert">${L('请选择有效日期，起止按先后顺序，含首尾最多 31 天。','Choose valid dates in order, up to 31 days inclusive.','Pilih tarikh mengikut urutan, maksimum 31 hari termasuk kedua-dua tarikh.')}</p>`:
+      `<div data-board-results>${roomBoardTable(report,rows,esc,true)}</div>`}
+   <p class="muted board-help">${boardExplanation(L)}</p>
+ </section>`;
+}
+export function dailyStayPage({state,propertyId,date,dailyGroup='product',showOccupant=false,query='',status='',roomType='',roomGroup='',source='',roomState='',queue='',lang,escape:esc,t=k=>k,plan}){
+ const L=(zh,en,ms)=>({zh,en,ms}[lang]||en);
+ const all=L('全部','All','Semua'),states=roomFlagLabels(L);
+ const {rooms,types,groups,groupOf,stays,cleaning,day}=roomDayIndex(state,propertyId,plan);
+ const {selectedUnit,plannedType,flags}=day(date);
+ const typeLabel=r=>typeName(r,lang,[r.productId,r.gender].filter(Boolean).map(t).join(' · ')||'—');
  const term=query.trim().toLowerCase();
  const matchesTerm=values=>!term||values.some(v=>String(v||'').toLowerCase().includes(term));
  const matchesUnit=(r,typeId)=>(!roomType||typeId===roomType)

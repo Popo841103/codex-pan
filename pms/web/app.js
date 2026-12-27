@@ -4,7 +4,7 @@ import {planDefaultAmount,previewRateBatch} from '../src/rates.js';
 import {wholeDeskAction,smartLockBrands,ttLockBrand,smartLockConfig,stayLocks,smartLockName} from '../src/demo-store.js';
 import {bookingPreparationPanel,stayMorePanel} from './workspace-ui.js';
 import {auditReadPanel,rateHistoryPage} from './workspace-ui.js';
-import {roomDisplayOrder,stayDisplayName,internalSourcePanel,dailyStayPage,roomTypeSummary,directorySettingPage,bindFrontDeskTabs} from './workspace-ui.js';
+import {boardPageSize,roomBoardReport,roomBoardPage,roomBoardCsv,roomBoardPreview,roomDisplayOrder,stayDisplayName,internalSourcePanel,dailyStayPage,roomTypeSummary,directorySettingPage,bindFrontDeskTabs} from './workspace-ui.js';
 import {channelSources,messageDrafts,isDate,importLog} from '../src/demo-store.js';
 import {importKinds,importTemplates,parseCsv,toCsv,buildImport,splitImport} from '../src/import-center.js';
 import {deskReplies,deskSettings,deskTasks,hourlyInventory,housekeepingTasks,frontDeskRules,lateCheckoutMinutes,taxSettings,tourismTaxStatus,printSettings,invoiceSettings,invoices,nextInvoiceNumber,printPapers,printDocuments} from '../src/demo-store.js';
@@ -134,6 +134,7 @@ function openCalendarDisplay(){
     if(daily)daily.requestSubmit();else render();
   };
 }
+let boardQuery=null,boardPage=0;
 let calendarSpan=30, calendarProduct='all', calendarGender='all', calendarRoomType='all', calendarRoomGroup='all', calendarQuery='', calendarGroup='product';
 const $ = s => document.querySelector(s);
 const t = k => words[lang][k] || k;
@@ -1186,7 +1187,7 @@ function render() {
   $('#refresh').hidden=!backend.user;$('#refresh').title=t('refresh');$('#refresh').setAttribute('aria-label',t('refresh'));
   document.documentElement.lang = lang;
   document.querySelectorAll('[data-t]').forEach(el => el.textContent = t(el.dataset.t));
-  $('#title').textContent = view==='dailyStays'?t('singleDay'):t(view);
+  $('#title').textContent = view==='roomBoard'?t('navOverview'):view==='dailyStays'?t('singleDay'):t(view);
   const currentRole=backend.user?.propertyRoles?.[propertyId]||backend.user?.role||'demo';
   const roleName=state.roles?.find(r=>r.propertyId===propertyId&&r.id===currentRole)?.name||currentRole;
   let context=$('#staff-context');if(!context){context=document.createElement('p');context.id='staff-context';$('#title').after(context);}context.textContent=propertyId+' · '+rateLabel('测试操作日期：','Test operation date: ','Tarikh operasi ujian: ')+businessDate()+' · '+rateLabel('营业日：','Business date: ','Hari perniagaan: ')+(state.businessDates?.[propertyId]||state.businessDate||'—')+' · '+rateLabel('马来西亚今日：','Malaysia today: ','Hari Malaysia: ')+new Date(Date.now()+8*3600000).toISOString().slice(0,10)+' · '+roleName;context.title=context.textContent;
@@ -1257,6 +1258,7 @@ function render() {
  else if(view==='bookingRequests') { $('#content').innerHTML=bookingRequestsPage({requests:state.bookingRequests||[],events:state.bookingRequestEvents||[],roomTypes:state.roomTypes,propertyId,can,t,escape,currency}); }
  else if(view==='dataCleanup') { $('#content').innerHTML=dataMaintenancePage({orders:state.orders,reservations:state.reservations||[],propertyId,can,t,escape}); }
   else if(view==='rates'){const from=ratePageDates.get(propertyId)||businessDate();$('#content').innerHTML='<section class="panel"><p>'+rateLabel('可售量按每日及房型独立计算，整套与床位不能相加；跨日连续库存以提交校验为准。','Availability is per day and type; suites and beds cannot be added together. Continuous stays are validated on submission.','Ketersediaan mengikut hari dan jenis; suite dan katil tidak boleh dijumlah. Penginapan berterusan disemak semasa hantar.')+'</p><div class="panel-head"><h2>'+t('rateInventory')+'</h2><div class="actions"><button data-rates-open>'+rateLabel('计划管理','Manage plans','Urus pelan')+'</button><button class="primary" data-rate-batch-open '+(can('rates_bulk_update')?'':'disabled')+'>'+rateLabel('批量更新','Bulk update','Kemas kini pukal')+'</button></div></div><label>'+rateLabel('日历开始日期','Calendar start','Tarikh mula kalendar')+'<input id="rate-page-date" type="date" value="'+escape(from)+'" required></label>'+rateCalendar(state,{propertyId,lang,start:from,currency,t,availability:(id,day)=>rateAvailability(state,propertyId,id,day,businessDate())})+'</section>';}
+  else if(view==='roomBoard')renderRoomBoard(plan);
   else if(view==='dailyStays') { $('#content').innerHTML=dailyStayPage({dailyGroup,showOccupant,state,propertyId,date:dailyDate||businessDate(),plan,t,lang,escape}); }
   else if(view==='calendar') { $('#content').innerHTML = calendar(resources,orders,plan,calendarDate); } else if(view==='overview' || view==='tasks') {
     $('#content').innerHTML = (view==='overview'?stats+roomTypeSummary({state,propertyId,date,plan,lang,t,escape}):'') + ['room','bed','suite'].map(product=>`<section class="panel"><div class="panel-head"><h2>${t(product==='room'?'rooms':product==='bed'?'beds':'suite')}</h2><span class="muted">${resources.filter(r=>r.productId===product).length} ${t(product)}</span></div><div class="grid">${resources.filter(r=>r.productId===product).map(r=>{
@@ -1449,6 +1451,7 @@ function switchProperty(id,next='home'){
   if(!state.properties.some(p=>p.id===id))return false;
   Object.assign(distributionScreen,{property:next==='bookingEngineSetup',site:'',tab:'',preview:false,device:'desktop',calendar:'importCal'});
   if(id!==propertyId)rateHistoryFilter={};
+  boardQuery=null;boardPage=0;
   propertyId=id;view=next;dailyDate=null;calendarQuery='';calendarProduct='all';calendarGender='all';calendarRoomType='all';calendarRoomGroup='all';calendarStatus='all';calendarSource='all';
   $('#utility-dialog').close();$('#order-dialog').close();$('#detail-dialog').close();$('#message').textContent='';render();return true;
 }
@@ -1465,7 +1468,7 @@ function showPropertyPicker(){
 }
 $('#property-dialog').addEventListener('cancel',e=>e.preventDefault());
 $('#property-cards').onclick=e=>{const card=e.target.closest('[data-property]');if(card&&switchProperty(card.dataset.property))$('#property-dialog').close();};
-$('#date').onchange=()=>{if(!$('#date').value)$('#date').value=localDay(new Date().toISOString());calendarDate=calendarStartFor(businessDate());render();};
+$('#date').onchange=()=>{boardQuery=null;boardPage=0;if(!$('#date').value)$('#date').value=localDay(new Date().toISOString());calendarDate=calendarStartFor(businessDate());render();};
 $('#new').onclick=()=>composer.open();
 $('#close').onclick=()=>$('#order-dialog').close();
 $('#order-form').onsubmit=async e=>{e.preventDefault();try{await commit({type:'create',...Object.fromEntries(new FormData(e.target)),nightly:toMinor(e.target.elements.nightly.value),resourceId:e.target.dataset.resourceId||null});$('#order-dialog').close();}catch(error){$('#form-error').textContent=errorText(error);}};
@@ -1690,10 +1693,42 @@ function openDetail(id) {
   if($('#cancel-form'))$('#cancel-form').onsubmit=e=>{e.preventDefault();const form=e.target;const picked=[...form.querySelectorAll('[name=cancelRoom]:checked')].map(x=>x.value);const ids=form.querySelector('[name=cancelRoom]')?picked:[id];if(!ids.length){$('#detail-error').textContent=t('cancelPickRoom');return;}let penalty;try{penalty=toMinor(form.elements.finalCharge.value);}catch(err){$('#detail-error').textContent=errorText(err);return;}const reason=form.elements.reason.value;form.querySelector('button').disabled=true;(async()=>{try{for(const [i,orderId] of ids.entries())await commit({type:'cancel',orderId,reason,finalCharge:i===0?penalty:0});}catch(err){openDetail(id);$('#detail-error').textContent=errorText(err);return;}openDetail(id);})();};
   if(!$('#detail-dialog').open)$('#detail-dialog').showModal();
 }
+function renderRoomBoard(plan){
+  const filters=boardQuery?.propertyId===propertyId?boardQuery:{from:businessDate(),to:businessDate()};
+  const report=roomBoardReport({...filters,state,propertyId,plan,lang,t});
+  const draw=(page=0)=>{
+    boardPage=page;
+    $('#content').innerHTML=roomBoardPage(report,filters,page,escape,t);
+    const pane=$('[data-room-board]'),form=pane.querySelector('[data-board-query]');
+    const more=pane.querySelector('[data-board-more]');
+    more.onclick=()=>more.setAttribute('aria-expanded',String(more.getAttribute('aria-expanded')!=='true'));
+    form.onsubmit=event=>{
+      event.preventDefault();
+      boardQuery={...Object.fromEntries(new FormData(form)),propertyId};
+      boardPage=0;
+      renderRoomBoard(plan);
+    };
+    form.oninput=form.onchange=()=>{
+      pane.querySelector('[data-board-pending]').hidden=false;
+      for(const button of pane.querySelectorAll('[data-board-csv],[data-board-preview],[data-board-prev],[data-board-next]'))button.disabled=true;
+    };
+    pane.querySelector('[data-board-reset]').onclick=()=>{boardQuery=null;boardPage=0;renderRoomBoard(plan);};
+    const prev=pane.querySelector('[data-board-prev]'),next=pane.querySelector('[data-board-next]');
+    if(prev)prev.onclick=()=>draw(page-1);
+    if(next)next.onclick=()=>draw(page+1);
+    pane.querySelector('[data-board-csv]').onclick=()=>parityDownload(roomBoardCsv(report),
+      'jovian-room-status-'+report.from+'-'+report.to+'.csv','text/csv;charset=utf-8');
+    pane.querySelector('[data-board-preview]').onclick=()=>openUtility('navOverview',
+      roomBoardPreview(report,state.properties.find(p=>p.id===propertyId)?.name||propertyId,escape));
+  };
+  draw(Math.min(boardPage,Math.max(0,Math.ceil(report.rows.length/boardPageSize)-1)));
+}
+
 function openUtility(title,html){clearFlash();if(communications?.isBusy()||selfCheckinUI?.isBusy())throw Error('busy');delete $('#utility-dialog').dataset.communication;$('#utility-title').textContent=t(title);$('#utility-body').innerHTML=html;$('#utility-error').textContent='';if(!$('#utility-dialog').open)$('#utility-dialog').showModal();}
 $('#utility-close').onclick=()=>{if($('#utility-dialog').dataset.communication){if(!leaveDialogs())$('#utility-error').textContent=t('busy');}else $('#utility-dialog').close();};
 $('#utility-dialog').addEventListener('cancel',event=>{if($('#utility-dialog').dataset.communication){event.preventDefault();if(!leaveDialogs())$('#utility-error').textContent=t('busy');}});
 $('#utility-dialog').addEventListener('close',()=>calendarInteractions?.reset());
+$('#utility-dialog').addEventListener('close',()=>{if(!$('#utility-dialog').open)$('#utility-body [data-board-print]')?.remove();});
 function openCalendarTypes(){
   const types=(state.roomTypes||[]).filter(r=>r.propertyId===propertyId&&!r.archived)
     .sort((a,b)=>a.sortOrder-b.sortOrder);
@@ -1889,7 +1924,7 @@ $('#login-form').onsubmit=async e=>{
   finally{button.disabled=false;}
 };
 $('#refresh').onclick=async()=>{try{await refreshShared();}catch(e){$('#message').textContent=errorText(e);if(e.status===401)showLogin();}};
-$('#logout').onclick=async()=>{if(!leaveDialogs()){$('#message').textContent=t('busy');return;}try{await backend.logout();state=seed();memoDrafts.clear();composer.close();$('#detail-dialog').close();$('#order-dialog').close();$('#property-dialog').close();$('#utility-dialog').close();showLogin();}catch(e){$('#message').textContent=errorText(e);}};
+$('#logout').onclick=async()=>{if(!leaveDialogs()){$('#message').textContent=t('busy');return;}try{await backend.logout();boardQuery=null;boardPage=0;state=seed();memoDrafts.clear();composer.close();$('#detail-dialog').close();$('#order-dialog').close();$('#property-dialog').close();$('#utility-dialog').close();showLogin();}catch(e){$('#message').textContent=errorText(e);}};
 for(const [language,values] of Object.entries({
  zh:{'':'使用默认色',all:'全部',tripcom:'Trip.com',previous:'上一段',next:'下一段',singleDay:'单日房态',quickOrder:'快速下单',orderBox:'待分房预订',displaySettings:'显示设置',legend:'图例说明',batchOperations:'批量清洁／开关房',viewStart:'日历开始日期',backToBusiness:'回到营业日期',calendarSearch:'姓名、邮箱、手机、订单号、备注',filters:'筛选',resetFilters:'重置筛选',salesGroup:'销售分组',dailyAvailable:'独立可售（房／床／整套）',sharedOccupied:'共用空间已占',noMatchingResources:'没有符合筛选的房间或床位。',holdExplanation:'未人工分配的订单已占用内部预留容量，以虚线显示；不是额外可售库存。',stayInfo:'住宿信息',nights:'晚',email:'邮箱',phone:'手机号码',country:'国家／地区',guestLanguage:'客人语言',channelOrderId:'渠道订单号（手工参考）',channelNotes:'渠道备注（手工记录）',specialColor:'订单特殊色',peach:'浅橙',blue:'玫瑰粉',green:'浅绿',violet:'浅紫',createdAt:'创建时间',createdBy:'操作员',lockRoom:'锁定房间',unlockRoom:'解锁房间',billInfo:'账单信息',channelInfo:'渠道信息',print:'打印当前标签',billExplanation:'住宿费用、净实收和押金分别核算。这里是测试收付记录，未连接银行或会计总账；取消不自动退款。',auditLimit:'本店此住宿项的可见操作，换房记录不代表按日期分段库存。',channelNotConnected:'尚未接通渠道。来源、渠道号和备注均为本系统记录，不表示已同步或收到OTA款项。',legendExplanation:'以下为JOVIAN当前图例；SmartOrder完整图例尚未验证。订单状态以文字和边框标识，底色可另行指定。',colorExplanation:'订单特殊色只用于标记，不改变入住、付款或库存状态。',windowDays:'显示天数',groupBy:'分组方式',physicalRoom:'物理房间',compactRows:'紧凑行高',bulkExplanation:'仅修改勾选的测试房床，整批成功或整批回退。存在在住客人时拒绝清洁变更及关房，不会挤掉已分配预订。',bulkDateExplanation:'日期区间只用于开关房；结束日期不包含在内。置脏净修改的是当前清洁状态。',markDirty:'置脏',closeRooms:'停用房床',openRooms:'开放所选日期',selectAll:'选择本店全部房床',confirmBulk:'确认执行所选测试操作',bulk_clean:'批量置脏净',bulk_block:'批量停用',bulk_unblock:'批量开放'},
  en:{'':'Default color',all:'All',tripcom:'Trip.com',previous:'Previous',next:'Next',singleDay:'Single day',quickOrder:'Quick reservation',orderBox:'Unassigned reservations',displaySettings:'Display settings',legend:'Legend',batchOperations:'Bulk cleaning / blocks',viewStart:'Calendar starts',backToBusiness:'Business date',calendarSearch:'Name, email, phone, reference or notes',filters:'Filters',resetFilters:'Reset filters',salesGroup:'Sales group',dailyAvailable:'Available individually (rooms / beds / suites)',sharedOccupied:'Shared space occupied',noMatchingResources:'No matching rooms or beds.',holdExplanation:'Unassigned reservations already consume internal capacity. Dashed holds are not extra availability.',stayInfo:'Accommodation',nights:'nights',email:'Email',phone:'Phone',country:'Country / region',guestLanguage:'Guest language',channelOrderId:'Channel reference (manual)',channelNotes:'Channel notes (manual)',specialColor:'Reservation color',peach:'Peach',blue:'Rose',green:'Green',violet:'Violet',createdAt:'Created',createdBy:'Operator',lockRoom:'Lock room',unlockRoom:'Unlock room',billInfo:'Billing',channelInfo:'Channel information',print:'Print current tab',billExplanation:'Accommodation, net payments and deposits are separate. Test records only; no banking or general ledger connection. Cancellation does not refund automatically.',auditLimit:'Visible operations for this stay at this property. Move logs do not represent dated allocation segments.',channelNotConnected:'No channel connection. Source, reference and notes are local records, not proof of synchronization or OTA settlement.',legendExplanation:'Current JOVIAN legend. SmartOrder’s full legend is unverified. Text and borders indicate state; the fill may be customized.',colorExplanation:'Custom color does not change occupancy, payment or inventory state.',windowDays:'Visible days',groupBy:'Group by',physicalRoom:'Physical room',compactRows:'Compact rows',bulkExplanation:'Selected test units only. All changes commit or roll back together. In-house units reject cleaning changes and blocks; fixed reservations are never displaced.',bulkDateExplanation:'Dates apply only to blocks / releases, excluding the end date. Cleaning changes the current state.',markDirty:'Mark dirty',closeRooms:'Block units',openRooms:'Release selected dates',selectAll:'Select all property units',confirmBulk:'Confirm selected test action',bulk_clean:'Bulk cleaning',bulk_block:'Bulk block',bulk_unblock:'Bulk release'},
