@@ -35,7 +35,7 @@ try {
  $('[data-property="TEST-KL"]').click();$('#global-nav [data-view="orders"]').click();
  $('#content [data-open-reservation]').click();$('#utility-body [data-open-stay]').click();
 
- $('#detail-close').click();$('#utility-close').click();$('#global-nav [data-view="business"]').click();$('#nav [data-view="comparison"]').click();
+ $('#detail-close').click();$('#utility-close').click();$('#global-nav [data-view="dataCenter"]').click();$('#nav [data-view="comparison"]').click();
  set('[data-finance-filter="currentFrom"]','2027-01-10');set('[data-finance-filter="currentTo"]','2027-01-11');
  assert.equal($('[data-compare-value="current-revenue"]').textContent.replace(/\s/g,''),'MYR200.00');
  assert.equal($('[data-compare-value="current-payment"]').textContent.replace(/\s/g,''),'MYR0.00');

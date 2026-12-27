@@ -41,17 +41,31 @@ try {
  await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})});
  await import(new URL('../web/app.js?preparation='+randomUUID(),import.meta.url).href);
  $('[data-property="TEST-KL"]').click();
- $('#global-nav [data-view="resourcesSettings"]').click();$('#nav [data-view="bookingEngineSetup"]').click();$('[data-distribution="property"][data-key="TEST-KL"]').click();$('[data-distribution="site"][data-key="bookingEngineSetup"]').click();
+ const openReview=async()=>{
+   await until(()=>document.querySelector('[data-booking-preparation]'),'readiness panel after loading the property draft');
+   const details=$('[data-booking-preparation]').closest('details');
+   if(details&&!details.open)details.querySelector('summary').click();
+   assert($('[data-booking-preparation]').closest('details[open]'));
+ };
+ const openEngine=async()=>{
+   $('#global-nav [data-view="resourcesSettings"]').click();$('#nav [data-view="bookingEngineSetup"]').click();
+   $('[data-distribution="property"][data-key="TEST-KL"]').click();
+   const selector='[data-distribution="site"][data-key="bookingEngineSetup"]';
+   await until(()=>document.querySelector(selector),'property distribution draft loaded');
+   $(selector).click();
+   await openReview();
+ };
+ await openEngine();
  assert($('[data-booking-preparation]').textContent.includes('test-preparation'));assert.equal($('[data-preparation-text]').querySelectorAll('tr').length,9);assert($('[data-preparation-coverage]').textContent.includes('TEST'));
  const before=store.read(operator);
  let q=$('[data-preparation-query]');q.elements.from.value=today;q.elements.to.value='2027-03-02';q.querySelector('button').click();assert($('[data-preparation-coverage]').textContent.includes('1'));
  q=$('[data-preparation-query]');q.elements.to.value='2027-06-01';q.querySelector('button').click();assert(q.querySelector('output').textContent.length>0);
- for(const language of ['en','ms','zh']){set('#language',language);assert($('[data-booking-preparation]'));assert(!$('#content').textContent.includes('undefined'));}
+ for(const language of ['en','ms','zh']){set('#language',language);await openReview();assert($('[data-booking-preparation]'));assert(!$('#content').textContent.includes('undefined'));}
  $('[data-preparation-step="rates"]').click();assert.equal(document.body.dataset.view,'rates');
- $('#global-nav [data-view="channels"]').click();assert($('[data-booking-preparation]'));$('[data-preparation-step="bookingRequests"]').click();assert.equal(document.body.dataset.view,'bookingRequests');
+ $('#global-nav [data-view="channels"]').click();await openReview();assert($('[data-booking-preparation]'));$('[data-preparation-step="bookingRequests"]').click();assert.equal(document.body.dataset.view,'bookingRequests');
  $('#global-nav [data-view="calendar"]').click();$('[data-cal-view="dailyStays"]').click();$('[data-daily-query] [name=date]').value=today;$('[data-daily-query] button').click();$('[data-daily-stays] [data-open-stay="'+orderId+'"]').click();
  assert($('[data-stay-more-review]'));$('[data-stay-more-review]').open=true;$('[data-stay-more-review] [data-detail-go="audit"]').click();assert.equal($('#detail-tab-audit').getAttribute('aria-selected'),'true');assert($('[data-stay-more-review]'));
- $('#detail-dialog').close();$('#global-nav [data-view="resourcesSettings"]').click();$('#nav [data-view="bookingEngineSetup"]').click();$('[data-distribution="property"][data-key="TEST-KL"]').click();$('[data-distribution="site"][data-key="bookingEngineSetup"]').click();set('#property','TEST-PG');assert(!$('#content').textContent.includes('test-preparation'));assert(!$('#content').textContent.includes('TEST plan'));
+ $('#detail-dialog').close();await openEngine();set('#property','TEST-PG');assert(!$('#content').textContent.includes('test-preparation'));assert(!$('#content').textContent.includes('TEST plan'));
  const after=store.read(operator);assert.deepEqual(after.revisions,before.revisions);assert.equal(after.audit.length,before.audit.length);assert.deepEqual(after.orders,before.orders);
  console.log('Booking preparation DOM passed: actual saved draft, nine language checks, price coverage and invalid range, four safe navigation steps, channels entry, More review/tab drill, zh/en/ms, property isolation and no business writes; synthetic SQLite only');
 } finally {global.fetch=realFetch;server.closeAllConnections();await new Promise(resolve=>server.close(resolve));store.close();dom.window.close();}

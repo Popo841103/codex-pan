@@ -51,9 +51,11 @@ try {
   // No property exists, so the workspace must open on the settings page and say so,
   // instead of failing with an access error the administrator cannot act on.
   await until(()=>document.body.dataset.view==='resourcesSettings','the empty installation opens on room type & resource settings');
+  assert.match(text(),/尚未|还没有|has no room type|belum mempunyai/,'the empty state is stated plainly');
+  $('#nav [data-view="propertyNew"]').click();
+  await until(()=>document.body.dataset.view==='propertyNew'&&document.querySelector('#new-property-save'),'the dedicated new property page opens');
   assert.match(text(),/新建门店|New property/,'the creation control is offered to an administrator with nothing yet');
   assert.match(text(),/没有房型、没有房间、没有床位|no room type, no room, no bed/,'the page states a new property starts empty');
-  assert.match(text(),/尚未|还没有|has no room type|belum mempunyai/,'the empty state is stated plainly');
 
   // Create the property through the page, exactly as an operator would.
   set('#new-property-name','CO-HUB Hostel · Kuala Lumpur');

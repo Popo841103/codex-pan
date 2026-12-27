@@ -60,25 +60,36 @@ try {
  let csvBlob;const originalCreate=URL.createObjectURL,originalRevoke=URL.revokeObjectURL,originalAnchor=dom.window.HTMLAnchorElement.prototype.click;
  URL.createObjectURL=blob=>{csvBlob=blob;return 'blob:synthetic';};URL.revokeObjectURL=()=>{};dom.window.HTMLAnchorElement.prototype.click=()=>{};
  for(const kind of ['dailyInventory','futureInventory','housekeepingCalendar','housekeepingList','rateHistory','customerDetails','revenueSummary','transactionSummary','channelSummary','salesSummary','accommodationSummary','quickNoteSummary','invoice']){
-  form.elements.kind.value=kind;form.querySelector('button').click();assert.equal(form.querySelector('output').textContent,'',kind);assert($('[data-parity-results] table'),kind);
+  form.elements.kind.value=kind;form.querySelector('button:not([type="button"])').click();assert.equal(form.querySelector('output').textContent,'',kind);assert($('[data-parity-results] table'),kind);
   $('[data-parity-csv]').click();const csv=await csvBlob.text();assert.equal(csv.split('\r\n').length,document.querySelectorAll('[data-parity-results] tbody tr').length+1,kind);
   if(kind==='customerDetails')assert($('[data-parity-results]').textContent.includes('TEST renamed'));
  }
- form.elements.kind.value='customerDetails';form.elements.search.value='NO MATCH';form.querySelector('button').click();assert.equal(document.querySelectorAll('[data-parity-results] tbody tr').length,0);$('[data-parity-csv]').click();assert.equal((await csvBlob.text()).split('\r\n').length,1);
- form.elements.to.value='2030-01-01';form.querySelector('button').click();assert(form.querySelector('output').textContent);assert($('[data-parity-csv]').disabled);
- form.elements.to.value='2027-02-02';form.elements.search.value='';form.querySelector('button').click();
+ form.elements.kind.value='customerDetails';form.elements.search.value='NO MATCH';form.querySelector('button:not([type="button"])').click();assert.equal(document.querySelectorAll('[data-parity-results] tbody tr').length,0);$('[data-parity-csv]').click();assert.equal((await csvBlob.text()).split('\r\n').length,1);
+ form.elements.to.value='2030-01-01';form.querySelector('button:not([type="button"])').click();assert(form.querySelector('output').textContent);assert($('[data-parity-csv]').disabled);
+ form.elements.to.value='2027-02-02';form.elements.search.value='';form.querySelector('button:not([type="button"])').click();
  const ical=$('[data-parity-ical]');ical.elements.resourceId.value=resource.id;$('[data-parity-ical-export]').click();const ics=await csvBlob.text();assert(!ics.includes('TEST parity DOM'));assert(ics.includes('BEGIN:VEVENT'));
  ical.elements.ics.value=ics;ical.querySelector('button[type="submit"],button:not([type])').click();assert($('[data-ical-preview]').textContent.includes('2027-02-01 → 2027-02-03'));
  ical.elements.ics.value=ics.replace('SUMMARY:Unavailable','RRULE:FREQ=DAILY');ical.querySelector('button:not([type])').click();assert.equal($('[data-ical-preview]').textContent,'');
- for(const language of ['en','ms','zh']){$('#language').value=language;$('#language').dispatchEvent(new dom.window.Event('change',{bubbles:true}));assert($('[data-parity-workspace]'));assert.equal($('[data-parity-query] select').options.length,27);}
+ const expectedReports=[
+  'dailyInventory','futureInventory','housekeepingCalendar','housekeepingList','rateHistory','customerDetails',
+  'revenueSummary','transactionSummary','channelSummary','salesSummary','accommodationSummary','quickNoteSummary',
+  'invoice','mealRedemption','mealSummary','holidays','inspections','failedReservations','shiftAccrual',
+  'managerBusiness','ledgerRecords','accrualOperating','guestBalances','transactionDetail','customerProfiles',
+  'quickEntries','hourlyReservations','corporateTopups','corporateDeductions','financeChanges','cashNoteDetail','taxDetail'
+ ];
+ for(const language of ['en','ms','zh']){
+   $('#language').value=language;$('#language').dispatchEvent(new dom.window.Event('change',{bubbles:true}));
+   assert($('[data-parity-workspace]'));
+   assert.deepEqual(Array.from($('[data-parity-query] [name=kind]').options,o=>o.value),expectedReports);
+ }
  URL.createObjectURL=originalCreate;URL.revokeObjectURL=originalRevoke;dom.window.HTMLAnchorElement.prototype.click=originalAnchor;
  $('#global-nav [data-view="orders"]').click();$('[data-open-stay="'+created.id+'"]').click();$('[data-internal-invoice]').click();assert($('[data-internal-invoice-view]').textContent.includes('MYR 246.90'));$('#utility-dialog').close();$('#detail-dialog').close();
  assert.equal(store.read(operator).revisions['TEST-KL'],revision);assert.equal(store.read(operator).audit.length,auditCount);assert.deepEqual(store.read(operator).orders,before.orders);
  // Property switch removes both the open invoice and the previous query results.
  set('#property','TEST-PG');assert(!document.querySelector('[data-internal-invoice-view]'));
- $('#global-nav [data-view="business"]').click();$('#nav [data-view="parityWorkspace"]').click();
+ $('#global-nav [data-view="dataCenter"]').click();$('#nav [data-view="parityWorkspace"]').click();
  assert(!$('[data-directory-panel]').textContent.includes('TEST company'));
- const otherForm=$('[data-parity-query]');otherForm.elements.kind.value='customerDetails';otherForm.elements.from.value='2027-02-01';otherForm.elements.to.value='2027-02-02';otherForm.querySelector('button').click();
+ const otherForm=$('[data-parity-query]');otherForm.elements.kind.value='customerDetails';otherForm.elements.from.value='2027-02-01';otherForm.elements.to.value='2027-02-02';otherForm.querySelector('button:not([type="button"])').click();
  assert.equal(document.querySelectorAll('[data-parity-results] tbody tr').length,0);
  assert(!$('#content').textContent.includes('TEST parity DOM'));
  console.log('Parity workbench DOM passed: six directories, tag versions, 13 read-only queries/CSV, iCal, invoice, zh/en/ms; SQLite synthetic only');

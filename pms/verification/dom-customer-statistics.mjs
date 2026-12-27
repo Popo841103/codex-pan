@@ -53,10 +53,10 @@ try {
  await complete('create_hourly',{hourlyId,resourceId:'TEST-KL-R2',guest:'TEST hourly DOM',usageDate:today,startTime:'10:00',hours:'3'});
  const hourly=store.read(operator).orders.find(o=>o.hourly);assert.equal(hourly.nightly,2500);assert.equal(store.read(operator).orders.find(o=>o.id===created.id).guest,'TEST original snapshot');
  const bad=$('[data-completion-command="quick_entry"]');bad.closest('details').open=true;for(const [key,value] of Object.entries({orderId:created.id,categoryId,amount:'0',note:'TEST invalid'}))bad.elements[key].value=value;bad.dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));await until(()=>bad.querySelector('output').textContent&&!bad.querySelector('button').disabled,'invalid quick entry');assert.equal(store.read(operator).completionHistory.length,4);
- $('#global-nav [data-view="business"]').click();$('#nav [data-view="parityWorkspace"]').click();
+ $('#global-nav [data-view="dataCenter"]').click();$('#nav [data-view="parityWorkspace"]').click();
  let csvBlob;const oldCreate=URL.createObjectURL,oldRevoke=URL.revokeObjectURL,oldClick=dom.window.HTMLAnchorElement.prototype.click;
  URL.createObjectURL=blob=>{csvBlob=blob;return 'blob:TEST';};URL.revokeObjectURL=()=>{};dom.window.HTMLAnchorElement.prototype.click=function(){};
- const query=(kind,extra={})=>{const f=$('[data-parity-query]');f.reset();for(const [key,value] of Object.entries({kind,from:today,to:today,...extra}))f.elements[key].value=value;f.querySelector('button').click();assert.equal(f.querySelector('output').textContent,'',kind);return $('[data-parity-results]');};
+ const query=(kind,extra={})=>{const f=$('[data-parity-query]');f.reset();for(const [key,value] of Object.entries({kind,from:today,to:today,...extra}))f.elements[key].value=value;f.querySelector('button:not([type="button"])').click();assert.equal(f.querySelector('output').textContent,'',kind);return $('[data-parity-results]');};
  assert(query('customerProfiles',{customerId}).textContent.includes('TEST independent profile'));
  for(const kind of ['revenueSummary','transactionSummary','channelSummary','salesSummary']){const r=query(kind,{dimension:'source',dimension2:'roomTypeId'});assert(r.querySelectorAll('tbody tr').length);$('[data-parity-csv]').click();assert.equal((await csvBlob.text()).split('\r\n').length,r.querySelectorAll('tbody tr').length+1);}
  for(const dimension of ['date','source','roomTypeId','resourceId','productId'])assert(query('accommodationSummary',{dimension}).querySelectorAll('tbody tr').length);

@@ -20,6 +20,7 @@ dom.window.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('o
 dom.window.HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');};
 dom.window.confirm=()=>true;
 global.window=dom.window;global.document=dom.window.document;global.FormData=dom.window.FormData;global.localStorage=dom.window.localStorage;
+global.innerWidth=window.innerWidth;global.innerHeight=window.innerHeight;
 global.fetch=async(path,options={})=>{
   const response=await realFetch(new URL(path,base),{...options,signal:AbortSignal.timeout(8000),headers:{Origin:base,Cookie:cookie,...options.headers}});
   if(response.headers.has('set-cookie'))cookie=response.headers.get('set-cookie').split(';')[0];return response;
@@ -35,7 +36,8 @@ try {
   set('#home-memo','TEST saved through the actual home event handler');$('[data-home="save-memo"]').click();
   await until(()=>store.read(operator).properties[0].memo?.text.includes('TEST saved')&&document.querySelector('#message')?.textContent==='测试操作已保存','memo persistence and completed shared refresh');
   $('#new').click();assert($('#reservation-dialog').open);
-  set('#reservation-dialog [data-field="guest"]','TEST DOM payer');
+  set('#reservation-dialog [data-field="guestFirst"]','TEST DOM');
+  set('#reservation-dialog [data-field="guestLast"]','payer');
   set('#reservation-dialog [data-row="0"] [data-field="end"]','2027-01-12');
   set('#reservation-dialog [data-row="0"] [data-field="nightly"]','100.00');
   set('#reservation-dialog [data-row="0"] [data-person-field="name"]','TEST occupant A');
@@ -53,11 +55,13 @@ try {
   assert.equal($('#reservation-dialog [data-field="autoAssign"]').checked,true);
   set('#reservation-dialog [data-row="1"] [data-person-field="name"]','TEST occupant B');
   set('#reservation-dialog [data-field="autoAssign"]',true);
-  assert($('#reservation-dialog [data-field="guest"]').value==='TEST DOM payer');
+  assert.equal($('#reservation-dialog [data-field="guestFirst"]').value,'TEST DOM');
+  assert.equal($('#reservation-dialog [data-field="guestLast"]').value,'payer');
   assert($('#reservation-form').checkValidity(),JSON.stringify([...$('#reservation-form').elements].filter(node=>typeof node.checkValidity==='function'&&!node.checkValidity()).map(node=>({field:node.dataset.field,type:node.type,value:node.value,message:node.validationMessage}))));
   $('#reservation-dialog [type="submit"][value="reserve"]').click();
   await until(()=>store.read(operator).reservations.length===1&&!$('#reservation-dialog').open,'multi-stay submit');
   let state=store.read(operator);assert.equal(state.orders.length,2);assert(state.orders.every(o=>o.resourceId));
+  assert(state.orders.every(o=>o.guest==='TEST DOM payer'));
   assert.equal(state.orders.reduce((n,o)=>n+o.nightlyRates.reduce((n,r)=>n+r.amount,0),0),25000);
   assert(!$('#utility-dialog').open,'successful reservation closes without opening another dialog');
   $('[data-home-queue="created"]').click();assert($('#utility-dialog').open);assert.equal(document.querySelectorAll('#utility-body [data-open-stay]').length,2);
@@ -90,23 +94,25 @@ try {
   $('[data-order-columns]').click();$('[data-columns-reset]').click();$('#order-columns-form .primary').click();
   $('[data-order-tab="all"]').click();
   set('#order-query','TEST not found');assert.equal(document.querySelectorAll('#content [data-open-reservation]').length,0);
-  set('#order-query','');$('#new').click();set('#reservation-dialog [data-field="guest"]','TEST conflict');
+  set('#order-query','');$('#new').click();set('#reservation-dialog [data-field="guestFirst"]','TEST conflict');
   set('#reservation-dialog [data-row="0"] [data-field="resourceId"]','TEST-KL-R3');
 
   set('#reservation-dialog [data-row="0"] [data-field="end"]','2027-01-15');
   $('#reservation-dialog [data-command="add"]').click();assert.equal($('#reservation-dialog [data-row="1"] [data-field="end"]').value,'2027-01-15');set('#reservation-dialog [data-row="1"] [data-field="resourceId"]','TEST-KL-R3');
   $('#reservation-dialog [type="submit"][value="reserve"]').click();
   await until(()=>$('#reservation-error').textContent.length>0,'conflict error shown');
-  assert($('#reservation-dialog').open);assert.equal($('#reservation-dialog [data-field="guest"]').value,'TEST conflict');
+  assert($('#reservation-dialog').open);assert.equal($('#reservation-dialog [data-field="guestFirst"]').value,'TEST conflict');
   assert.equal(store.read(operator).reservations.length,1);$('#reservation-dialog [data-command="close"]').click();
   // Exercise actual calendar handlers, including touch/keyboard range mode.
   $('#global-nav [data-view="calendar"]').click();
   set('#calendar-date','2027-01-30');
   $('[data-cell="TEST-KL-R3"][data-day="2027-01-30"]').click();
   assert.equal(document.querySelector('#cell-actions-form [value="checkin"]'),null);
-  set('#cell-actions-form [name="end"]','2027-02-02');
   $('#cell-actions-form [value="reserve"]').click();
+  assert($('#reservation-dialog').open);
   assert.equal($('#reservation-dialog [data-row="0"] [data-field="start"]').value,'2027-01-30');
+  assert.equal($('#reservation-dialog [data-row="0"] [data-field="end"]').value,'2027-01-31');
+  set('#reservation-dialog [data-row="0"] [data-field="end"]','2027-02-02');
   assert.equal($('#reservation-dialog [data-row="0"] [data-field="end"]').value,'2027-02-02');
   assert.equal($('#reservation-dialog [data-field="resourceId"]').value,'TEST-KL-R3');
   $('#reservation-dialog [data-command="close"]').click();
@@ -183,7 +189,9 @@ try {
   $('#confirm-room-drag').click();
   await until(()=>!$('#utility-dialog').open&&store.read(operator).orders.find(o=>o.id===sample.id).resourceId===target.dataset.cell,'room moved from calendar');
 
-  $('#global-nav [data-view="business"]').click();
+  $('#global-nav [data-view="home"]').click();$('[data-home="business"]').click();
+  assert.equal($('[data-data-center]').dataset.overviewCurrent,'revenue');
+  $('#nav [data-view="business"]').click();
   set('[data-finance-filter="from"]','2027-01-10');set('[data-finance-filter="to"]','2027-01-12');
   assert.equal(document.querySelectorAll('#content [data-finance-detail]').length,3);
   $('[data-finance-filter="source"]').value='booking';$('[data-finance-filter="source"]').dispatchEvent(new dom.window.Event('change',{bubbles:true}));
@@ -192,7 +200,9 @@ try {
   set('[data-finance-filter="to"]','2027-01-09');assert(document.querySelector('#content [role="alert"]'));assert($('[data-finance-filter="to"]'));
   set('[data-finance-filter="to"]','2027-01-12');assert.equal(document.querySelector('#content [role="alert"]'),null);
   $('#global-nav [data-view="home"]').click();$('[data-home="cashflow"]').click();assert($('[data-finance-filter="source"]'));
-  $('#global-nav [data-view="business"]').click();assert.equal($('[data-finance-filter="to"]').value,'2027-01-12');
+  $('#global-nav [data-view="home"]').click();$('[data-home="business"]').click();
+  assert.equal($('[data-data-center]').dataset.overviewCurrent,'revenue');
+  $('#nav [data-view="business"]').click();assert.equal($('[data-finance-filter="to"]').value,'2027-01-12');
   set('#language','ms');assert($('#global-nav').textContent.includes('Utama'));
   assert.equal(errors.length,0,errors.map(error=>error.message).join('\n'));
   console.log('DOM workflows passed: home, shared memo, bounded bulk draft, multi-stay quote/submit, parent/child navigation, queue, filters, atomic conflict draft, calendar menus/ranges, typed block/release, boxed parent restore, Malay UI.');

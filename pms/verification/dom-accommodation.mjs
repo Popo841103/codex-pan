@@ -39,7 +39,7 @@ const today=malaysianDay(new Date());
 const openView=async view=>{
   await import(new URL('../web/app.js?accommodation-check='+randomUUID(),import.meta.url).href);
   $('[data-property="TEST-KL"]').click();
-  $('#global-nav [data-view="business"]').click();
+  $('#global-nav [data-view="dataCenter"]').click();
   await until(()=>document.querySelector(`#nav [data-view="${view}"]`),`${view} entry in the statistics group`);
   $(`#nav [data-view="${view}"]`).click();
   await until(()=>document.body.dataset.view===view,`${view} view active`);

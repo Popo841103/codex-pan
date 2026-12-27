@@ -65,13 +65,13 @@ try {
    assert.match($('[data-split-command="settle_bill"]').closest('table').textContent,/TEST Discount/);
  }
  assert.equal(document.querySelectorAll('[data-split-command="settle_bill"] button:disabled').length,2);
- set('#payment-form [name="kind"]','deposit_out');set('#payment-form [name="amount"]','50');$('#payment-form button').click();
+ set('#payment-form [name="kind"]','deposit_out');set('#payment-form [name="amount"]','50');$('#payment-form button.primary').click();
  await until(()=>document.querySelector('[data-split-command="settle_bill"] button:enabled'),'deposit returned');
  $('[data-split-command="settle_bill"] button:enabled').click();
  await until(()=>document.querySelector('[data-split-command="settle_undo"]'),'first bill closed');
  assert.equal(store.read(operator).orders[0].folioClosed,false);
  const open=store.read(operator).orders[0].splitBills.find(b=>!b.closedBy);
- set('#payment-form [name="kind"]','payment');set('#payment-form [name="amount"]','100');set('#payment-form [name="billId"]',open.id);$('#payment-form button').click();
+ set('#payment-form [name="kind"]','payment');set('#payment-form [name="amount"]','100');set('#payment-form [name="billId"]',open.id);$('#payment-form button.primary').click();
  await until(()=>document.querySelector('[data-split-command="settle_bill"] button:enabled'),'second bill paid');
  $('[data-split-command="settle_bill"] button:enabled').click();
  await until(()=>document.querySelectorAll('[data-split-command="settle_undo"]').length===2,'both bills settled');

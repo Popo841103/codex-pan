@@ -232,6 +232,26 @@ body[data-view=home] #staff-context{left:0}body.navigation-collapsed #staff-cont
 .detail-scroll .calendar-allocation{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
 .detail-scroll .calendar-allocation h3{flex-basis:100%;margin:12px 0 0}
 .calendar-toolbox-toggle .toolbox-glyph{font-size:20px;line-height:1}
+.composer-stay>.composer-grid>label:has(input[type=date]){grid-column:span 2}
+.composer-stay>.composer-grid>label:has([data-field=group]){grid-column:span 2}
+.composer-stay>.composer-grid>label{align-content:end}
+#composer-bulk{min-inline-size:0;margin-inline:12px;border:1px solid var(--brand-border);padding:8px 12px 12px}
+#composer-bulk .actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+#composer-bulk legend{color:var(--brand-link);font-weight:600}
+@media(max-width:560px){#composer-bulk .actions button{white-space:normal}}
+.calendar-bulk{position:relative;min-width:0}
+main .calendar-panel{padding-top:10px}
+main .calendar-date-cell [data-cal-tool=today]{padding:0 5px!important;width:auto;min-width:32px;min-height:32px;flex:none}
+.calendar-bulk summary{display:flex;align-items:center;gap:6px;justify-content:space-between;cursor:pointer;padding:6px 10px;border:1px solid var(--brand-border);border-radius:4px;font-size:14px;background:white;min-height:34px}
+.calendar-bulk summary::after{content:'▾';color:var(--brand-link)}
+.calendar-bulk[open] summary{color:var(--brand-link);border-color:var(--brand-primary)}
+.calendar-bulk>div{position:absolute;z-index:32;right:0;top:calc(100% + 4px);display:grid;min-width:100%;border-radius:6px;background:white;box-shadow:0 4px 18px var(--brand-shadow);border:1px solid var(--brand-border);padding:4px}
+.calendar-bulk>div button{text-align:start;font-size:14px;white-space:nowrap;border:none}
+.calendar-bulk>div button:not(:disabled):hover{background:var(--brand-soft)}
+[data-calendar-types] .type-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:8px;max-height:52vh;overflow:auto;margin-block:12px;padding-block:12px;border-block:1px solid var(--brand-border);overflow-wrap:anywhere}
+[data-calendar-types] .actions{display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap}
+[data-calendar-types] [data-type-reset]{margin-inline-end:auto}
+@media(max-width:760px){.calendar-bulk{flex:1 1 130px}.calendar-bulk>div{left:0;right:auto}}
 /* Booking bars: fill shows status, left edge shows the channel (reference colour scheme "status primary").
    Channel colours avoid the retired blue family (see test/brand.test.js). */
 .calendar-booking.src-airbnb{border-left-color:#ff5a5f}
@@ -560,4 +580,44 @@ main .calendar-mode button,main .calendar-controls>button,main #calendar-search,
 .floating-new{font-size:32px!important;padding:0!important}
 main button.calendar-empty,main button.calendar-block-button,main button.calendar-booking{padding:2px 6px!important;min-height:0}
 .home-queues button,.shortcut-grid>button{padding:14px!important}
+.home-layout .shortcut-grid>button,.home-layout .home-queues button{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.home-layout .home-queues span{white-space:normal}
+.home-layout .shortcut-grid>button{padding:12px 6px!important}
+.home-layout .shortcut-grid>button:hover:not(:disabled),.home-layout .home-queues button:hover{background:var(--brand-soft);box-shadow:inset 0 0 0 1px var(--brand-border)}
+.home-layout .night-audit-status small{font-size:11px;line-height:1.35;color:var(--brand-link)}
+.home-layout .metric-column>h3,.home-layout dl.metric-grid{margin-top:0}
+.home-layout .home-metrics,.home-layout .period-totals{grid-template-columns:repeat(2,minmax(0,1fr));overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.home-layout .period-totals strong{margin-bottom:10px}
+.home-layout .period-totals p,.home-layout .period-totals small{font-size:12px;margin:6px 0 0;color:var(--brand-muted)}
+.home-layout .home-metrics p small{white-space:nowrap}
+.home-layout .home-metrics p small.up{color:var(--brand-link)}
+.home-layout .home-metrics p small.down{color:#a43729}
+@media(max-width:1000px){
+ .home-layout .home-metrics{grid-template-columns:minmax(0,1fr);gap:16px}
+ .home-layout .metric-column{padding:16px 0 0;border-left:0;border-top:1px solid var(--brand-border)}
+ .home-layout .home-queues{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .home-layout .shortcut-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(max-width:420px){
+ .home-layout .shortcut-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .home-layout .home-queues button{padding:9px!important}
+}
 main td button,dialog td button{white-space:nowrap}
+
+[data-daily-stays] .daily-queues{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+[data-daily-stays] .daily-queues button{display:flex;align-items:center;gap:12px;border:1px solid var(--brand-border);background:white}
+[data-daily-stays] .daily-queues button[aria-pressed=true]{color:var(--brand-link);background:var(--brand-soft);border-color:var(--brand-primary)}
+[data-daily-stays] .daily-queues strong{font-size:18px;font-variant-numeric:tabular-nums}
+[data-daily-stays] [data-daily-query]{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:end;gap:12px}
+[data-daily-stays] [data-daily-query] label{display:grid;gap:4px;margin:0;min-width:0}
+[data-daily-stays] [data-daily-query] :is(input,select){width:100%;min-width:0}
+[data-daily-stays] .daily-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(158px,100%),1fr));gap:10px;margin:16px 0}
+[data-daily-stays] [data-daily-unit]{display:grid;gap:4px;padding:12px;border:1px solid var(--brand-border);border-radius:8px;overflow-wrap:anywhere}
+[data-daily-stays] [data-daily-unit] small{color:var(--brand-muted)}
+[data-daily-stays] [data-daily-unit] span{font-size:13px}
+[data-daily-stays] [data-daily-flags~=checked_in]{background:var(--brand-soft);border-left:4px solid var(--brand-primary)}
+[data-daily-stays] [data-daily-flags~=confirmed]{border-left:4px solid var(--brand-selected)}
+[data-daily-stays] [data-daily-flags~=provisional]{border-style:dashed}
+[data-daily-stays] [data-daily-flags~=blocked]{background:var(--brand-tint);border-left:4px solid var(--brand-muted)}
+@media(max-width:1000px){[data-daily-stays] [data-daily-query]{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){[data-daily-stays] [data-daily-query]{grid-template-columns:minmax(0,1fr)}}

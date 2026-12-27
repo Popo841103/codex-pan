@@ -54,16 +54,16 @@ try {
  await operation('housekeeping_task',{taskId,resourceId:resource.id,date:today,status:'done',assignee:username,note:'TEST done'});
  await operation('reservation_failure_record',{date:today,reference:'TEST failed DOM',reason:'TEST unavailable'});
  send({type:'payment',orderId:created.id,kind:'payment',amount:5000,method:'cash'});await $('#refresh').onclick();
- $('#global-nav [data-view="business"]').click();$('#nav [data-view="parityWorkspace"]').click();
+ $('#global-nav [data-view="dataCenter"]').click();$('#nav [data-view="parityWorkspace"]').click();
  let csvBlob;const oldCreate=URL.createObjectURL,oldRevoke=URL.revokeObjectURL,oldClick=dom.window.HTMLAnchorElement.prototype.click;
  URL.createObjectURL=blob=>{csvBlob=blob;return 'blob:TEST';};URL.revokeObjectURL=()=>{};dom.window.HTMLAnchorElement.prototype.click=function(){};
- const query=(kind,from=today,to=from,extra={})=>{const f=$('[data-parity-query]');f.reset();f.elements.kind.value=kind;f.elements.from.value=from;f.elements.to.value=to;for(const [key,value] of Object.entries(extra))f.elements[key].value=value;f.querySelector('button').click();assert.equal(f.querySelector('output').textContent,'',kind);return $('[data-parity-results]');};
+ const query=(kind,from=today,to=from,extra={})=>{const f=$('[data-parity-query]');f.reset();f.elements.kind.value=kind;f.elements.from.value=from;f.elements.to.value=to;for(const [key,value] of Object.entries(extra))f.elements[key].value=value;f.querySelector('button:not([type="button"])').click();assert.equal(f.querySelector('output').textContent,'',kind);return $('[data-parity-results]');};
  for(const kind of ['mealRedemption','mealSummary','holidays','inspections','failedReservations','shiftAccrual','managerBusiness','ledgerRecords','accrualOperating','guestBalances']){query(kind,['inspections','shiftAccrual','managerBusiness','ledgerRecords','accrualOperating','guestBalances'].includes(kind)?'2027-02-01':today);$('[data-parity-csv]').click();assert.equal((await csvBlob.text()).split('\r\n').length,document.querySelectorAll('[data-parity-results] tbody tr').length+1,kind);}
  assert(query('holidays').querySelector('[data-holiday-calendar]').textContent.includes('TEST internal holiday'));
  assert(query('housekeepingList').textContent.includes(taskId+':done'));
  assert(query('managerBusiness','2027-02-01','2027-02-01',{section:'cashierSummary'}).textContent.includes('MYR 50.00'));
  assert(query('managerBusiness','2027-02-01','2027-02-01',{section:'roomCards'}).textContent.includes('未接通'));
- const before=store.read(operator);for(const language of ['en','ms','zh']){set('#language',language);assert($('[data-operations-panel]'));assert.equal($('[data-parity-query] [name=kind]').options.length,27);query('mealSummary');}
+ const before=store.read(operator);for(const language of ['en','ms','zh']){set('#language',language);assert($('[data-operations-panel]'));assert.equal($('[data-parity-query] [name=kind]').options.length,32);query('mealSummary');}
  assert.equal(store.read(operator).audit.length,before.audit.length);assert.deepEqual(store.read(operator).orders,before.orders);
  set('#property','TEST-PG');assert(!$('#content').textContent.includes('TEST breakfast'));assert(!$('#content').textContent.includes('TEST failed DOM'));
  URL.createObjectURL=oldCreate;URL.revokeObjectURL=oldRevoke;dom.window.HTMLAnchorElement.prototype.click=oldClick;

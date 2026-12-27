@@ -65,7 +65,7 @@ try{
  await until(()=>store.checkin.read(admin,'TEST-KL').grants[0].identityPurged,'identity documents purged through the real UI');
  assert.equal(store.db.prepare('SELECT submission FROM sc_grants').get().submission,null);
  assert.equal(store.db.prepare("SELECT COUNT(*) n FROM sc_audit WHERE action='sc_purge_identity'").get().n,1,'one append-only audit row');
- assert($('#utility-body').textContent.includes('身份资料已按保留策略清除'),'the desk is told the documents were purged, not merely missing');
+ await until(()=>$('#utility-body').textContent.includes('身份资料已按保留策略清除'),'the desk is told the documents were purged, not merely missing');
  assert.equal(store.read(admin).orders.find(o=>o.id===order).status,'checked_in','purging identity never changes the stay');
  assert.equal(document.querySelector('#checkin-at-desk'),null,'a purged registration cannot be checked in again');
  assert.equal(errors.length,0,errors.map(e=>e.message).join('\n'));

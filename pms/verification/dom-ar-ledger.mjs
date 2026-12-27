@@ -35,7 +35,7 @@ try {
  const login=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})});
  assert.equal(login.status,200);
  await import(new URL('../web/app.js?ar-check='+randomUUID(),import.meta.url).href);
- $('[data-property="TEST-KL"]').click();$('#global-nav [data-view="business"]').click();$('#nav [data-view="arLedger"]').click();
+ $('[data-property="TEST-KL"]').click();$('#global-nav [data-view="dataCenter"]').click();$('#nav [data-view="arLedger"]').click();
  set('[data-ar-command="ar_account_save"] [name="name"]','TEST Company');
  $('[data-ar-command="ar_account_save"] button').click();
  await until(()=>document.querySelector('#ar-select'),'AR account appears');
@@ -44,7 +44,7 @@ try {
  $('#ar-post-form [type="checkbox"]').checked=true;
  $('#ar-post-form button').click();
  await until(()=>store.read(operator).orders[0].folioClosed&&!document.querySelector('#ar-post-form'),'AR posted');
- $('#detail-close').click();$('#global-nav [data-view="business"]').click();$('#nav [data-view="arLedger"]').click();
+ $('#detail-close').click();$('#global-nav [data-view="dataCenter"]').click();$('#nav [data-view="arLedger"]').click();
  set('[data-ar-command="ar_write_off"] [name="amount"]','100');
  $('[data-ar-command="ar_write_off"] button').click();
  await until(()=>document.querySelector('[data-ar-command="ar_undo_write_off"]'),'receipt allocated');

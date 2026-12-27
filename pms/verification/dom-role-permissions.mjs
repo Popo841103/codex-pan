@@ -76,7 +76,9 @@ try {
   newMember.elements.username.value=memberName;
   newMember.elements.password.value=memberPassword;
   set('#member-new [name=role]','viewer');
-  for(const option of newMember.elements.properties.options)option.selected=option.value==='TEST-KL';
+  const properties=newMember.querySelectorAll('input[type=checkbox][name=properties]');
+  for(const box of properties)box.checked=box.value==='TEST-KL';
+  assert.deepEqual(new FormData(newMember).getAll('properties'),['TEST-KL']);
   newMember.dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));
   await until(()=>text().includes(memberName),'the member appears in the list');
   const roleId=store.db.prepare('SELECT id FROM role_definitions WHERE name=?').get(roleName).id;

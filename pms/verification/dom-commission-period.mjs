@@ -37,7 +37,7 @@ try {
  const login=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})});
  assert.equal(login.status,200);
  await import(new URL('../web/app.js?commission-month='+randomUUID(),import.meta.url).href);
- $('[data-property="TEST-KL"]').click();$('#global-nav [data-view="business"]').click();$('#nav [data-view="commission"]').click();
+ $('[data-property="TEST-KL"]').click();$('#global-nav [data-view="dataCenter"]').click();$('#nav [data-view="commission"]').click();
  const submit=()=>{
    set('#commission-close-form [name="month"]','2027-01');
    $('#commission-close-form [type="checkbox"]').checked=true;

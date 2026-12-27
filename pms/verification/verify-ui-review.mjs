@@ -1,0 +1,34 @@
+// Read only the test service health response and public UI assets, with no authentication.
+import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import assert from 'node:assert/strict';
+
+const site='https://pms.jovianhome.com';
+const files={
+  'app.js':['data-calendar-types','data-bulk-next','data-reservation-box','data-stay-drag'],
+  'dashboard-ui.js':['data-home-turnover','data-home-queue','data-home-metric'],
+  'reservation-ui.js':['data-bulk-total','data-stay-charge','bulk-stage'],
+  'workspace-ui.js':['data-daily-queue','data-room-type-summary','data-frontdesk-tab','data-booking-preparation','data-night-audit-workbench'],
+  'order-columns.js':['roomGroup','roomType','ratePlan','bundle'],
+  'workspace.css':['.daily-queues','.calendar-bulk','#composer-bulk','.home-layout .period-totals']
+};
+const read=async path=>{
+  const res=await fetch(site+path,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(20000)});
+  assert.equal(res.status,200,path+' HTTP '+res.status);
+  return res;
+};
+const normalize=s=>s.replaceAll('\r\n','\n');
+const digest=s=>createHash('sha256').update(normalize(s)).digest('hex');
+const health=await (await read('/healthz')).json();
+assert.equal(health.ok,true);
+assert.equal(health.service,'jovian-pms');
+assert.equal(health.data,'test-only');
+const assets=await Promise.all(Object.entries(files).map(async ([file,markers])=>{
+  const expected=digest(readFileSync(new URL('../web/'+file,import.meta.url),'utf8'));
+  const served=await (await read('/web/'+file)).text();
+  for(const m of markers)assert.ok(served.includes(m),file+' missing '+m);
+  const actual=digest(served);
+  assert.equal(actual,expected,file+' content differs from checkout');
+  return {file,markers,sha256LF:actual};
+}));
+console.log(JSON.stringify({site,checkedAt:new Date().toISOString(),health:{ok:health.ok,service:health.service,data:health.data},assets},null,2));

@@ -57,7 +57,9 @@ try {
   form.elements.username.value=memberName;
   form.elements.password.value=memberPassword;
   set('#member-new [name=role]','viewer');
-  for(const option of form.elements.properties.options)option.selected=['TEST-KL','TEST-PG'].includes(option.value);
+  const properties=form.querySelectorAll('input[type=checkbox][name=properties]');
+  for(const box of properties)box.checked=['TEST-KL','TEST-PG'].includes(box.value);
+  assert.deepEqual(new FormData(form).getAll('properties').sort(),['TEST-KL','TEST-PG']);
   form.dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));
   await until(()=>text().includes(memberName),'the new member appears in the list');
   assert.match(text(),/只读|Read only/,'the member was created with the role chosen on the page');
