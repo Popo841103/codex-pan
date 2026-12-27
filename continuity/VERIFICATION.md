@@ -1,5 +1,35 @@
 # JOVIAN PMS · 验证与发布核验清单
 
+## 2026-12-27　历史查询与首页流水汇总
+
+接续 Popo841103/codex-pan 的 jovian-pms-test 分支 ff6558c。[运行时 8a60622](https://github.com/Popo841103/codex-pan/commit/8a60622decfa2579d702d3760abe824392082157)，[Actions 52099060456](https://github.com/Popo841103/codex-pan/actions/runs/52099060456) 已检查并部署至原测试站。Ubuntu Node 803/803，Python 5/5。
+
+- 首页 → 流水汇总。按支付方式列常规、AR 核销、储值、记一笔与合计，笔数和净额分别列出。原住宿明细与押金保留。AR 一次核销多笔应收只计一次，企业余额抵扣不重复算入外部流水。手工记一笔按填报日，其他按马来西亚操作日。营业总览不再把无渠道的记一笔重复计入每个渠道。
+- 统计 → 房间异动记录、财务异动、佣金、交班与经理接待记录，日历 → 房态日志，住宿项与主单操作记录。共享首页预取上限仍为 500 条。更早记录按门店、房型和查询用途逐页读取。财务异动导出需完整获取各页，网络失败可从中断页重试。改价历史继续读取独立的 rateChanges。详见[证据、口径与复现](../docs/pms/history-and-transactions-2026-12-27.md)。
+
+Windows Node 26.13.1 通过 801/803，新增 9 项通过。已知 NOBEDS 配置与客人加密密钥的两项私有文件权限断言失败，未放宽检查。Python 5/5，DOM 52/52。Chromium 本机内存服务复核 505 条后续操作之前的房间异动、四类流水合计 MYR 83.25 及押金 MYR 15.00 独立显示，桌面与手机共 29 张合成截图留在本机。Edge 离线复核 MYR 41.25 的独立样本、异动、原有多区间房价与价格记录。
+
+部署后 /healthz HTTP 200，ok=true、jovian-pms、test-only。15 个公开文件功能标识及统一换行后 SHA-256 与本机一致。未登录线上系统、未执行服务端主机 grep，不以公开资源证明线上权限或实际交易。未访问真实客人、资金或门锁。未重登参考站。多来源计算为 JOVIAN 独立实现，参考站的计数与冲销细节仍未核实。后续待核对大体量历史查询性能、独立客户目录、门店级 AR 与班次快照的授权边界。NOBEDS、外部支付、TTHotel 仍未配置。
+
+### 本批复核命令
+
+在 pms 目录下运行，路径用本机依赖替换。最后一项在部署成功后执行。
+
+```sh
+node --test --test-concurrency=3
+python -m unittest discover -s test -p "test_*.py" -v
+node --test test/audit-history.test.js test/reconciliation-sources.test.js
+node verification/dom-audit-history.mjs <jsdom-api-path>
+node verification/dom-source-summary.mjs <jsdom-api-path>
+node verification/browser-ui-review.mjs <playwright-index-path> <synthetic-output-dir>
+node verification/offline-rate-review.mjs <synthetic-offline-html>
+node verification/verify-ui-review.mjs
+```
+
+52 个 DOM 场景覆盖所有 dom-*.mjs、communications-dom.mjs 和 dom-folio-split.mjs 的 --amend、--lines。公开标识包括 data-history-next、data-history-retry、data-source-summary、data-source-total、data-stay-receipts、data-movement-grid。私有历史接口仅用本机合成会话验证。
+
+---
+
 ## 2026-12-27　按门店和房型限制前台可见范围
 
 接续 Popo841103/codex-pan 的 jovian-pms-test 分支 9415703。[运行时 336da94](https://github.com/Popo841103/codex-pan/commit/336da9423040ca31af9f957f4c323e1253a413b0)，[Actions 52096701306](https://github.com/Popo841103/codex-pan/actions/runs/52096701306) 检查及部署成功。Ubuntu Node 794/794，Python 5/5。沿用原仓库与原发布流程。
