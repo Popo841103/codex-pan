@@ -233,6 +233,29 @@ try{
     cards.every(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=innerWidth)
   ),'mobile reservation amounts must fit');
   await desk.screenshot({path:join(output,'mobile-visible-stays.png'),animations:'disabled'});
+  await desk.click('#utility-close');
+  await desk.click('#global-nav [data-view=dataCenter]');
+  await desk.click('#nav [data-view=arReports]');
+  assert(await desk.locator('.workspace-header').evaluate(el=>{
+    const header=el.getBoundingClientRect(),logo=el.querySelector('.brand-mark').getBoundingClientRect();
+    return header.left>=0&&header.top>=0&&header.right<=innerWidth+1&&logo.top>=0&&logo.left>=0;
+  }),'mobile brand/header cropped');
+  assert(await desk.locator('#nav [data-view=arReports]').evaluate(el=>{
+    const box=el.getBoundingClientRect();
+    return box.left>=0&&box.right<=innerWidth&&document.elementFromPoint(box.x+5,box.y+5)?.closest('button')===el;
+  }),'current report must be in view');
+  const deskNotice=desk.locator('#content [data-desk-scope]');
+  await deskNotice.waitFor({state:'visible'});
+  assert.equal(await desk.locator('[data-ar-command]').count(),0);
+  assert(await deskNotice.evaluate(el=>el.getBoundingClientRect().right<=innerWidth&&el.scrollWidth<=el.clientWidth+1),'mobile scope message clipped');
+  await desk.screenshot({path:join(output,'mobile-desk-access.png'),animations:'disabled'});
+  await desk.setViewportSize({width:1440,height:940});
+  await desk.click('#global-nav [data-view=customers]');
+  await desk.click('#nav [data-view=enterprises]');
+  await deskNotice.waitFor({state:'visible'});
+  assert(await desk.locator('[data-enterprise-new]').isDisabled());
+  assert.doesNotMatch(await desk.locator('#content').textContent(),/MYR 0\.00/);
+  await desk.screenshot({path:join(output,'desk-access.png'),animations:'disabled'});
   assert.deepEqual(errors,[]);
   assert.deepEqual(store.read(user).revisions,original.revisions);
   assert.deepEqual(store.read(user).orders,original.orders);

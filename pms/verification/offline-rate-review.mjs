@@ -194,6 +194,23 @@ function offlineTest(initial,entry){
     assert(!document.querySelector('#settle-reservation'));
     assert(get('#utility-body').textContent.includes('175.50')&&!get('#utility-body').textContent.includes('248.75'));
     get('#utility-dialog').close();
+    step='limited desk';
+    const {nightAuditPage}=await import('review/web/workspace-ui.js');
+    const {arLedgerPage,arReportsPage,commissionPeriodPanel,financialWords}=await import('review/web/financial-ui.js');
+    const propertyId='TEST-KL',scoped={...data(),roomScopeLimited:[propertyId],businessDate:'2027-12-31',
+      handovers:[{propertyId,at:'2027-12-31T03:10:00Z',partialScope:true}]};
+    const panel=document.createElement('div');
+    for(const lang of ['zh','en','ms']){
+      const options={propertyId,t:k=>financialWords[lang][k]||k,can:()=>true,lang,currency:String,escape:String};
+      panel.innerHTML=nightAuditPage(scoped,propertyId,options);
+      assert(panel.querySelector('[data-desk-scope]').textContent===financialWords[lang].deskScopeShift);
+      assert(panel.querySelector('#night-audit-run').disabled&&!panel.querySelector('#handover-run'));
+      for(const render of [arLedgerPage,arReportsPage,commissionPeriodPanel]){
+        panel.innerHTML=render(scoped,options);
+        assert(panel.querySelector('[data-desk-scope]').textContent===financialWords[lang].deskScopeFinance);
+        assert(!panel.querySelector('form'));
+      }
+    }
     step='draft';
     click('#new');
     input('[data-row="0"] [data-field=end]','2028-01-02');
@@ -221,7 +238,7 @@ function offlineTest(initial,entry){
     click('[data-item-apply]');
     assert(get('#reservation-total').textContent.includes('157.75'));
     for(const k of ['orders','resources','blocks'])assert(JSON.stringify(data()[k])===JSON.stringify(initial[k]));
-    status('PASS | '+(navigator.userAgent.includes('Edg/')?'Edge':'Chromium')+' | sources 41.25 | movement | scope 175.50 | shortcuts | 20 changes | 6 tabs | 152.50 + 5.25 | room 120.00 | receipt 35.25');
+    status('PASS | '+(navigator.userAgent.includes('Edg/')?'Edge':'Chromium')+' | desk 3 langs | sources 41.25 | movement | scope 175.50 | shortcuts | 20 changes | 6 tabs | 152.50 + 5.25 | room 120.00 | receipt 35.25');
   }
   run().catch(e=>status('FAIL '+step+' '+e.name+' '+String(e.message).slice(0,90)));
 }

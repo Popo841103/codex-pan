@@ -334,6 +334,8 @@ function handoverSelector(handoverMode,{t,escape,can}){
     </select></label>${can('shift_mode_save')?`<button id="handover-mode-save">${escape(t('apply'))}</button>`:''}`;
 }
 export function nightAuditPage(state, propertyId, { t, escape, currency, can, lang, settings=false }) {
+  const limited=state.roomScopeLimited?.includes(propertyId);
+  if(limited)can=()=>false;
   const businessDate = state.businessDate ?? null;
   const handoverMode=state.properties?.find(row=>row.id===propertyId)?.handoverMode||'shift';
   const audits = (state.nightAudits || []).slice().sort((a, b) => b.at.localeCompare(a.at));
@@ -345,6 +347,7 @@ export function nightAuditPage(state, propertyId, { t, escape, currency, can, la
   const latest = audits[0] || null;
   const date = (value) => escape(new Date(value).toLocaleString(lang === 'zh' ? 'zh-CN' : lang === 'ms' ? 'ms-MY' : 'en-GB', { timeZone: 'Asia/Kuala_Lumpur' }));
   const head = `<section class="panel" ${settings?'data-night-audit-settings':'data-night-audit-workbench'}><div class="panel-head"><h2>${escape(t(settings?'nightAuditSettings':'nightAudit'))}</h2><span class="badge">${escape(businessDate || t('businessDateUnset'))}</span></div>
+    ${limited?`<p role="status" data-desk-scope>${escape(t('deskScopeShift'))}</p>`:''}
     <p class="muted">${escape(t('businessDateNote'))}</p><p data-manual-audit-policy>${escape({zh:'人工逐日夜审：先检查异常，确认后仅推进一天。可以撤销最近一次夜审，也可以一次补做多天的历史夜审。自动调度、00:00交班、跨午夜截账均未启用。营业日不跟随马来西亚自然日自动改变。',en:'Manual one-day audit: review exceptions, then explicitly advance one day. The latest audit can be undone, and several past days can be audited in one batch. No scheduler, midnight handover or cross-midnight cutoff. The business date never follows the Malaysia calendar automatically.',ms:'Audit manual sehari: semak pengecualian, kemudian sahkan maju sehari. Tiada penjadual, serahan tengah malam, potongan rentas malam, susulan tertinggal, pemadaman atau kelompok sejarah. Hari perniagaan tidak mengikut kalendar Malaysia secara automatik.'}[lang]||'')}</p>
     ${businessDate ? `<div class="stats"><div class="stat"><span>${escape(t('businessDay'))}</span><strong>${escape(businessDate)}</strong><small>${escape(t('lastAudit'))}: ${latest ? escape(latest.actor) + ' · ' + date(latest.at) : escape(t('neverAudited'))}</small></div>
       ${latest ? `<div class="stat"><span>${escape(t('auditMode'))}</span><strong>${escape(t(latest.mode))}</strong><small>${latest.forced ? escape(t('auditForced')) : escape(t('exceptions') + ': ' + latest.exceptions.length)}</small></div>` : ''}</div>`
@@ -358,18 +361,18 @@ export function nightAuditPage(state, propertyId, { t, escape, currency, can, la
     <div class="table-wrap"><table><thead><tr><th>${escape(t('exceptionDate'))}</th><th>${escape(t('guest'))}</th><th>${escape(t('action'))}</th><th>${escape(t('order'))}</th></tr></thead><tbody>${rows(advisory, t, escape)}</tbody></table></div>
   </section>
   <section class="panel"><div class="panel-head"><h2>${escape(t('runNightAudit'))}</h2></div>
-    ${required.length ? `<p class="muted">${escape(t('forceAudit'))}</p><label>${escape(t('auditReason'))}<input id="audit-reason" maxlength="500" placeholder="${escape(t('auditReason'))}"></label>` : ''}
+    ${!limited&&required.length ? `<p class="muted">${escape(t('forceAudit'))}</p><label>${escape(t('auditReason'))}<input id="audit-reason" maxlength="500" placeholder="${escape(t('auditReason'))}"></label>` : ''}
     ${required.length&&can('night_audit_handle_all')?`<button id="night-audit-handle-all">${escape(t('handleAuditAll'))}</button><p>${escape(t('handleAuditNote'))}</p>`:''}
     <button id="night-audit-run" class="primary" ${can('night_audit') ? '' : 'disabled'}>${escape(t('runNightAudit'))}</button>
     <p id="audit-message" role="status"></p>
   </section>
-  ${nightAuditTools(audits,businessDate,{escape,can,lang})}
+  ${limited?'':nightAuditTools(audits,businessDate,{escape,can,lang})}
   <section class="panel"><div class="panel-head"><h2>${escape(t('auditHistory'))}</h2></div>
     <div class="table-wrap"><table><thead><tr><th>${escape(t('closedDate'))}</th><th>${escape(t('nextDate'))}</th><th>${escape(t('time'))}</th><th>${escape(t('actor'))}</th><th>${escape(t('auditMode'))}</th><th>${escape(t('exceptions'))}</th></tr></thead><tbody>${
-      audits.length ? audits.map(a => `<tr><td>${escape(a.businessDate)}</td><td>${escape(a.nextDate)}</td><td>${date(a.at)}</td><td>${escape(a.actor)}</td><td>${escape(t(a.mode))}${a.forced ? ' · ' + escape(t('auditForced')) : ''}${a.batchId ? ' · ' + escape(NA(lang,'批量','Batch','Pukal')) : ''}${a.undone ? ' · <strong>' + escape(NA(lang,'已撤销','Undone','Dibatalkan')) + '</strong> ' + escape(a.undone.actor + '：' + a.undone.reason) : ''}</td><td>${a.exceptions.length}${a.reason ? ` — ${escape(a.reason)}` : ''}</td></tr>`).join('')
+      audits.length ? audits.map(a => `<tr><td>${escape(a.businessDate)}</td><td>${escape(a.nextDate)}</td><td>${date(a.at)}</td><td>${escape(a.actor)}</td><td>${escape(t(a.mode))}${a.forced ? ' · ' + escape(t('auditForced')) : ''}${a.batchId ? ' · ' + escape(NA(lang,'批量','Batch','Pukal')) : ''}${a.undone ? ' · <strong>' + escape(NA(lang,'已撤销','Undone','Dibatalkan')) + '</strong> ' + escape(a.undone.actor + (a.undone.reason?'：'+a.undone.reason:'')) : ''}</td><td>${a.exceptions.length}${a.reason ? ` — ${escape(a.reason)}` : ''}</td></tr>`).join('')
       : `<tr><td colspan="6">${escape(t('neverAudited'))}</td></tr>`}</tbody></table></div>
   </section>` : '';
-  const shiftPanel = businessDate ? `${shiftEditor(shifts,{t,escape,can})}
+  const shiftPanel = businessDate&&!limited ? `${shiftEditor(shifts,{t,escape,can})}
   <section class="panel"><div class="panel-head"><h2>${escape(t('handover'))}</h2></div>
     <div class="form-row"><label>${escape(t('handoverShift'))}<select id="handover-shift">${shifts.map(s => `<option value="${escape(s.id)}">${escape(s.name)} (${escape(s.start)}–${escape(s.end)})</option>`).join('')}</select></label>
     <label>${escape(t('handoverNote'))}<input id="handover-note" maxlength="500"></label>
@@ -469,7 +472,7 @@ export function teamAccessPage({members=[],memberAudit=[],properties=[],property
  const L=(zh,en,ms)=>lang==='zh'?zh:lang==='ms'?ms:en;
  const typeLabel=rt=>rt.label||rt.id;
  const typeScope=(selected=[])=>`<fieldset class="role-room-types"><legend>${esc(L('房型范围','Room types','Jenis bilik'))}</legend>
-   <p class="muted">${esc(L('都不勾选 = 所有房型（包括以后新增的）。勾选后，这个角色只能看到并操作所选房型的房态、房间和订单；夜审等全店操作也会被拒绝。','Tick none = every room type (including ones added later). When ticked, this role only sees and works on the chosen room types; property-wide actions such as night audit are refused.','Tiada tanda = semua jenis bilik.'))}</p>
+   <p class="muted">${esc(L('都不勾选 = 所有房型（包括以后新增的）。勾选后，这个角色只能看到并操作所选房型的房态、房间和订单；整店应收、企业储值、佣金月结、夜审和交班不可用。','Tick none = every room type (including ones added later). When ticked, this role only sees and works on the chosen room types; property receivables, corporate balances, commission closing, night audit and handover are unavailable.','Tanpa pilihan, semua jenis bilik termasuk jenis baharu dibenarkan. Jika dihadkan, hanya bilik dan tempahan terpilih dipaparkan. Akaun belum terima, baki syarikat, penutupan komisen, audit malam dan serahan syif tidak tersedia.'))}</p>
    ${roomTypes.map(rt=>`<label><input type="checkbox" name="roomTypes" value="${esc(rt.id)}" ${selected.includes(rt.id)?'checked':''} ${canRoles?'':'disabled'}> ${esc(typeLabel(rt))}</label>`).join('')}</fieldset>`;
  const roleSummary=r=>{
   const names=r.actions.map(a=>t('act_'+a));

@@ -479,8 +479,8 @@ export function commissionPage(state,{propertyId,from,to,source='all',sources=[]
    report.channels.map(c=>`<tr><th>${esc(t(c.source))}</th><td>${esc(c.orders)}</td><td>${esc(c.nights)}</td><td>${esc(currency(c.room))}</td><td>${esc(currency(c.charge))}</td><td>${esc(currency(c.paid))}</td><td>${esc(currency(c.outstanding))}</td><td>${c.commission===null?blank:esc(currency(c.commission))}${c.unrecorded?`<small>${esc(t('commissionUnrecordedCount'))}: ${esc(c.unrecorded)}</small>`:''}</td></tr>`).join(''))}`;
   const body=report.rows.map(r=>`<tr><td>${esc(r.start)}</td><td>${esc(t(r.source))}</td><td>${esc(r.channelOrderId||'\u2014')}</td><td>${link(r)}</td><td>${esc(r.roomTypeName||t('unspecified'))}</td><td>${esc(r.resourceLabel||t('unassignedStay'))}</td><td>${esc(r.start)} \u2192 ${esc(r.end)}</td><td>${esc(r.nights)}</td><td>${esc(currency(r.room))}</td><td>${esc(currency(r.extras))}</td><td>${esc(currency(r.penalty))}</td><td>${esc(currency(r.charge))}</td><td>${esc(currency(r.paid))}</td><td>${esc(currency(r.outstanding))}</td><td>${amountCell(r)}</td><td>${esc(stateLabel(r))}</td></tr>`).join('');
   const detail=`<h3>${esc(t('reportDetails'))}</h3>${table(['reportDate','source','channelOrderId','guest','roomType','room','mdrStay','nightCount','roomRevenue','mdrExtras','mdrCancellation','commissionCharged','commissionPaid','ledgerOutstanding','commissionAmount','commissionSettlement'],body)}`;
-  const closed=(state.commissionPeriods||[]).filter(row=>row.propertyId===propertyId).at(-1);
-  const candidates=(state.orders||[]).filter(o=>o.propertyId===propertyId&&o.status!=='cancelled'&&!(closed&&o.commission&&commissionPeriod(o.commission)<=closed.month))
+  const closedMonth=state.commissionClosedThrough?.[propertyId]||(state.commissionPeriods||[]).filter(row=>row.propertyId===propertyId).at(-1)?.month;
+  const candidates=(state.orders||[]).filter(o=>o.propertyId===propertyId&&o.status!=='cancelled'&&!(closedMonth&&o.commission&&commissionPeriod(o.commission)<=closedMonth))
     .sort((a,b)=>String(b.start||'').localeCompare(String(a.start||''))).slice(0,200);
   const options=candidates.map(o=>`<option value="${esc(o.id)}">${esc(o.guest||o.id)} · ${esc(o.start||'')} · ${esc(o.id)}</option>`).join('');
   const editor=can('commission_save')
@@ -576,6 +576,7 @@ export function arPostForm(state,order,{t,currency,totals}) {
 }
 
 export function arLedgerPage(state,{propertyId,selected,t,currency,can}) {
+  if(state.roomScopeLimited?.includes(propertyId))return '<section class="panel" data-desk-scope><p>'+esc(t('deskScopeFinance'))+'</p></section>';
   if(!can('ar_report_view'))return '<section class="panel"><p>'+esc(t('forbidden'))+'</p></section>';
   const accounts=(state.arAccounts||[]).filter(a=>a.propertyId===propertyId);
   const ledger=(state.arItems||[]).filter(i=>i.propertyId===propertyId);
@@ -632,6 +633,7 @@ Object.assign(financialWords.en,{"arLedger":"Accounts receivable","ar_account_sa
 Object.assign(financialWords.ms,{"arLedger":"Akaun belum terima","ar_account_save":"Simpan akaun AR","ar_post":"Pindah ke AR","ar_write_off":"Rekod dan padankan terimaan","ar_undo_write_off":"Balikkan padanan","ar_transfer":"Pindah baki belum terima","ar_undo_post":"Balikkan catatan AR","ar_report_view":"Lihat akaun belum terima","arAccountName":"Nama akaun","arDueDate":"Tarikh matang","arTarget":"Akaun destinasi","arManual":"Agihan manual (lalai: tarikh matang terawal)","arPostNote":"Pindah baki belum bayar ke AR. Selesaikan deposit dahulu.","arConfirm":"Sahkan pindahan baki belum bayar ke AR","arLedgerNote":"Lejar hartanah. Terimaan dan pembalikan AR diasingkan. Pindahan ke AR tidak melibatkan tunai.","ar_input":"Semak akaun atau amaun AR.","ar_state":"Status lejar semasa tidak membenarkan tindakan ini.","ar_total":"Jumlah agihan mesti sama dengan terimaan.","ar_business_date":"Mulakan tarikh operasi hartanah dahulu."});
 export function arReportsPage(state,{propertyId,from,to,arReport='aging',t,currency,can}) {
   const e=esc, label=k=>e(t(k)), money=n=>e(currency(n));
+  if(state.roomScopeLimited?.includes(propertyId))return '<section class="panel" data-desk-scope><p>'+esc(t('deskScopeFinance'))+'</p></section>';
   if(!can('ar_report_view'))return '<section class="panel"><p>'+label('forbidden')+'</p></section>';
   const kinds=['aging','balances','postings','allocations','receipts','adjustments','guest','accrual'];
   if(!kinds.includes(arReport))arReport='aging';
@@ -705,7 +707,20 @@ Object.assign(financialWords.ms,{"arMonthCorrection":"Rekod pembetulan bulan tut
 Object.assign(financialWords.zh,{"ar_adjust":"新增应收调账","ar_undo_adjust":"冲销应收调账","arDebit":"加记应收","arCredit":"减记应收","arAdjustConfirm":"确认按本营业日登记此分录","arAdjustNote":"加记生成独立应收。减记抵减指定开放应收。两者均不产生现金或住宿收入。"});
 Object.assign(financialWords.en,{"ar_adjust":"Post AR adjustment","ar_undo_adjust":"Reverse AR adjustment","arDebit":"Increase receivable","arCredit":"Decrease receivable","arAdjustConfirm":"Confirm posting on this business date","arAdjustNote":"An increase creates a standalone receivable. A decrease reduces the selected open item. Neither changes cash or accommodation revenue."});
 Object.assign(financialWords.ms,{"ar_adjust":"Catat pelarasan AR","ar_undo_adjust":"Balikkan pelarasan AR","arDebit":"Tambah belum terima","arCredit":"Kurangkan belum terima","arAdjustConfirm":"Sahkan catatan pada tarikh operasi ini","arAdjustNote":"Tambahan mencipta baki berasingan. Pengurangan mengurangkan baki dipilih. Tiada perubahan tunai atau hasil penginapan."});
+Object.assign(financialWords.zh,{
+  deskScopeFinance:'当前账号仅可查看授权房型的住宿记录。整店应收、企业储值和佣金月结请由有权限的全店人员核对。',
+  deskScopeShift:'仅显示授权房型的异常。夜审、交班和现金核对需由有全店权限的人员办理。'
+});
+Object.assign(financialWords.en,{
+  deskScopeFinance:'Only stays in your assigned room types are visible. Property-wide access is required for receivables, corporate balances and commission closing.',
+  deskScopeShift:'Exceptions cover your assigned room types only. Night audit, handover and cash reconciliation require property-wide access.'
+});
+Object.assign(financialWords.ms,{
+  deskScopeFinance:'Hanya penginapan bagi jenis bilik yang dibenarkan dipaparkan. Akaun belum terima, baki syarikat dan penutupan komisen memerlukan akses seluruh premis.',
+  deskScopeShift:'Pengecualian hanya meliputi jenis bilik yang dibenarkan. Audit malam, serahan syif dan semakan tunai memerlukan akses seluruh premis.'
+});
 export function commissionPeriodPanel(state,{propertyId,t,currency,can}){
+  if(state.roomScopeLimited?.includes(propertyId))return '<section class="panel" data-desk-scope><p>'+esc(t('deskScopeFinance'))+'</p></section>';
   if(!can('commission_save')&&!can('commission_close_month'))return '';
   const label=k=>esc(t(k)),money=n=>esc(currency(n));
   const periods=(state.commissionPeriods||[]).filter(row=>row.propertyId===propertyId);

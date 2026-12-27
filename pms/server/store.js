@@ -1,6 +1,6 @@
 import { propertyOpsStatus } from '../src/ops-status.js';
 import { hotelLedgerExport, LedgerInputError } from '../src/hotel-ledger.js';
-import {smartLockActions} from '../src/demo-store.js';
+import {smartLockActions,wholeDeskAction} from '../src/demo-store.js';
 import {SelfCheckin,checkinPermissions} from './self-checkin.js';
 import {GuestMessages,guestPermissions} from './guest-messages.js';
 import {SupportDesk,supportPermissions} from './support.js';
@@ -53,9 +53,39 @@ function roomScopeView(body,propertyId,scope){
   const allowedRef=r=>(!r.orderId||orders.has(r.orderId))&&(!r.reservationId||reservations.has(r.reservationId))&&
     (!r.resourceId||resources.has(r.resourceId))&&(!r.roomTypeId||scope.has(r.roomTypeId))&&(!r.physicalRoomId||rooms.has(r.physicalRoomId));
   const ownedIds=(collection,type)=>new Set(local(collection).filter(r=>r.type===type&&allowedRef(r)).map(r=>r.id));
-  const notes=ownedIds('operationsHistory','cash_note'),imports=ownedIds('deskHistory','ical_import');
+  const notes=new Set(local('operationsHistory').filter(r=>r.type==='cash_note'&&resources.has(r.resourceId)&&allowedRef(r)).map(r=>r.id));
+  const imports=ownedIds('deskHistory','ical_import');
+  // Scope follows the latest explicit link per stay, including unlinks. Names,
+  // previous links and payment references never grant access to a profile.
+  function currentLinks(collection,type,key){
+    const latest=new Map();
+    for(const row of local(collection)){
+      if(row.type!==type||!orders.has(row.orderId))continue;
+      if(row[key])latest.set(row.orderId,row);
+      else latest.delete(row.orderId);
+    }
+    return {latest,ids:new Set([...latest.values()].map(r=>r[key]))};
+  }
+  const customers=currentLinks('completionHistory','customer_link','customerId');
+  const companies=currentLinks('deskHistory','corporate_link','companyId');
+  const profiles=new Map();
+  for(const row of local('directoryHistory')){
+    if(row.kind==='customer'&&customers.ids.has(row.entryId)||row.kind==='corporate'&&companies.ids.has(row.entryId))
+      profiles.set(row.entryId,row.id);
+  }
   function history(row){
+    if(row.type==='cash_note'&&!notes.has(row.id))return null;
     if(!allowedRef(row)||row.type==='cash_note_void'&&!notes.has(row.noteId)||row.type==='ical_revoke'&&!imports.has(row.importId))return null;
+    if(row.type==='corporate_topup'||row.type==='corporate_topup_refund')return null;
+    if(row.type==='customer_link'&&(!row.id||customers.latest.get(row.orderId)?.id!==row.id))return null;
+    if(row.type==='corporate_link'&&(!row.id||companies.latest.get(row.orderId)?.id!==row.id))return null;
+    if(row.kind==='customer'||row.kind==='corporate'){
+      if(!row.id||profiles.get(row.entryId)!==row.id)return null;
+      if(row.kind==='corporate'){
+        const {arAccountId,...company}=row;
+        return company;
+      }
+    }
     if(row.roomTypeIds?.length){
       const roomTypeIds=row.roomTypeIds.filter(id=>scope.has(id));
       if(!roomTypeIds.length)return null;
@@ -69,6 +99,15 @@ function roomScopeView(body,propertyId,scope){
     return subset.length===row.atoms.length?row:{id:row.id,propertyId,atoms:subset,start:row.start,end:row.end,blockType:row.blockType,partialScope:true};
   }
   function order(row){
+    // Keep the posting and its amount on the folio, without disclosing the
+    // identity of a corporate payer outside the permitted directory.
+    if(row.transactions?.some(tx=>tx.corporateId&&!companies.ids.has(tx.corporateId))){
+      row={...row,transactions:row.transactions.map(tx=>{
+        if(!tx.corporateId||companies.ids.has(tx.corporateId))return tx;
+        const {corporateId,...posting}=tx;
+        return posting;
+      })};
+    }
     if(!row.folioTransfers?.length)return row;
     // The visible side is still owed/credited exactly its posted amount.
     return {...row,folioTransfers:row.folioTransfers.map(t=>orders.has(t.fromId)&&orders.has(t.toId)?t:{
@@ -89,7 +128,9 @@ function roomScopeView(body,propertyId,scope){
   }
   function nightAudit(row){
     const exceptions=(row.exceptions||[]).filter(allowedRef);
-    return {...row,propertyId,exceptions,blocking:exceptions.filter(e=>e.severity==='required').length};
+    const {id,at,actor,businessDate,nextDate,mode,forced,undone,batchId}=row;
+    return {id,at,actor,businessDate,nextDate,mode,forced,batchId,propertyId,exceptions,
+      ...(undone?{undone:{at:undone.at,actor:undone.actor}}:{}),blocking:exceptions.filter(e=>e.severity==='required').length};
   }
   return {propertyId,scope,resources,rooms,atoms,orders,reservations,partial,allowedRef,history,block,order,property,nightAudit};
 }
@@ -157,8 +198,17 @@ function sharedAvailability(body,view,slots){
   return totals;
 }
 
-function roomScopeAudit(row,view){
+// Preserve the time window for shift reports. Never turn a partial tally
+// into a copy of an operator's signed handover or recount a closed period.
+function handoverWindowOnly({id,at,actor,businessDate,shiftTypeId,shiftName,from,to,operator},propertyId){
+  return {id,at,actor,businessDate,shiftTypeId,shiftName,from,to,operator,propertyId,partialScope:true};
+}
+
+function roomScopeAudit(row,view,permissions){
+  if(row.type.startsWith('ar_')&&(view||!permissions.includes('ar_report_view')))return null;
+  if(view&&['commission_close_month','shift_handover','cash_variance_approve','import_batch','import_rollback','external_sync'].includes(row.type))return null;
   if(!view)return row;
+  if(row.type==='corporate_topup'||row.type==='corporate_topup_refund')return null;
   const {orders,resources,rooms,scope,allowedRef}=view;
   if(!allowedRef(row)||row.purged)return null;
   if(row.fromId&&!orders.has(row.fromId)||row.toId&&!orders.has(row.toId))return null;
@@ -1446,11 +1496,13 @@ export class Store {
     if(cursor!=null&&(typeof cursor!=='string'||!cursor||cursor.length>200))bad();
     this.authorize(user,propertyId);
     const actor=this.db.prepare('SELECT id,role FROM users WHERE active=1 AND id=?').get(user.id);
-    const prop=this.db.prepare('SELECT revision,body FROM properties WHERE id=?').get(propertyId);
-    if(!actor||!prop)error(403,'forbidden');
-    if(prop.revision!==Number(revision))error(409,'stale_revision');
+    if(!actor)error(403,'forbidden');
     const scope=this.roomTypeScope(actor,propertyId);
-    const body=scope||linked?upgradeCatalog(JSON.parse(prop.body)):null;
+    const prop=this.db.prepare(scope||linked?'SELECT revision,body FROM properties WHERE id=?':
+      'SELECT revision FROM properties WHERE id=?').get(propertyId);
+    if(!prop)error(403,'forbidden');
+    if(prop.revision!==Number(revision))error(409,'stale_revision');
+    const body=scope?upgradeCatalog(JSON.parse(prop.body)):linked?JSON.parse(prop.body):null;
     const view=scope?roomScopeView(body,propertyId,scope):null;
     const permissions=this.permissionsFor(actor,propertyId);
     let related,parent;
@@ -1463,14 +1515,25 @@ export class Store {
     }
     const fields=(row,names)=>Object.fromEntries(names.filter(key=>row[key]!=null).map(key=>[key,row[key]]));
     const allowed=actions[kind];
+    // Same Malaysia calendar as localDay. Keep the formatter local to this
+    // page and reuse the result for tied timestamps in a batch.
+    let formatter,lastAt,lastDay;
+    const operationDay=at=>{
+      if(at===lastAt)return lastDay;
+      lastAt=at;
+      const date=new Date(at);
+      formatter??=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kuala_Lumpur',year:'numeric',month:'2-digit',day:'2-digit'});
+      lastDay=Number.isFinite(date.getTime())?formatter.format(date):'';
+      return lastDay;
+    };
     const project=a=>{
       if(allowed&&!allowed.includes(a.action))return null;
-      const row=roomScopeAudit({...JSON.parse(a.summary),id:a.id,propertyId,type:a.action,actor:a.actor,at:a.at,revision:a.revision},view);
+      const row=roomScopeAudit({...JSON.parse(a.summary),id:a.id,propertyId,type:a.action,actor:a.actor,at:a.at,revision:a.revision},view,permissions);
       if(!row)return null;
-      if(kind==='finance'&&row.type.startsWith('ar_')&&!permissions.includes('ar_report_view'))return null;
+
       if(from){
-        const day=kind==='finance'?row.businessDate||row.postingBusinessDate||localDay(a.at):
-          kind==='reception'?row.postingBusinessDate:localDay(a.at);
+        const day=kind==='finance'?row.businessDate||row.postingBusinessDate||operationDay(a.at):
+          kind==='reception'?row.postingBusinessDate:operationDay(a.at);
         if(!day||day<from||day>to)return null;
       }
       if(linked&&!(parent&&parent===row.reservationId)&&!related.has(row.orderId)&&
@@ -1509,6 +1572,14 @@ export class Store {
       sql+=' AND (a.at,a.rowid)<(?,?)';args.push(anchor.at,anchor.seq);
     }
     if(allowed){sql+=' AND a.action IN ('+allowed.map(()=>'?').join(',')+')';args.push(...allowed);}
+    // Prune distant UTC timestamps before sorting or reading the JSON. Keep
+    // a day on each side and all legacy formats for the exact local check.
+    // A finance/reception posting date can be far from the operation time.
+    if(from&&(kind==='movement'||kind==='roomStatus')){
+      sql+=` AND (a.at NOT GLOB '????-??-??T??:??:??.???Z'
+        OR coalesce(substr(a.at,1,10) BETWEEN date(?,'-1 day') AND date(?,'+1 day'),1))`;
+      args.push(from,to);
+    }
     const items=[];let nextCursor=null;
     for(const a of this.db.prepare(sql+' ORDER BY a.at DESC,a.rowid DESC').iterate(...args)){
       const entry=project(a);if(!entry)continue;
@@ -1530,8 +1601,9 @@ export class Store {
         members:this.visibleMembers(fresh),memberAudit:this.visibleMemberAudit(fresh),roles:[],sites:[],siteAudit:[],
         bookingRequests:[],bookingRequestEvents:[],notifications:[],noticeSettings:[],noticeSettingsAudit:[],
         noticeRules:[],noticeRulesAudit:[],noPropertyYet:true};
-    const ids=this.publicUser(fresh).propertyIds;
+    const {propertyIds:ids,propertyRoles,allowedActionsByProperty}=this.publicUser(fresh);
     const result={commissionPeriods:[],arPeriods:[],arAccounts:[],arItems:[],arEvents:[],ratePlans:[],rateCells:[],rateChanges:[],version:1,properties:[],resources:[],roomTypes:[],physicalRooms:[],reservations:[],orders:[],blocks:[],audit:[],revisions:{},businessDates:{},nightAudits:[],shiftTypes:[],handovers:[],members:[],memberAudit:[],roles:[],sites:[],siteAudit:[],bookingRequests:[],bookingRequestEvents:[],notifications:[],noticeSettings:[],noticeSettingsAudit:[],noticeRules:[],noticeRulesAudit:[]};
+    result.deskAccess={propertyIds:ids,propertyRoles,allowedActionsByProperty};
     const roomViews=new Map();
     for(const id of ids){
       const row=this.db.prepare('SELECT * FROM properties WHERE id=?').get(id);
@@ -1544,15 +1616,20 @@ export class Store {
         (result.sharedOccupancy??=[]).push(...slots);
         (result.sharedAvailability??=[]).push(...sharedAvailability(body,view,slots));
       }
-      if (this.permissionsFor(fresh,id).includes('ar_report_view')) {
+      const allowed=allowedActionsByProperty[id];
+
+      if (!view&&allowed.includes('ar_report_view')) {
         for (const field of ['arAccounts','arItems','arEvents','arPeriods']) result[field].push(...(body[field]||[]).filter(item=>item.propertyId===id));
       }
-      const allowed=this.permissionsFor(fresh,id);
-      if(allowed.includes('commission_save')||allowed.includes('commission_close_month')) result.commissionPeriods.push(...(body.commissionPeriods||[]).filter(entry=>entry.propertyId===id));
+      const closed=(body.commissionPeriods||[]).filter(entry=>entry.propertyId===id);
+      if(allowed.includes('commission_save')||allowed.includes('commission_close_month')){
+        if(!view)result.commissionPeriods.push(...closed);
+        else if(closed.length)(result.commissionClosedThrough??={})[id]=closed.at(-1).month;
+      }
       result.businessDates[id]=body.businessDate ?? null;
       result.nightAudits.push(...(body.nightAudits||[]).map(entry=>view?view.nightAudit(entry):({...entry,propertyId:id})));
       result.shiftTypes.push(...(body.shiftTypes||[]).map(entry=>({...entry,propertyId:id})));
-      result.handovers.push(...(body.handovers||[]).map(entry=>({...entry,propertyId:id})));
+      result.handovers.push(...(body.handovers||[]).map(entry=>view?handoverWindowOnly(entry,id):({...entry,propertyId:id})));
       const visibleNotice=n=>fresh.role==='admin'||!n.recipient||n.recipient===fresh.username||n.actor===fresh.username;
       for(const field of ['deskHistory','receptionHistory','completionHistory','operationsHistory','directoryHistory','customerTagHistory','memoHistory','noticeScopes','staffNotices','noticeWithdrawals','commissionRates','listingDrafts','contentHistory']){
         result[field]??=[];
@@ -1602,8 +1679,8 @@ export class Store {
           }
         }
       }
-      result.imports??=[];result.imports.push(...(body.imports||[]).filter(r=>r.propertyId===id).map(r=>({...r,undoable:body.importUndo?.importId===r.id&&!r.rolledBack})));
-      result.externalSyncs??=[];result.externalSyncs.push(...(body.externalSyncs||[]).filter(r=>r.propertyId===id).slice(0,50));
+      result.imports??=[];if(!view)result.imports.push(...(body.imports||[]).filter(r=>r.propertyId===id).map(r=>({...r,undoable:body.importUndo?.importId===r.id&&!r.rolledBack})));
+      result.externalSyncs??=[];if(!view)result.externalSyncs.push(...(body.externalSyncs||[]).filter(r=>r.propertyId===id).slice(0,50));
       result.revisions[id]=row.revision;
     }
     // Cap the result, not the unfiltered stream. Hidden activity must not
@@ -1613,7 +1690,7 @@ export class Store {
       ORDER BY a.at DESC, a.rowid DESC`).iterate(fresh.id);
     for(const a of audit){
       const row=roomScopeAudit({...JSON.parse(a.summary),id:a.id,propertyId:a.property_id,type:a.action,
-        at:a.at,actor:a.actor,revision:a.revision},roomViews.get(a.property_id));
+        at:a.at,actor:a.actor,revision:a.revision},roomViews.get(a.property_id),allowedActionsByProperty[a.property_id]);
       if(!row)continue;
       if(result.audit.length===500){result.auditTruncated=true;break;}
       result.audit.push(row);
@@ -1692,6 +1769,10 @@ export class Store {
       // A property override decides what this account may do here, not its account role.
       // The override may name a built-in role or one this property defined itself.
       const allowed=this.permissionsFor(rowUser,propertyId);
+      const scope=this.roomTypeScope(rowUser,propertyId);
+      if(scope&&(command.type==='corporate_topup'||command.type==='corporate_topup_refund'||
+        command.method==='corporate'&&['payment','quick_entry'].includes(command.type)))error(403,'room_type_scope');
+      if(scope&&(wholeDeskAction(command.type)||command.type==='commission_save'&&command.correction===true))error(403,'room_type_scope');
       if(smartLockActions.includes(command.type)&&this.propertyRole(rowUser,propertyId)!=='admin')error(403,'forbidden');
       const batchAdmin=['external_release','channel_source_save','message_draft_save','desk_setting_save','ical_import','ical_revoke','corporate_link','customer_link','meal_grant','meal_reverse','directory_entry_save','customer_tag_set','commission_close_month','notice_scope_save','commission_rate_save','listing_draft_save','booking_content_save'];
       if(batchAdmin.includes(command.type)&&rowUser.role!=='admin')error(403,'forbidden');
@@ -1714,7 +1795,13 @@ export class Store {
       // Never accept browser-created timestamps, command IDs or an actor identity.
       const cmd={...command,id:randomUUID(),at:new Date().toISOString(),actor:rowUser.username};
       const before=upgradeCatalog(JSON.parse(row.body));
-      const scope=this.roomTypeScope(rowUser,propertyId);
+
+      if(scope&&['cash_note','cash_note_void'].includes(cmd.type)){
+        const note=cmd.type==='cash_note'?cmd:(before.operationsHistory||[]).find(r=>
+          r.propertyId===propertyId&&r.type==='cash_note'&&r.id===cmd.noteId);
+        if(!note?.resourceId||!before.resources.some(r=>r.propertyId===propertyId&&r.id===note.resourceId&&scope.has(r.roomTypeId)))
+          error(403,'room_type_scope');
+      }
       if(scope&&['rates_bulk_update','rate_plan_save','rate_plan_update','rate_plan_archive'].includes(cmd.type)){
         const ids=Array.isArray(cmd.roomTypeIds)?[...cmd.roomTypeIds]:[];
         if(cmd.type==='rates_bulk_update'&&Array.isArray(cmd.targets)){

@@ -836,3 +836,35 @@ main td button,dialog td button{white-space:nowrap}
 [data-movement-grid] :is(th,td):nth-child(3){font-weight:600;color:var(--brand-link)}
 [data-room-status-logs] :is(th,td:not(:nth-child(6))){white-space:nowrap}
 [data-room-status-logs] td:nth-child(6){min-width:120px;overflow-wrap:anywhere}
+
+/* Reuse the current section menu when the desktop rail no longer fits. */
+@media screen and (max-width:760px){
+  :root{--header:126px}
+  main>header.workspace-header{margin:0;padding:2px 12px 0;gap:0 10px;align-content:flex-start}
+  main>header.workspace-header .header-brand{display:flex;align-items:center;height:38px}
+  .property-switch{flex:1;max-width:none;margin:0}
+  .property-switch select{width:auto;max-width:calc(100% - 26px);height:36px;padding:0 4px}
+  .property-switch>button{display:block}
+  main>header.workspace-header .tools{height:38px;width:100%;margin:0;justify-content:space-between}
+  .tools .language-picker{flex:1;min-width:0;max-width:148px}
+  .tools .language-picker select{width:100%;min-width:0;padding:2px}
+  .tools .header-wordmark{display:none}
+  #global-nav{height:45px}
+  body[data-view]:not([data-view=home]) #workspace-sidebar:has(#nav button){
+    display:block;inset:calc(var(--header) + 22px) 0 auto;width:100%;height:46px;
+    overflow:hidden;border:0;border-bottom:1px solid var(--brand-border);background:white;z-index:28
+  }
+  #workspace-sidebar #collapse-navigation,#workspace-sidebar #nav .side-group{display:none}
+  #workspace-sidebar #nav{
+    display:flex;align-items:stretch;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;
+    padding-inline:6px;height:46px;scrollbar-width:thin;overscroll-behavior-x:contain
+  }
+  #workspace-sidebar #nav button,#workspace-sidebar #nav .side-group~button{
+    width:auto;flex:0 0 auto;white-space:nowrap;gap:5px;padding:6px 12px!important;
+    border:0;border-bottom:3px solid transparent
+  }
+  #workspace-sidebar #nav button.active{border-left:0;border-bottom-color:var(--brand-primary)}
+  #workspace-sidebar #nav button .ui-icon{display:none}
+  body.navigation-collapsed #workspace-sidebar #nav button span{display:inline}
+  body[data-view]:not([data-view=home]):has(#nav button)>main{padding-top:calc(var(--header) + 78px)}
+}

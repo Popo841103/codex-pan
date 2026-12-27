@@ -276,6 +276,12 @@ export function applyBusinessDay(next, command, reject, { isBoxed } = {}) {
 // Folded in above: a release install only refreshes files that already exist,
 // so the business-day rules live here rather than in a new module.
 const businessDayActions = ['business_date_init','night_audit','night_audit_undo','night_audit_batch','shift_save','shift_delete','shift_handover','shift_mode_save','cash_variance_approve'];
+// An account with a subset of room types cannot act on a property-wide ledger,
+// advance its day or replay a whole-property import. Scope is per membership.
+export function wholeDeskAction(type){
+  return typeof type==='string'&&(type.startsWith('ar_')||businessDayActions.includes(type)||
+    ['night_audit_handle_all','commission_close_month','commission_rate_save','import_batch','import_rollback','external_sync'].includes(type));
+}
 import { planInventory, InventoryConflict } from './inventory.js';
 import { upgradeCatalog, configureCatalog, saleResources, overlapsAtoms, isClean, setCleaning } from './catalog.js';
 import { createReservation, stayDays, prepareStay } from './reservations.js';
@@ -1841,8 +1847,8 @@ function changeDirectory(state,c){
 export const operationsActions=['meal_grant','meal_redeem','meal_reverse','inspection_record','housekeeping_task','reservation_failure_record','cash_note','cash_note_void','corporate_topup','corporate_topup_refund','invoice_issue','invoice_void'];
 // 企业储值: top-ups and top-up refunds live in the operations log; deductions are folio
 // payments with method 'corporate'. Balance = top-ups - top-up refunds - deductions + refunds to stored value.
-export function corporateLedger(state,propertyId,corporateId){const rows=[];for(const r of state.operationsHistory||[])if(r.propertyId===propertyId&&r.corporateId===corporateId&&['corporate_topup','corporate_topup_refund'].includes(r.type))rows.push({at:r.at,businessDate:r.businessDate,kind:r.type==='corporate_topup'?'topup':'topup_refund',amount:r.amount,method:r.method,note:r.note,actor:r.actor});for(const o of state.orders||[])if(o.propertyId===propertyId)for(const t of o.transactions||[])if(t.method==='corporate'&&t.corporateId===corporateId)rows.push({at:t.at,businessDate:t.businessDate,kind:t.kind==='payment'?'deduct':'deduct_refund',amount:t.amount,method:'corporate',note:t.note,actor:t.actor,orderId:o.id,guest:o.guest});rows.sort((a,b)=>a.at.localeCompare(b.at));let balance=0;for(const r of rows){balance+=(r.kind==='topup'||r.kind==='deduct_refund'?1:-1)*r.amount;r.balance=balance;}return rows;}
-export function corporateBalance(state,propertyId,corporateId){const rows=corporateLedger(state,propertyId,corporateId);return rows.length?rows.at(-1).balance:0;}
+export function corporateLedger(state,propertyId,corporateId){if(state.roomScopeLimited?.includes(propertyId))return [];const rows=[];for(const r of state.operationsHistory||[])if(r.propertyId===propertyId&&r.corporateId===corporateId&&['corporate_topup','corporate_topup_refund'].includes(r.type))rows.push({at:r.at,businessDate:r.businessDate,kind:r.type==='corporate_topup'?'topup':'topup_refund',amount:r.amount,method:r.method,note:r.note,actor:r.actor});for(const o of state.orders||[])if(o.propertyId===propertyId)for(const t of o.transactions||[])if(t.method==='corporate'&&t.corporateId===corporateId)rows.push({at:t.at,businessDate:t.businessDate,kind:t.kind==='payment'?'deduct':'deduct_refund',amount:t.amount,method:'corporate',note:t.note,actor:t.actor,orderId:o.id,guest:o.guest});rows.sort((a,b)=>a.at.localeCompare(b.at));let balance=0;for(const r of rows){balance+=(r.kind==='topup'||r.kind==='deduct_refund'?1:-1)*r.amount;r.balance=balance;}return rows;}
+export function corporateBalance(state,propertyId,corporateId){if(state.roomScopeLimited?.includes(propertyId))return null;const rows=corporateLedger(state,propertyId,corporateId);return rows.length?rows.at(-1).balance:0;}
 // 记一笔: store-level income and expense entries. They never touch a guest folio and are
 // reported separately from accommodation revenue. Voiding keeps the original row.
 // Apply a promo code to a nightly price list. Returns null when the code does not apply.

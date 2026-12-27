@@ -1130,10 +1130,19 @@ export function parityReport(state,q){
   for(const o of selected)for(const m of o.folioTransfers||[])if(inRange(m.businessDate,q))rows.push({...m,orderId:o.id,source:o.source,roomTypeId:o.roomTypeId,kind:'folio_transfer'});
   if(q.actor)rows=rows.filter(r=>r.actor===q.actor);
   if(q.method)rows=rows.filter(r=>r.method===q.method);
-  if(q.shiftTypeId){const windows=(state.handovers||[]).filter(h=>h.propertyId===q.propertyId&&h.shiftTypeId===q.shiftTypeId);rows=rows.filter(r=>r.at&&windows.some(h=>Date.parse(r.at)>=Date.parse(h.from)&&Date.parse(r.at)<Date.parse(h.to)));}
   if(q.kind==='shiftAccrual'||q.kind==='managerBusiness'){
    const complete=(state.receptionHistory||[]).filter(a=>a.propertyId===q.propertyId),ids=new Set(complete.map(a=>a.id));
    rows.push(...[...complete,...(state.audit||[]).filter(a=>!ids.has(a.id))].filter(a=>a.propertyId===q.propertyId&&inRange(a.postingBusinessDate,q)&&(!q.actor||a.actor===q.actor)&&['create','create_reservation','create_hourly','checkin','checkout','cancel','undo_checkin','undo_checkout','restore_cancel'].includes(a.type)&&(a.orderId?selected.some(o=>o.id===a.orderId):a.reservationId?selected.some(o=>o.reservationId===a.reservationId):!q.roomTypeId&&allSource&&!q.status)).map(a=>({...a,businessDate:a.postingBusinessDate,kind:'reception:'+a.type})));
+  }
+  // Apply the saved window once, after reception events have joined the rows.
+  // A person-specific window does not cover other staff on the same shift.
+  if(q.shiftTypeId){
+   const windows=(state.handovers||[]).filter(h=>h.propertyId===q.propertyId&&h.shiftTypeId===q.shiftTypeId)
+    .map(h=>({operator:h.operator,from:Date.parse(h.from),to:Date.parse(h.to)}));
+   rows=rows.filter(r=>{
+    const at=Date.parse(r.at);
+    return windows.some(h=>(!h.operator||r.actor===h.operator)&&at>=h.from&&at<h.to);
+   });
   }
   if(q.kind==='guestBalances'){
    columns=['orderId','source','roomTypeId','opening','charge','paid','ar','folioCredit','closing','deposit'];
@@ -1142,7 +1151,6 @@ export function parityReport(state,q){
  }
 
  if(['shiftAccrual','managerBusiness'].includes(q.kind)){
-  if(q.shiftTypeId){const windows=(state.handovers||[]).filter(h=>h.propertyId===q.propertyId&&h.shiftTypeId===q.shiftTypeId);rows=rows.filter(r=>r.at&&windows.some(h=>Date.parse(r.at)>=Date.parse(h.from)&&Date.parse(r.at)<Date.parse(h.to)));}
   if(q.lineKind&&q.section!=='handoverWindows')rows=rows.filter(r=>r.kind===q.lineKind);
   if(['actorSummary','sourceSummary'].includes(q.section)){
    const dimension=q.section==='actorSummary'?'actor':'source';columns=[dimension,'transactions','payments','refunds','depositIn','depositOut','netReceipts','depositNet'];
