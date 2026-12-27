@@ -1,5 +1,38 @@
 # JOVIAN PMS · 验证与发布核验清单
 
+## 2026-12-27　首页快捷功能、房态显示与订单草稿
+
+原分支 jovian-pms-test 从 b5533e6 增量更新至 [运行时 b286a08](https://github.com/Popo841103/codex-pan/commit/b286a08be12e2333aa50803bf224090f39d423ae)。[Actions 52089644207](https://github.com/Popo841103/codex-pan/actions/runs/52089644207) 检查和部署均成功。Ubuntu Node 24 通过 760/760，Python 5/5。本地 Windows Node 26 通过 758/760，仍为既有两项私有文件权限失败，未降低校验。Python 5/5，DOM 48/48。公开 /healthz 返回 200、ok=true、jovian-pms、test-only。12 个公开文件的关键标识和统一换行后全文 SHA-256 与运行时一致。
+
+[对照依据、操作与验收范围](../docs/pms/display-drafts-review-2026-12-27.md)
+
+### 重跑验证
+
+从原仓库根目录执行。完整 DOM 枚举和浏览器依赖说明沿用下节。包括本轮新增的 dom-display-options、dom-reservation-extras 和更新后的 dom-home-parity。无须线上账号。
+
+```bash
+(cd pms && node --test --test-concurrency=3)
+python -m unittest discover -s pms/test -p 'test_*.py' -v
+for f in pms/verification/dom-*.mjs pms/verification/communications-dom.mjs
+do
+  node "$f" "$JSDOM_API" || exit 1
+done
+node pms/verification/dom-folio-split.mjs "$JSDOM_API" --amend
+node pms/verification/dom-folio-split.mjs "$JSDOM_API" --lines
+node pms/verification/browser-ui-review.mjs "$PLAYWRIGHT_API" ../outputs/JOVIAN-display-review
+node pms/verification/offline-rate-review.mjs ../outputs/JOVIAN-rate-review.html
+# 发布成功后核对公开文件
+node pms/verification/verify-ui-review.mjs
+```
+
+公开标识含 dashboard-ui.js 的 data-shortcut-count、data-source-window，app.js 的 data-calendar-preferences、room-drag-preview，workspace-ui.js 的 roomDisplayOrder、stayDisplayName，reservation-ui.js 的 reservation-item-dialog、data-item-apply，和公开 /src/demo-store.js 中的分段换房保护。离线 HTML 含本地代码，只在隔离测试中使用，未上传。
+
+仅在合成数据上执行操作。Chrome 本机内存服务验证桌面真实拖动、手机布局及取消；Edge 运行禁网合成页面，核对两批调价、20 条变更、六页签、显示偏好和 MYR 152.50 加 5.25 合计 157.75。未做 Edge 共享 API 验收、线上订单写入或私有 /server/ 读取。
+
+未覆盖参考系统未核实的高级状态配色、独立消费日、逐日分摊、现金支出记账、附件和消息发送、报表全部下钻。NOBEDS、支付、TTHotel 按未配置处理。
+
+---
+
 ## 2026-12-27　多区间调价、价格历史及前台订单核对
 
 继续使用 [Popo841103/codex-pan 的 jovian-pms-test 分支](https://github.com/Popo841103/codex-pan/tree/jovian-pms-test/pms)。运行时提交从 b430f13 顺序追加，只有测试站发布。没有新建 GitHub 仓库、改工作流、覆盖账号与数据库或操作真实订单、房价、资金、消息、门锁。
