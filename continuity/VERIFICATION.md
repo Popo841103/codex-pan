@@ -1,5 +1,34 @@
 # JOVIAN PMS · 验证与发布核验清单
 
+## 2026-12-27　按门店和房型限制前台可见范围
+
+接续 Popo841103/codex-pan 的 jovian-pms-test 分支 9415703。[运行时 336da94](https://github.com/Popo841103/codex-pan/commit/336da9423040ca31af9f957f4c323e1253a413b0)，[Actions 52096701306](https://github.com/Popo841103/codex-pan/actions/runs/52096701306) 检查及部署成功。Ubuntu Node 794/794，Python 5/5。沿用原仓库与原发布流程。
+
+- 订单 → 住宿订单 → 主订单概览。按当前门店授权房型显示住宿、小计和导出。部分主单显示中英马提示，隐藏整单结账及整笔冲销。房费明细、房间异动、申请、通知、房态日志、可见审计按当前范围筛选。
+- 单日房态、房价房量、每日及未来库存。跨房型的共享空间仍保留占用。未分房时由整店规划器核对可售量，不能把预排当成固定房号。合成对照中备用套房空闲、被占用、释放后，两种角色可售均为 2、0、2。详见[房型范围复核](../docs/pms/room-scope-review-2026-12-27.md)。
+
+本机 Windows Node 26.13.1 通过 792/794，14 项新增用例通过。仅原有 NOBEDS 配置和客人加密密钥两项私有文件权限断言失败，未放宽检查。Python 5/5，DOM 50/50。Chromium 本地合成环境复核桌面及手机布局，26 张截图留在本机。Edge 离线页核对授权小计 MYR 175.50、房价预览、历史、房费及交易。部署后 /healthz 返回 200、ok=true、jovian-pms、test-only，14 个公开文件标识及统一换行后的 SHA-256 一致。未登录测试站进行业务操作，未执行主机 grep，公开资产不验证服务端授权结果。
+
+未重登 SmartOrder 或读取实际客人资料。未改真实订单、资金、数据库或门锁。未覆盖独立客户目录、门店级 AR、佣金及班次快照的全量房型权限核对。仍需核实超过 500 条的历史查询、跨来源去重和大量待排共享订单的性能。NOBEDS、支付、TTHotel 仍未配置。
+
+### 本批复核命令
+
+在 pms 目录下运行，路径用本机依赖替换。最后一项在部署成功后执行。
+
+```sh
+node --test --test-concurrency=3
+python -m unittest discover -s test -p "test_*.py" -v
+node --test test/room-scope-read.test.js test/room-scope-notices.test.js test/room-scope-availability.test.js
+node verification/dom-room-scope.mjs <jsdom-api-path>
+node verification/browser-ui-review.mjs <playwright-index-path> <synthetic-output-dir>
+node verification/offline-rate-review.mjs <synthetic-offline-html>
+node verification/verify-ui-review.mjs
+```
+
+50 个 DOM 场景包含全部 dom-*.mjs、communications-dom.mjs 和 dom-folio-split.mjs 的 --amend、--lines 两种额外参数。公开标识包括 data-limited-reservation、data-scope-totals、sharedOccupancy、sharedAvailability。
+
+---
+
 ## 2026-12-27　住宿明细、房间异动和交易对账
 
 原仓库 Popo841103/codex-pan，分支 jovian-pms-test，接续 ed370bd。[运行时 eb9291a](https://github.com/Popo841103/codex-pan/commit/eb9291a43dafd469dfaf733e0eee4c3a7b8f67f2)。[Actions 52093531452](https://github.com/Popo841103/codex-pan/actions/runs/52093531452)。检查与部署成功，Ubuntu Node 780/780，Python 5/5。
