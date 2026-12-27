@@ -33,8 +33,8 @@ import { Backend } from './backend.js';
 import { seed, apply, preview, folio, folioSplitLines } from '../src/demo-store.js';
 import { upgradeCatalog, saleResources, typeName } from '../src/catalog.js';
 import { catalogWords, catalogPage, bindCatalog } from './catalog-ui.js';
-import { dashboardWords, dashboardPage, shortcuts } from './dashboard-ui.js';
-import { queueOrders, localDay } from '../src/dashboard.js';
+import { dashboardWords, dashboardPage, shortcuts, todayOverview } from './dashboard-ui.js';
+import { queueOrders, localDay, departureDate } from '../src/dashboard.js';
 import { reservationSummary } from '../src/reservations.js';
 import { reservationWords, createComposer } from './reservation-ui.js';
 const words = {
@@ -469,16 +469,40 @@ function renderConsumables(){
   $('#content').querySelectorAll('[data-cons-toggle]').forEach(b=>b.onclick=async()=>{const i=items.find(x=>x.entryId===b.dataset.consToggle);try{await commit({type:'directory_entry_save',kind:'consumable',entryId:i.entryId,name:i.name,active:i.active===false});renderConsumables();}catch(err){$('#cons-error').textContent=errorText(err);}});
 }
 // 今日概览 and 房态分享 (reference calendar tools).
-function openTodayOverview(){
-  const day=businessDate(),orders=state.orders.filter(o=>o.propertyId===propertyId&&!o.hourly&&!isBoxed(o)&&o.status!=='cancelled');
-  const rooms=state.resources.filter(r=>r.propertyId===propertyId&&!r.archived&&r.productId!=='suite');
-  const arrivals=orders.filter(o=>o.start===day&&o.status==='confirmed'),departures=orders.filter(o=>o.end===day&&o.status==='checked_in'),inHouse=orders.filter(o=>o.status==='checked_in');
-  const blocks=(state.blocks||[]).filter(b=>b.propertyId===propertyId&&b.start<=day&&b.end>day&&!b.releasedAt);
-  const dirty=rooms.filter(r=>r.cleaning==='dirty').length,unassigned=orders.filter(o=>o.start===day&&!o.resourceId&&o.status==='confirmed');
-  const roomOf=o=>state.resources.find(r=>r.id===o.resourceId)?.label||rateLabel('未排房','Unassigned','Belum');
-  const kpi=(k,v)=>`<div><small>${escape(k)}</small><b>${v}</b></div>`;
-  const list=(title,rows)=>`<h3>${escape(title)} · ${rows.length}</h3><ul class="today-list">${rows.map(o=>`<li><b>${escape(roomOf(o))}</b> ${escape(o.guest)} <small>${escape(o.start)} → ${escape(o.end)}</small></li>`).join('')||`<li class="muted">—</li>`}</ul>`;
-  openUtility('calendarTools',`<div class="today-overview"><p class="muted">${escape(rateLabel('营业日','Business date','Hari perniagaan'))} ${escape(day)}</p><div class="note-kpis today-kpis">${kpi(rateLabel('今日预抵','Arrivals','Ketibaan'),arrivals.length)}${kpi(rateLabel('今日预离','Departures','Berlepas'),departures.length)}${kpi(rateLabel('在住','In house','Menginap'),inHouse.length)}${kpi(rateLabel('未排房','Unassigned','Belum'),unassigned.length)}${kpi(rateLabel('脏房','Dirty','Kotor'),dirty)}${kpi(rateLabel('关房','Closed','Ditutup'),blocks.length)}</div>${list(rateLabel('今日预抵','Arrivals','Ketibaan'),arrivals)}${list(rateLabel('今日预离','Departures','Berlepas'),departures)}</div>`);$('#utility-title').textContent=rateLabel('今日概览','Today overview','Gambaran hari ini');
+function openTodayOverview(tab='arrivals',calendar=true){
+  const day=businessDate(),pid=propertyId;
+  const filters={tab,calendar,query:'',roomType:'',stayType:'all',page:1};
+  function draw(){
+    if(propertyId!==pid)return;
+    openUtility('calendarTools',todayOverview(state,pid,day,{lang,t,currency,...filters}));
+    $('#utility-title').textContent=rateLabel('今日概览','Today overview','Gambaran hari ini');
+    const root=$('[data-today-overview]'),form=root.querySelector('[data-today-filters]');
+    const read=()=>{
+      const values=new FormData(form);
+      filters.query=String(values.get('query')||'').trim();
+      filters.roomType=values.get('roomType')||'';
+      filters.stayType=values.get('stayType')||'all';
+      filters.page=1;
+    };
+    form.onsubmit=e=>{e.preventDefault();read();draw();};
+    root.onclick=e=>{
+      const action=e.target.closest('[data-today-tab],[data-today-page],[data-today-reset]');
+      if(!action)return;
+      e.preventDefault();
+      if(action.hasAttribute('data-today-reset')){
+        Object.assign(filters,{page:1,query:'',roomType:'',stayType:'all'});
+      }else if(action.dataset.todayTab){
+        read();
+        filters.tab=action.dataset.todayTab;
+      }else{
+        const previous=[filters.query,filters.stayType,filters.roomType];
+        read();
+        if(previous[0]===filters.query&&previous[1]===filters.stayType&&previous[2]===filters.roomType)filters.page=Number(action.dataset.todayPage);
+      }
+      draw();
+    };
+  }
+  draw();
 }
 function openAvailabilityShare(){
   const day=businessDate(),types=(state.roomTypes||[]).filter(r=>r.propertyId===propertyId&&!r.archived);
@@ -951,10 +975,13 @@ function openRatePlanEdit(code){
 }
 // 住宿订单 · 导出明细 (reference): the orders matching the current tab and filters, as CSV.
 function exportOrders(){
-  const list=filterOrders(state,propertyId,businessDate(),{tab:orderTab,query:orderQuery,status:orderStatus,source:orderSource,inventory:orderInventory,from:orderFrom,to:orderTo,dateType:orderDateType});
-  const type=o=>{const r=(state.roomTypes||[]).find(x=>x.id===o.roomTypeId||x.id===state.resources.find(y=>y.id===o.resourceId)?.roomTypeId);return r?typeName(r,lang,''):'';};
+  const {details:list}=matchingReservations();
+  const units=new Map(state.resources.filter(r=>r.propertyId===propertyId).map(r=>[r.id,r]));
+  const types=new Map(state.roomTypes.filter(r=>r.propertyId===propertyId).map(r=>[r.id,r]));
+  const unit=o=>o.resourceId&&!isBoxed(o)?units.get(o.resourceId):null;
+  const type=o=>typeName(types.get(unit(o)?.roomTypeId||o.roomTypeId),lang,'');
   const head=[rateLabel('订单号','Order','Pesanan'),rateLabel('渠道订单号','Channel ref','Ruj. saluran'),rateLabel('渠道','Channel','Saluran'),rateLabel('联系人','Guest','Tetamu'),rateLabel('手机号','Phone','Telefon'),rateLabel('邮箱','Email','E-mel'),rateLabel('国家/地区','Country','Negara'),rateLabel('房型','Room type','Jenis'),rateLabel('房间号','Room','Bilik'),rateLabel('入住','Arrival','Masuk'),rateLabel('离店','Departure','Keluar'),rateLabel('状态','Status','Status'),rateLabel('订单金额','Charge','Caj'),rateLabel('已付金额','Paid','Dibayar'),rateLabel('还需付款','Due','Baki')];
-  const rows=list.map(o=>{const f=folio(o);return [o.id,o.channelOrderId||'',t(o.source||'direct'),o.guest,o.phone||'',o.email||'',o.country||'',type(o),state.resources.find(r=>r.id===o.resourceId)?.label||'',o.start,o.end,t(o.status),(f.charge/100).toFixed(2),(f.paid/100).toFixed(2),(f.due/100).toFixed(2)];});
+  const rows=list.map(o=>{const f=folio(o);return [o.id,o.channelOrderId||'',t(o.source||'direct'),o.guest,o.phone||'',o.email||'',o.country||'',type(o),unit(o)?.label||'',o.start,departureDate(o),t(o.status),(f.charge/100).toFixed(2),(f.paid/100).toFixed(2),(f.due/100).toFixed(2)];});
   const cell=v=>{const x=String(v??'');return /^[=+\-@]/.test(x)?`"'${x.replace(/"/g,'""')}"`:/[",\n]/.test(x)?`"${x.replace(/"/g,'""')}"`:x;};
   const csv='﻿'+[head,...rows].map(r=>r.map(cell).join(',')).join('\r\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download=`orders-${businessDate()}.csv`;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},0);
@@ -1945,7 +1972,7 @@ function showStayPreview(kind,tab='general',orderId){
 }
 
 const memoDrafts=new Map();
-let orderQuery='',orderStatus='all',orderSource='all',orderInventory='all',orderSettlement='all',orderFrom='',orderTo='',orderDateType='created',orderTab='all';
+// List filters are scoped to the selected property below.
 function homeShortcuts(){
   try{const saved=JSON.parse(localStorage.getItem(`jovian-shortcuts-${backend.user?.id||'local'}-${propertyId}`));if(Array.isArray(saved)&&saved.length&&new Set(saved).size===saved.length&&saved.every(id=>shortcuts.some(r=>r[0]===id)))return saved;}catch{}
   return shortcuts.filter(r=>r[3]!==false).map(r=>r[0]);
@@ -2088,15 +2115,97 @@ function openReservation(id){
   };
   $('#utility-body').querySelectorAll('[data-parent-box]').forEach(button=>button.onclick=()=>{const action=button.dataset.parentBox;const ids=summary.stays.filter(o=>o.status==='confirmed'&&!o.locked&&isBoxed(o)===(action==='restore_stays')).map(o=>o.id);openBoxAction(ids,action,()=>openReservation(id));});
 }
-function reservationList(){
-  const all=state.orders.filter(o=>o.propertyId===propertyId),parents=state.reservations.filter(r=>r.propertyId===propertyId);
-  const groups=[...parents.map(r=>({id:r.id,parent:true,guest:r.guest,stays:all.filter(o=>r.stayIds.includes(o.id))})),...all.filter(o=>!o.reservationId).map(o=>({id:o.id,parent:false,guest:o.guest,stays:[o]}))];
-  const matched=new Set(filterOrders(state,propertyId,businessDate(),{tab:orderTab,query:orderQuery,status:orderStatus,source:orderSource,inventory:orderInventory,from:orderFrom,to:orderTo,dateType:orderDateType}).map(o=>o.id));
-  const visible=groups.filter(group=>group.stays.some(o=>matched.has(o.id))&&(orderSettlement==='all'||settlementStatus(group)===orderSettlement));
-  const ignoreListDates=['arrivals','departures','created','boxed'].includes(orderTab);
-  const selectedColumns=loadColumns(localStorage,backend.user?.id,propertyId);
-  return `<section class="panel"><div class="panel-head"><h2>${t('orders')} · ${visible.length}</h2><span class="head-actions"><button data-order-columns>${t('columnSettings')}</button><button data-order-export>${rateLabel('导出明细','Export','Eksport')}</button></span></div><div class="order-tabs" role="tablist">${orderTabs.map(id=>`<button role="tab" aria-selected="${orderTab===id}" data-order-tab="${id}">${t(id)}</button>`).join('')}</div><div class="order-filters"><label>${t('settlement')}<select id="order-settlement">${opts(['all','folioOpen','folioPartial','folioClosed'],orderSettlement)}</select></label><label>${t('inventoryState')}<select id="order-inventory">${opts(['all','reserved','boxed','released'],orderInventory)}</select></label><label>${t('search')}<input id="order-query" value="${escape(orderQuery)}" maxlength="200"></label><label>${t('status')}<select id="order-status">${opts(['all','confirmed','checked_in','checked_out','cancelled'],orderStatus)}</select></label><label>${t('source')}<select id="order-source">${opts(['all',...sourceValues],orderSource)}</select></label><label>${t('date')}<select id="order-date-type" ${ignoreListDates?'disabled':''}><option value="start" ${orderDateType==='start'?'selected':''}>${t('arrival')}</option><option value="end" ${orderDateType==='end'?'selected':''}>${t('departure')}</option><option value="created" ${orderDateType==='created'?'selected':''}>${t('createdAt')}</option><option value="overlap" ${orderDateType==='overlap'?'selected':''}>${t('stayInfo')}</option></select></label><label>${t('arrival')}<input id="order-from" ${ignoreListDates?'disabled':''} type="date" value="${orderFrom}"></label><label>${t('departure')}<input id="order-to" ${ignoreListDates?'disabled':''} type="date" value="${orderTo}"></label></div>${renderOrderTable(visible,selectedColumns,{lang,folio,currency,t,propertyId,resources:state.resources,roomTypes:state.roomTypes,ratePlans:state.ratePlans,roomGroups:displayPreferences().groups||[]})}${visible.length?'':`<p class="empty">${t('empty')}</p>`}</section>`;
+function defaultListFilters(tab='all'){
+  return {tab,query:'',status:'all',source:'all',inventory:'all',settlement:'all',from:'',to:'',dateType:'created',
+    stayType:'all',cash:'all',creator:'all',resourceId:'all',roomType:'all',exception:'all'};
 }
+let orderFilters=defaultListFilters(),orderPage=1,orderScope;
+function resetListFilters(tab){
+  orderFilters=defaultListFilters(tab);
+  orderPage=1;
+  orderScope=propertyId;
+}
+function matchingReservations(){
+  if(orderScope!==propertyId)resetListFilters('all');
+  const stays=state.orders.filter(o=>o.propertyId===propertyId),byId=new Map(stays.map(o=>[o.id,o]));
+  const matches=filterOrders(state,propertyId,businessDate(),orderFilters);
+  const matched=new Set(matches.map(o=>o.id));
+  const groups=[],allowed=new Set();
+  function include(group){
+    if(!group.stays.some(o=>matched.has(o.id)))return;
+    if(orderFilters.settlement!=='all'&&settlementStatus(group)!==orderFilters.settlement)return;
+    // Preserve the entire parent when viewing totals. Export only matching stay details.
+    groups.push(group);
+    for(const o of group.stays)allowed.add(o.id);
+  }
+  for(const r of state.reservations){
+    if(r.propertyId===propertyId)include({id:r.id,parent:true,guest:r.guest,stays:r.stayIds.map(id=>byId.get(id)).filter(Boolean)});
+  }
+  for(const o of stays)if(!o.reservationId)include({id:o.id,parent:false,guest:o.guest,stays:[o]});
+  return {groups,details:matches.filter(o=>allowed.has(o.id))};
+}
+function reservationFilters(){
+  const f=orderFilters,L=rateLabel;
+  const withoutDates=['arrivals','departures','created','boxed'].includes(f.tab);
+  const available=items=>[['all',t('all')],...items];
+  const select=(key,id,title,choices)=>`<label>${escape(title)}<select id="${id}" data-list-filter="${key}">${choices.map(([value,label])=>`<option value="${escape(value)}" ${value===f[key]?'selected':''}>${escape(label)}</option>`).join('')}</select></label>`;
+  const basic=(key,label,values)=>select(key,'order-'+key,t(label),values.map(k=>[k,t(k)]));
+  const creators=[...new Set(state.orders.filter(o=>o.propertyId===propertyId).map(o=>o.createdBy).filter(Boolean))];
+  const roomSelector=f.tab==='deletedResource'?'':f.tab==='unassigned'?
+    select('roomType','list-room-type',L('房型','Room type','Jenis bilik'),available(state.roomTypes.filter(r=>r.propertyId===propertyId&&!r.archived).map(r=>[r.id,typeName(r,lang,r.id)]))):
+    select('resourceId','list-room',L('房号 / 床号','Room / bed','Bilik / katil'),available(state.resources.filter(r=>r.propertyId===propertyId&&!r.archived).map(r=>[r.id,r.label])));
+  const dateFields=`<label ${withoutDates?'hidden':''}>${t('date')}<select id="order-date-type" data-list-filter="dateType" ${withoutDates?'disabled':''}>${[['start','arrival'],['end','departure'],['created','createdAt'],['overlap','stayInfo']].map(([k,key])=>`<option value="${k}" ${f.dateType===k?'selected':''}>${t(key)}</option>`).join('')}</select></label>
+    ${['from','to'].map(k=>`<label ${withoutDates?'hidden':''}>${k==='from'?L('起始日期','From','Dari'):L('截止日期','To','Hingga')}<input id="order-${k}" data-list-filter="${k}" ${withoutDates?'disabled':''} type="date" value="${escape(f[k])}"></label>`).join('')}`;
+  return `<div class="order-filters" data-order-filters>
+    <label>${L('搜索订单、房号或客人','Search orders, rooms or guests','Cari tempahan, bilik atau tetamu')}<input id="order-query" data-list-filter="query" value="${escape(f.query)}" maxlength="200"></label>
+    ${basic('status','status',['all','confirmed','checked_in','checked_out','cancelled'])}
+    ${basic('settlement','settlement',['all','folioOpen','folioPartial','folioClosed'])}
+    ${select('cash','list-cash',L('收银状态','Payment status','Status bayaran'),available([['unpaid',L('未收齐','Outstanding','Belum dibayar penuh')],['paid',L('账目已平','Balanced','Seimbang')],['overpaid',L('超额支付','Overpaid','Terlebih bayar')]]))}
+    ${basic('source','source',['all',...sourceValues])}
+    ${select('stayType','list-type',L('入住类型','Stay type','Jenis penginapan'),available([['normal',L('正常入住','Regular','Biasa')],['hourly',L('钟点房','Hourly','Mengikut jam')]]))}
+    ${roomSelector}
+    ${basic('inventory','inventoryState',['all','reserved','boxed','released'])}
+    ${dateFields}
+    ${select('creator','list-creator',L('创建人','Created by','Dicipta oleh'),available(creators.map(id=>[id,id])))}
+    ${f.tab==='exceptions'?select('exception','list-exception',L('异常原因','Exception reason','Sebab pengecualian'),available([['late-arrival',L('过期未入住','Overdue check-in','Daftar masuk tertunggak')],['late-departure',L('过期未退房','Overdue check-out','Daftar keluar tertunggak')]])):''}
+  </div>`;
+}
+function reservationList(){
+  const {groups}=matchingReservations(),L=rateLabel;
+  const pageSize=50,pages=Math.max(1,Math.ceil(groups.length/pageSize));
+  orderPage=Math.max(1,Math.min(orderPage,pages));
+  const visible=groups.slice((orderPage-1)*pageSize,orderPage*pageSize);
+  const selectedColumns=loadColumns(localStorage,backend.user?.id,propertyId);
+  return `<section class="panel"><div class="panel-head"><h2>${t('orders')} · ${groups.length}</h2>
+    <span class="head-actions"><button data-list-reset>${L('重置筛选','Reset filters','Tetapkan semula penapis')}</button><button data-order-columns>${t('columnSettings')}</button><button data-order-export>${L('导出明细','Export','Eksport')}</button></span></div>
+    <div class="order-tabs" role="tablist">${orderTabs.map(id=>`<button role="tab" aria-selected="${orderFilters.tab===id}" data-order-tab="${id}">${t(id)}</button>`).join('')}</div>
+    ${reservationFilters()}
+    ${renderOrderTable(visible,selectedColumns,{lang,folio,currency,t,propertyId,resources:state.resources,roomTypes:state.roomTypes,ratePlans:state.ratePlans,roomGroups:displayPreferences().groups||[]})}
+    ${visible.length?'':`<p class="empty">${t('empty')}</p>`}
+    ${pages>1?`<div class="head-actions"><button data-list-page="-1" ${orderPage===1?'disabled':''}>${L('上一页','Previous','Sebelumnya')}</button><span>${orderPage} / ${pages}</span><button data-list-page="1" ${orderPage===pages?'disabled':''}>${L('下一页','Next','Seterusnya')}</button></div>`:''}</section>`;
+}
+$('#content').addEventListener('change',event=>{
+  const key=event.target.dataset.listFilter;
+  if(!key||!Object.hasOwn(orderFilters,key))return;
+  orderFilters[key]=event.target.value;
+  orderPage=1;
+  render();
+});
+$('#content').addEventListener('click',event=>{
+  const tab=event.target.closest('[data-order-tab]'),page=event.target.closest('[data-list-page]');
+  if(tab){
+    const next=tab.dataset.orderTab;
+    if(!orderTabs.includes(next))return;
+    orderFilters.tab=next;
+    if(next!=='exceptions')orderFilters.exception='all';
+    if(next!=='unassigned')orderFilters.roomType='all';
+    if(['unassigned','deletedResource'].includes(next))orderFilters.resourceId='all';
+    orderPage=1;
+  }else if(page)orderPage+=Number(page.dataset.listPage);
+  else if(event.target.closest('[data-list-reset]'))resetListFilters(orderFilters.tab);
+  else return;
+  render();
+});
 const financeFilters=new Map();
 const arSelection=new Map();
 function financialSummary(kind){
@@ -2331,10 +2440,16 @@ $('#content').addEventListener('click',async event=>{
 });
 
 function showQueue(queue){
+  if(['arrivals','departures','unassigned'].includes(queue)){openTodayOverview(queue,false);return;}
+  if(queue==='created'){
+    resetListFilters('created');
+    goView('orders');
+    return;
+  }
   const orders=queueOrders(state,propertyId,businessDate(),queue),n=new Set(orders.map(o=>o.reservationId||o.id)).size;
-  openUtility(queue,`<p>${t('orders')}: ${n} · ${t('stays')}: ${orders.length} · ${t('guestCount')}: ${orders.reduce((n,o)=>n+(o.adults||1)+(o.children||0)+(o.infants||0),0)}</p><div class="table-wrap"><table><thead><tr>${['guest','allocation','arrival','departure','status','due','action'].map(k=>`<th>${t(k)}</th>`).join('')}</tr></thead><tbody>${orders.map(o=>`<tr><td>${escape(o.guest)}</td><td>${escape(state.resources.find(r=>r.id===o.resourceId)?.label||t('unassigned'))}</td><td>${o.start}</td><td>${o.end}</td><td>${t(o.status)}</td><td>${currency(folio(o).due)}</td><td><button data-open-stay="${escape(o.id)}">${t('details')}</button></td></tr>`).join('')}</tbody></table></div>${orders.length?'':`<p>${t('queueEmpty')}</p>`}`);
+  openUtility(queue,`<p>${t('orders')}: ${n} · ${t('stays')}: ${orders.length} · ${t('guestCount')}: ${orders.reduce((n,o)=>n+(o.adults||1)+(o.children||0)+(o.infants||0),0)}</p><div class="table-wrap"><table><thead><tr>${['guest','allocation','arrival','departure','status','due','action'].map(k=>`<th>${t(k)}</th>`).join('')}</tr></thead><tbody>${orders.map(o=>`<tr><td>${escape(o.guest)}</td><td>${escape(state.resources.find(r=>r.propertyId===propertyId&&r.id===o.resourceId)?.label||t('unassigned'))}</td><td>${o.start}</td><td>${departureDate(o)}</td><td>${t(o.status)}</td><td>${currency(folio(o).due)}</td><td><button data-open-stay="${escape(o.id)}">${t('details')}</button></td></tr>`).join('')}</tbody></table></div>${orders.length?'':`<p>${t('queueEmpty')}</p>`}`);
 }
-$('#content').addEventListener('change',event=>{const map={'order-settlement':v=>orderSettlement=v,'order-inventory':v=>orderInventory=v,'order-query':v=>orderQuery=v,'order-status':v=>orderStatus=v,'order-source':v=>orderSource=v,'order-date-type':v=>orderDateType=v,'order-from':v=>orderFrom=v,'order-to':v=>orderTo=v};if(map[event.target.id]){map[event.target.id](event.target.value);render();}});
+
 // 备忘录自动保存: two seconds after typing stops, the memo saves itself; typing focus and caret are kept.
 let memoTimer=null;
 $('#content').addEventListener('input',event=>{if(event.target.id!=='home-memo')return;memoDrafts.set(propertyId,event.target.value);
@@ -2385,7 +2500,7 @@ $('#content').addEventListener('click',event=>{if(event.target.closest('[data-or
 for(const language of Object.keys(words))Object.assign(words[language],columnsWords[language]);
 
 Object.assign(words.zh,{boxed:'订单盒子',deletedResource:'房型/房间已删除'});Object.assign(words.en,{boxed:'Order box',deletedResource:'Deleted room / type'});Object.assign(words.ms,{boxed:'Kotak tempahan',deletedResource:'Bilik / jenis dipadam'});
-$('#content').addEventListener('click',event=>{const button=event.target.closest('[data-order-tab]');if(button){orderTab=button.dataset.orderTab;render();}});
+
 for(const language of Object.keys(words))Object.assign(words[language],financialWords[language]);
 for(const language of Object.keys(words))Object.assign(words[language],{dataCenter:financialWords[language].dataCenter});
 async function boot(){

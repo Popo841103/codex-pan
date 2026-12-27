@@ -1,5 +1,6 @@
 // Display preferences never grant access; callers must supply already-authorized rows.
 import {typeName} from '../src/catalog.js';
+import {departureDate} from '../src/dashboard.js';
 export const columns=Object.freeze([
  ['settlement','结账状态','Settlement status','Status penyelesaian'],
  ['roomType','房型','Room type','Jenis bilik'],['bundle','是否包栋','Bundle','Pakej'],
@@ -27,7 +28,7 @@ export function renderColumn(id,group,{folio,currency=n=>String(n),t=k=>k,resour
      const unit=o.resourceId&&resources.find(r=>scoped(r)&&r.id===o.resourceId);
      if(id==='allocation')return unit?.label||t('unassigned');
      if(id==='roomType'){
-       const typeId=o.roomTypeId||unit?.roomTypeId;
+       const typeId=unit?.roomTypeId||o.roomTypeId;
        return typeName(typeId&&roomTypes.find(r=>scoped(r)&&r.id===typeId),lang,unit?.roomTypeName||'—');
      }
      if(id==='roomGroup'){
@@ -55,7 +56,7 @@ export function renderColumn(id,group,{folio,currency=n=>String(n),t=k=>k,resour
  if(id==='unitNights'){const nights=stays.map(o=>(Date.parse(o.end+'T00:00:00Z')-Date.parse(o.start+'T00:00:00Z'))/86400000);return nights.every(n=>Number.isInteger(n)&&n>0)?String(nights.reduce((sum,n)=>sum+n,0)):'—';}
  if(id==='guest')return escape(group.guest??first.guest??'');if(id==='id')return escape(group.id);
  if(id==='rooms')return String(stays.length);if(id==='guests')return String(stays.reduce((n,o)=>n+(o.adults??1)+(o.children||0)+(o.infants||0),0));
- if(id==='arrival')return escape(unique('start').sort()[0]||'—');if(id==='departure')return escape(unique('end').sort().at(-1)||'—');
+ if(id==='arrival')return escape(unique('start').sort()[0]||'—');if(id==='departure')return escape(stays.map(departureDate).filter(Boolean).sort().at(-1)||'—');
  if(id==='status'||id==='source')return unique(id).map(v=>escape(t(v))).join(' / ')||'—';
  if(!allowed.has(id))return '—';return escape(group[id]??unique(id).join(' / ')??'');
 }

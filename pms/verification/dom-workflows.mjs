@@ -64,7 +64,67 @@ try {
   assert(state.orders.every(o=>o.guest==='TEST DOM payer'));
   assert.equal(state.orders.reduce((n,o)=>n+o.nightlyRates.reduce((n,r)=>n+r.amount,0),0),25000);
   assert(!$('#utility-dialog').open,'successful reservation closes without opening another dialog');
-  $('[data-home-queue="created"]').click();assert($('#utility-dialog').open);assert.equal(document.querySelectorAll('#utility-body [data-open-stay]').length,2);
+  const beforeOverview=store.read(operator);
+  $('[data-home-queue="arrivals"]').click();
+  assert($('#utility-dialog').open);
+  assert.equal(document.querySelectorAll('[data-today-tab]').length,6);
+  const summary=k=>Number($('[data-today-count="'+k+'"]').textContent);
+  assert.equal(summary('orders'),1);assert.equal(summary('units'),2);
+  assert.equal(document.querySelectorAll('#utility-body [data-open-stay]').length,2);
+  const filters='[data-today-filters]';
+  set(filters+' [name=query]','TEST DOM');$(filters).requestSubmit();
+  assert.equal(summary('orders'),1);
+  set(filters+' [name=stayType]','hourly');$(filters).requestSubmit();
+  assert.equal(summary('units'),0);
+  $('[data-today-reset]').click();assert.equal(summary('units'),2);
+  $('[data-today-tab=departures]').click();assert.equal(summary('orders'),0);
+  $('[data-today-tab=arrivals]').click();assert.equal(summary('orders'),1);
+  $('#utility-close').click();
+  $('[data-home-queue="departures"]').click();
+  assert.equal($('[data-today-tab=departures]').getAttribute('aria-selected'),'true');
+  $('#utility-close').click();
+  $('#global-nav [data-view="orders"]').click();
+  // Changing list filters / exporting the synthetic selection must not write any stay.
+  const countParents=()=>document.querySelectorAll('#content [data-open-reservation]').length;
+  const exportRows=async()=>{
+    const oldURL=URL.createObjectURL,original=dom.window.HTMLAnchorElement.prototype.click;
+    let csv;
+    URL.createObjectURL=blob=>{csv=blob.text();return 'blob:test-orders';};
+    dom.window.HTMLAnchorElement.prototype.click=function(){assert.match(this.download,/^orders-.*\.csv$/);};
+    try{$('[data-order-export]').click();assert(csv);return (await csv).split('\r\n').slice(1);}
+    finally{URL.createObjectURL=oldURL;dom.window.HTMLAnchorElement.prototype.click=original;}
+  };
+  assert.equal(countParents(),1);
+  const room=state.resources.find(r=>r.id===state.orders[0].resourceId);
+  assert.equal((await exportRows()).length,2);
+  set('#list-room',room.id);
+  assert.equal(countParents(),1);
+  const detailRows=await exportRows();
+  assert.equal(detailRows.length,1);assert(detailRows[0].includes(room.label));
+  set('#list-room','all');set('#order-query',room.label);
+  assert.equal(countParents(),1);assert((await exportRows()).some(line=>line.includes(room.label)));
+  set('#order-query','');set('#order-settlement','folioClosed');
+  assert.equal(countParents(),0);assert.equal((await exportRows()).length,0);
+  set('#order-settlement','all');set('#list-cash','paid');assert.equal(countParents(),0);
+  set('#list-cash','unpaid');assert.equal(countParents(),1);
+  set('#list-type','hourly');assert.equal(countParents(),0);
+  $('[data-list-reset]').click();assert.equal(countParents(),1);
+  $('[data-order-tab=unassigned]').click();assert($('#list-room-type'));assert(!document.querySelector('#list-room'));
+  $('[data-order-tab=deletedResource]').click();assert(!document.querySelector('#list-room,#list-room-type'));
+  $('[data-order-tab=exceptions]').click();set('#list-exception','late-departure');
+  $('[data-order-tab=all]').click();assert.equal(countParents(),1);
+  assert(!document.querySelector('#list-exception'));
+  set('#list-type','hourly');
+  set('#order-query','NO SUCH ORDER');assert.equal(document.querySelectorAll('#content [data-open-reservation]').length,0);
+  $('#global-nav [data-view="home"]').click();
+  $('[data-home-queue="created"]').click();
+  assert.equal($('#order-query').value,'');
+  assert.equal($('[data-order-tab=created]').getAttribute('aria-selected'),'true');
+  assert.equal(document.querySelectorAll('#content [data-open-reservation]').length,1);
+  assert(!$('#utility-dialog').open);
+  $('#content [data-open-reservation]').click();
+  assert($('#utility-dialog').open);assert.equal(document.querySelectorAll('#utility-body [data-open-stay]').length,2);
+  assert.deepEqual(store.read(operator).revisions,beforeOverview.revisions);
   $('#utility-body [data-open-stay]').click();assert($('#detail-dialog').open);assert($('#back-reservation'));
 
   // Editing must offer the same stable-code directories as creating a stay.
@@ -78,8 +138,12 @@ try {
   await until(()=>store.read(operator).orders[0].country==='MY','edited locale persisted');
   assert.equal(store.read(operator).orders[0].guestLanguage,'ms');
   $('#back-reservation').click();assert($('#utility-dialog').open);$('#utility-close').click();
+  $('#global-nav [data-view="home"]').click();
   assert.equal($('[data-home-queue="created"] strong').textContent,'1');
-  $('[data-home-queue="created"]').click();assert.equal(document.querySelectorAll('#utility-body [data-open-stay]').length,2);$('#utility-close').click();
+  $('[data-home-queue="created"]').click();
+  assert.equal($('[data-order-tab=created]').getAttribute('aria-selected'),'true');
+  $('#content [data-open-reservation]').click();
+  assert.equal(document.querySelectorAll('#utility-body [data-open-stay]').length,2);$('#utility-close').click();
   $('#global-nav [data-view="orders"]').click();assert.equal(document.querySelectorAll('#content [data-open-reservation]').length,1);
 
   // New comparison features: exercise delegated handlers, not just pure renderers.

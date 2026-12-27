@@ -1318,7 +1318,7 @@ export function internalSourcePanel({state,propertyId,lang,admin,sources,escape:
  <div data-message-drafts>${drafts.map(r=>`<article><strong>${esc(r.title)}</strong><p>${esc(r.dueDate)} · ${esc(staffReportValue('orderId',r.orderId,state,lang))} · ${esc(r.status)}</p><pre>${esc(r.text)}</pre></article>`).join('')}</div><details><summary>${L('草稿追加历史','Append-only draft history','Sejarah draf tambah sahaja')}</summary>${(state.deskHistory||[]).filter(r=>r.propertyId===propertyId&&r.type==='message_draft_save').map(r=>`<p>${esc(r.at)} · ${esc(r.actor)} · ${esc(r.title)} · ${esc(r.status)} · ${esc(r.reason)}</p>`).join('')}</details></section>`;
 }
 import {preview as dailyPlan} from '../src/demo-store.js';
-import {queueOrders,localDay} from '../src/dashboard.js';
+import {queueOrders,localDay,departureDate} from '../src/dashboard.js';
 import {rateItemChanged} from '../src/rates.js';
 import {saleResources,typeName,overlapsAtoms,isClean} from '../src/catalog.js';
 
@@ -1431,7 +1431,7 @@ export function roomTypeSummary({state,propertyId,date,plan,lang,t,escape:esc}){
  const active=plan.filter(onDay);
  const blocks=state.blocks.filter(b=>b.propertyId===propertyId&&onDay(b));
  const assigned=new Map(active.map(p=>[p.demandId,p.resourceId]));
- const current=state.orders.filter(o=>o.propertyId===propertyId&&!isBoxed(o)&&o.start<=date&&o.end>=date);
+ const current=state.orders.filter(o=>o.propertyId===propertyId&&!isBoxed(o)&&o.start<=date&&departureDate(o)>=date);
  const groupByType=new Map();
  for(const r of units){
    if(!groupByType.has(r.roomTypeId))groupByType.set(r.roomTypeId,[]);
@@ -1452,7 +1452,7 @@ export function roomTypeSummary({state,propertyId,date,plan,lang,t,escape:esc}){
    });
    const live=stays.filter(o=>o.status==='checked_in');
    const values=[group.length,count(r=>!hits(active,r)&&!hits(blocks,r)),live.length,
-     live.filter(o=>o.end===date).length,stays.filter(o=>o.status==='confirmed'&&o.start===date).length,
+     live.filter(o=>departureDate(o)===date).length,stays.filter(o=>o.status==='confirmed'&&o.start===date).length,
      closure('hold'),closure('maintenance'),closure('out_of_service'),count(r=>isClean(state,r)),count(r=>!isClean(state,r))];
    return `<tr data-summary-type="${esc(typeId)}"><th scope="row">${esc(typeName(type,lang,t(group[0].productId)))} · ${t(group[0].productId)}</th>${values.map(v=>`<td>${v}</td>`).join('')}</tr>`;
  }).join('');
@@ -1492,8 +1492,8 @@ export function dailyStayPage({state,propertyId,date,query='',status='',roomType
  const cleaning=r=>!r?'':isClean(state,r)?'clean':'dirty';
  // The night allocation ends before check-out is processed. Preserve the
  // physical occupancy warning here without extending the inventory plan.
- const departures=stays.filter(o=>o.status==='checked_in'&&o.end<=date)
-   .map(o=>({room:units.get(o.roomSegments?.at(-1)?.resourceId||o.resourceId),flag:o.end===date?'dueOut':'overdue'}))
+ const departures=stays.filter(o=>o.status==='checked_in'&&departureDate(o)<=date)
+   .map(o=>({room:units.get(o.roomSegments?.at(-1)?.resourceId||o.resourceId),flag:departureDate(o)===date?'dueOut':'overdue'}))
    .filter(d=>d.room);
  // A shared atom can block a suite even when the assigned room is a component.
  // The inventory plan may hold a unit for an unassigned stay. It never assigns the room here.
@@ -1528,7 +1528,7 @@ export function dailyStayPage({state,propertyId,date,query='',status='',roomType
       &&matchesUnit(r,r?.roomTypeId||o.roomTypeId||plannedType.get(o.id))
       &&matchesTerm([o.id,o.reservationId,o.guest,o.email,o.phone,o.notes,o.channelOrderId,o.source,o.resourceId,r?.label]);
  });
- const selectedDay=filtered.filter(o=>o.start<=date&&o.end>=date);
+ const selectedDay=filtered.filter(o=>o.start<=date&&departureDate(o)>=date);
  const queueLabels={arrivals:L('今日预抵','Arrivals today','Ketibaan hari ini'),departures:L('今日预离','Departures today','Berlepas hari ini'),
    arrived:L('今日在住','In house today','Menginap hari ini'),unassigned:L('未排房','Unassigned','Belum ditetapkan')};
  const queues=new Map(Object.keys(queueLabels).map(key=>[key,queueOrders({orders:selectedDay},propertyId,date,key)]));
@@ -1549,7 +1549,7 @@ export function dailyStayPage({state,propertyId,date,query='',status='',roomType
    const r=selectedUnit(o);
    return `<tr><td><button data-open-stay="${esc(o.id)}">${esc([o.guest,r?.label||'—'].join(' · '))}</button></td><td>${esc(o.guest)}</td>
      <td>${esc(r?.label||'—')}</td><td>${esc(o.source?t(o.source):'—')}</td>
-     <td>${esc(o.start+' → '+o.end)} ${esc(o.hourly?o.hourly.startTime+'–'+o.hourly.endTime:'')}</td>
+     <td>${esc(o.hourly?o.start+' '+o.hourly.startTime+'–'+o.hourly.endTime:o.start+' → '+o.end)}</td>
      <td>${esc(parityLabel(o.status,lang))}</td><td>${states[cleaning(r)]||'—'}</td></tr>`;
  };
  return `<section class="panel" data-daily-stays>
@@ -1573,7 +1573,7 @@ export function dailyStayPage({state,propertyId,date,query='',status='',roomType
    <div class="table-wrap"><table><thead><tr>${[L('住宿','Stay','Penginapan'),L('住客','Guest','Tetamu'),L('资源','Unit','Unit'),L('来源','Source','Sumber'),L('到离','Arrival / departure','Tiba / berlepas'),L('状态','Status','Status'),L('当前清洁','Current cleaning','Kebersihan semasa')].map(k=>`<th>${k}</th>`).join('')}</tr></thead>
     <tbody>${orders.map(row).join('')}</tbody></table></div>
    <h3>${L('逾期在住（不等于可售）','Overdue in-house (not availability)','Masih menginap lewat (bukan ketersediaan)')}</h3>
-   ${filtered.filter(o=>o.status==='checked_in'&&o.end<date).map(o=>`<p>${esc(o.guest)} · ${esc(selectedUnit(o)?.label||'—')}</p>`).join('')}
+   ${filtered.filter(o=>o.status==='checked_in'&&departureDate(o)<date).map(o=>`<p>${esc(o.guest)} · ${esc(selectedUnit(o)?.label||'—')}</p>`).join('')}
  </section>`;
 }
 

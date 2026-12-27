@@ -1,5 +1,6 @@
 import {icon} from './workspace-ui.js';
-import { dashboard, percentageChange } from '../src/dashboard.js';
+import { dashboard, overviewQueues, percentageChange } from '../src/dashboard.js';
+import { folio } from '../src/demo-store.js';
 import {orderChargeLines,classifyOverviewLine} from '../src/financial-reports.js';
 export const dashboardWords={
  zh:{home:'首页',commonFunctions:'常用功能',configure:'配置',propertySummary:'房情表',businessSummary:'房费概况',cashflowSummary:'流水汇总',memo:'门店共享备忘录',saveMemo:'保存备忘录',memoNote:'本店授权同事可见。停止输入 2 秒后自动保存，也可手动保存。',nightAudit:'夜审',arrivals:'今日预抵',arrived:'已抵／在住',departures:'今日预离',departed:'今日已离',created:'今日新建',unassigned:'未排房',pending:'待退款处理',exceptions:'逾期异常',dataSummary:'数据概况',todayRoomFee:'今日订单房费',monthRoomFee:'月累计订单房费',yearRoomFee:'年累计订单房费',roomMetrics:'房间指标',bedMetrics:'床位指标',lastMonth:'上月当日',lastYear:'去年当日',updated:'读取时间',sourceSeven:'近7天订单来源（不含今天）',roomFeeTrend:'近7天房费趋势',statisticsNote:'订单口径：有效住宿逐夜房费按住宿日归集，取消单排除；不含附加费、税费、佣金或完整总账确认。收退款另按马来西亚自然日统计。房／床分开，整套共享空间不重复计数；混合房床整套未分摊的收益显示“—”。历史分母暂按当前资源配置计算。',sourceNote:'按过去7天住宿区间相交的有效主订单计数；多房主单只计一次，创建时间不参与。',cashPayments:'房费收款',cashRefunds:'房费退款',cashDeposits:'收押金',cashReturns:'退押金',cashNote:'手工测试流水，不是银行到账。房费和押金分别展示，不与营业房费相加。',capacity:'当日可售',sold:'已订房／床夜',queueEmpty:'当前队列没有订单。',shortcutsNote:'快捷项仅保存在本浏览器当前账号和门店下；至少保留一项。',moveUp:'上移',moveDown:'下移',minimumOne:'至少选择一个快捷入口。',memo_save:'保存门店备忘录',homeReadOnly:'本角色可查看，不能修改备忘录。',noData:'暂无数据',operationalReports:'统计',roomState:'房态',settings:'设置',occupancyRate:'入住率',mixedRevenue:'收益尚未分摊'},
@@ -34,6 +35,79 @@ const homeLabels={
   }
 };
 for(const [lang,labels] of Object.entries(homeLabels))Object.assign(dashboardWords[lang],labels);
+
+const overviewLabels={
+  zh:{
+    arrivals:'今日预抵',checkedInToday:'已抵',departures:'今日预离',departed:'已离',arrived:'在住',unassigned:'未排房',
+    fullDay:'全日住宿概况',dirty:'脏房',blocked:'关房',all:'全部',normal:'正常入住',hourly:'钟点房',
+    roomType:'房型',room:'房号 / 床号',guest:'姓名',phone:'手机号',channel:'渠道',stayType:'入住类型',
+    date:'日期',arrival:'入住',departure:'离店',charge:'住宿费用',due:'待收 / 待退',details:'详情',
+    search:'搜索',placeholder:'姓名、手机、房型或房号',reset:'重置',guests:'人数',orders:'订单数',units:'房间 / 床位数',
+    previous:'上一页',next:'下一页',empty:'没有符合条件的住宿项。',
+    basis:'按预订到离日和当前入住状态显示。钟点房按使用日统计。',
+    allDates:'未排房包含所有日期。',todayOnly:'未排房仅含今日预抵。'
+  },
+  en:{
+    arrivals:'Arriving today',checkedInToday:'Arrived',departures:'Departing today',departed:'Departed',arrived:'In house',unassigned:'Unassigned',
+    fullDay:'Overnight stays',dirty:'Dirty',blocked:'Closed',all:'All',normal:'Standard',hourly:'Hourly',
+    roomType:'Room type',room:'Room / bed',guest:'Name',phone:'Mobile',channel:'Channel',stayType:'Stay type',
+    date:'Date',arrival:'Arrival',departure:'Departure',charge:'Accommodation charges',due:'Balance',details:'Details',
+    search:'Search',placeholder:'Name, mobile, room type or room number',reset:'Reset',guests:'Guests',orders:'Reservations',units:'Rooms / beds',
+    previous:'Previous',next:'Next',empty:'No matching stays.',
+    basis:'Based on booked dates and current stay status. Hourly stays use the date of use.',
+    allDates:'Unassigned stays cover all dates.',todayOnly:'Only today’s arrivals appear under Unassigned.'
+  },
+  ms:{
+    arrivals:'Ketibaan hari ini',checkedInToday:'Sudah tiba',departures:'Berlepas hari ini',departed:'Sudah berlepas',arrived:'Menginap',unassigned:'Belum ditetapkan',
+    fullDay:'Penginapan semalaman',dirty:'Kotor',blocked:'Ditutup',all:'Semua',normal:'Biasa',hourly:'Mengikut jam',
+    roomType:'Jenis bilik',room:'Bilik / katil',guest:'Nama',phone:'Telefon bimbit',channel:'Saluran',stayType:'Jenis penginapan',
+    date:'Tarikh',arrival:'Ketibaan',departure:'Berlepas',charge:'Caj penginapan',due:'Baki',details:'Butiran',
+    search:'Cari',placeholder:'Nama, telefon, jenis atau nombor bilik',reset:'Tetapkan semula',guests:'Tetamu',orders:'Tempahan',units:'Bilik / katil',
+    previous:'Sebelumnya',next:'Seterusnya',empty:'Tiada penginapan yang sepadan.',
+    basis:'Mengikut tarikh tempahan dan status penginapan semasa. Bilik mengikut jam dikira pada tarikh penggunaan.',
+    allDates:'Penginapan tanpa bilik merangkumi semua tarikh.',todayOnly:'Hanya ketibaan hari ini disenaraikan di bawah Belum ditetapkan.'
+  }
+};
+
+export function todayOverview(state,propertyId,date,options={}){
+  const {lang='en',t=k=>k,currency=String,query='',stayType='all',roomType='',calendar=false}=options;
+  const l=overviewLabels[lang]||overviewLabels.en;
+  const {tab,counts,summary,metrics,typeLabels,rows,page,pages}=overviewQueues(state,propertyId,date,options);
+  const select=(name,value,entries)=>`<label>${l[name]}<select name="${name}">${entries.map(([key,title])=>
+    `<option value="${esc(key)}"${value===key?' selected':''}>${esc(title)}</option>`).join('')}</select></label>`;
+  const kpis=metrics?`<h3>${l.fullDay}</h3><div class="note-kpis today-kpis">${Object.entries(metrics).map(([key,n])=>
+    `<div><small>${l[key]}</small><b>${n}</b></div>`).join('')}</div>`:'';
+  const columns=['guest','phone','channel','stayType','roomType','room','arrival','departure','charge','due','details'];
+  const when=(day,time)=>esc(time?day+' '+time:day);
+  function row({order:o,typeLabel,unitLabel,departure}){
+    const f=folio(o);
+    return `<tr><td>${esc(o.guest||'—')}</td><td>${esc(o.phone||'—')}</td><td>${esc(t(o.source||'direct'))}</td>
+      <td>${o.hourly?l.hourly:l.normal}</td><td>${esc(typeLabel||'—')}</td><td>${esc(unitLabel||(o.resourceId?'—':l.unassigned))}</td>
+      <td>${when(o.start,o.hourly?.startTime||o.arrivalTime)}</td><td>${when(departure,o.hourly?.endTime||o.departureTime)}</td>
+      <td>${esc(currency(f.charge))}</td><td>${esc(currency(f.due))}</td>
+      <td><button type="button" data-open-stay="${esc(o.id)}">${l.details}</button></td></tr>`;
+  }
+  return `<section class="today-overview" data-today-overview>
+    <p class="muted">${l.date} ${esc(date)} · ${l.basis} ${calendar?l.todayOnly:l.allDates}</p>
+    ${kpis}
+    <div class="order-tabs" role="tablist">${Object.entries(counts).map(([key,n])=>
+      `<button type="button" role="tab" data-today-tab="${key}" aria-selected="${tab===key}">${l[key]} <strong>${n}</strong></button>`).join('')}</div>
+    <form data-today-filters>
+      <label>${l.search}<input type="search" name="query" placeholder="${l.placeholder}" value="${esc(query)}" maxlength="200"></label>
+      ${select('stayType',stayType,[['all',l.all],['normal',l.normal],['hourly',l.hourly]])}
+      ${select('roomType',roomType,[['',l.all],...typeLabels])}
+      <button type="submit" class="primary">${l.search}</button><button type="button" data-today-reset>${l.reset}</button>
+    </form>
+    <p data-today-summary aria-live="polite">${Object.entries(summary).map(([key,n])=>`${l[key]} <strong data-today-count="${key}">${n}</strong>`).join(' · ')}</p>
+    <div class="table-wrap"><table><thead><tr>${columns.map(k=>`<th scope="col">${l[k]}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map(row).join('')||`<tr><td data-today-empty colspan="${columns.length}">${l.empty}</td></tr>`}</tbody></table></div>
+    <div class="today-pagination">
+      <button type="button" data-today-page="${page-1}" ${page===1?'disabled':''}>${l.previous}</button>
+      <span>${page} / ${pages}</span>
+      <button type="button" data-today-page="${page+1}" ${page===pages?'disabled':''}>${l.next}</button>
+    </div>
+  </section>`;
+}
 
 // The fourth field only controls the default selection. Existing per-user choices win.
 export const shortcuts=[

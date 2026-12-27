@@ -23,6 +23,8 @@ function moduleUrl(file){
 const entry=moduleUrl('web/app.js');
 const propertyId='TEST-KL';
 let state=seed();
+state=apply(state,{type:'create',propertyId,id:'overview-synthetic',date:'2027-12-31',at:'2027-12-31T03:00:00Z',
+  guest:'TEST Overview',productId:'room',gender:'any',resourceId:'TEST-KL-R1',start:'2027-12-31',end:'2028-01-02',nightly:12000});
 const room=state.resources.find(r=>r.productId==='room').roomTypeId,bed=state.resources.find(r=>r.productId==='bed').roomTypeId;
 for(const [code,name,roomTypeIds,extra] of [['STD','Standard',[room,bed]],['WK','Week',[room]],['DER','Linked',[room],{parentCode:'STD',adjustmentMode:'percent',adjustment:1000}]]){
   state=apply(state,{type:'rate_plan_save',propertyId,id:'fixture-'+code,at:'2027-01-01T00:00:00Z',actor:'offline-test',code,name,roomTypeIds,...extra});
@@ -101,8 +103,45 @@ function offlineTest(initial,entry){
     const item=get('#rate-history-filter [name=item]');
     item.value='cta';item.dispatchEvent(new Event('change',{bubbles:true}));
     assert(count()===4);
+    step='overview';
+    const input=(s,value)=>{
+      const el=get(s);
+      el.value=value;
+      for(const name of ['input','change'])el.dispatchEvent(new Event(name,{bubbles:true}));
+    };
+    input('#date','2027-12-31');
+    click('#global-nav [data-view=home]');
+    click('[data-home-queue=arrivals]');
+    assert(document.querySelectorAll('[data-today-tab]').length===6);
+    assert(get('[data-today-count=orders]').textContent==='1');
+    click('[data-today-tab=departures]');
+    assert(get('[data-today-count=orders]').textContent==='0');
+    click('#utility-close');
+    click('[data-home-queue=created]');
+    assert(get('[data-order-tab=created]').getAttribute('aria-selected')==='true');
+    step='list filters';
+    input('#list-type','hourly');
+    assert(!document.querySelector('#content tbody tr'));
+    click('[data-list-reset]');
+    input('#list-room','TEST-KL-R1');
+    assert(document.querySelectorAll('#content tbody tr').length===1);
+    step='draft';
+    click('#new');
+    input('[data-row="0"] [data-field=end]','2028-01-02');
+    input('[data-row="0"] [data-field=nightly]','70');
+    const advanced=get('[data-daily-prices]');
+    advanced.closest('details').open=true;
+    advanced.click();
+    const price='[data-daily-price="2028-01-01"]';
+    input(price,'82.50');
+    click('[data-daily-cancel]');
+    click('[data-daily-prices]');
+    assert(Number(get(price).value)===70);
+    input(price,'82.50');
+    click('[data-daily-apply]');
+    assert(get('#reservation-total').textContent.includes('152.50'));
     for(const k of ['orders','resources','blocks'])assert(JSON.stringify(data()[k])===JSON.stringify(initial[k]));
-    status('PASS | '+(navigator.userAgent.includes('Edg/')?'Edge':'Chromium')+' | 2 batches | 20 changes | 4 CTA groups');
+    status('PASS | '+(navigator.userAgent.includes('Edg/')?'Edge':'Chromium')+' | 2 batches | 20 changes | 4 CTA groups | 6 tabs | filters | draft 152.50');
   }
   run().catch(e=>status('FAIL '+step+' '+e.name+' '+String(e.message).slice(0,90)));
 }

@@ -5,13 +5,15 @@ import assert from 'node:assert/strict';
 
 const site='https://pms.jovianhome.com';
 const files={
-  'app.js':['data-calendar-types','data-bulk-next','data-reservation-box','data-stay-drag','data-rate-batch-open','data-remove-rate-range','data-rate-preview','data-rate-target'],
-  'dashboard-ui.js':['data-home-turnover','data-home-queue','data-home-metric'],
-  'reservation-ui.js':['data-bulk-total','data-stay-charge','bulk-stage'],
-  'workspace-ui.js':['data-daily-queue','data-room-type-summary','data-frontdesk-tab','data-booking-preparation','data-night-audit-workbench','data-rate-history-row','data-history-detail'],
-  'order-columns.js':['roomGroup','roomType','ratePlan','bundle'],
-  'workspace.css':['.daily-queues','.calendar-bulk','#composer-bulk','.home-layout .period-totals','.rate-batch','.rate-tree'],
+  'app.js':['data-calendar-types','data-bulk-next','data-reservation-box','data-stay-drag','data-rate-batch-open','data-remove-rate-range','data-rate-preview','data-rate-target','todayOverview','data-order-filters','list-cash','list-exception','matchingReservations','data-today-tab','data-today-filters'],
+  'dashboard-ui.js':['data-home-turnover','data-home-queue','data-home-metric','data-today-summary','data-today-tab','data-today-filters'],
+  'reservation-ui.js':['data-bulk-total','data-stay-charge','bulk-stage','data-daily-prices','daily-prices-dialog','data-daily-price='],
+  'workspace-ui.js':['data-daily-queue','data-room-type-summary','data-frontdesk-tab','data-booking-preparation','data-night-audit-workbench','data-rate-history-row','data-history-detail','departureDate'],
+  'order-columns.js':['roomGroup','roomType','ratePlan','bundle','departureDate'],
+  'workspace.css':['.daily-queues','.calendar-bulk','#composer-bulk','.home-layout .period-totals','.rate-batch','.rate-tree','daily-prices-dialog','data-today-summary'],
   'rate-calendar.js':['data-rate-view','data-rate-default','data-rate-multi'],
+  'src/dashboard.js':['departureDate','queueOrders','overviewQueues'],
+  'src/order-filters.js':['departureDate','queueOrders','creator','stayType'],
   'src/rates.js':['previewRateBatch','rateItemChanged'],
   'src/financial-reports.js':['rateItemChanged','operationDays']
 };

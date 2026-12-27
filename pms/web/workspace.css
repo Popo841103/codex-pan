@@ -662,3 +662,52 @@ main td button,dialog td button{white-space:nowrap}
  .rate-week{gap:8px}
  .rate-final button{width:100%}
 }
+#utility-dialog:has([data-today-overview]){width:min(1260px,96vw);max-width:96vw}
+.today-overview .order-tabs{display:flex;overflow-x:auto;gap:14px;padding:2px}
+.today-overview .order-tabs [aria-selected=true]{color:var(--brand-primary);border-bottom:3px solid var(--brand-primary)}
+.today-overview [data-today-filters]{display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin:16px 0}
+.today-overview [data-today-filters] label{display:grid;min-width:140px;flex:1;margin:0;gap:6px}
+.today-overview [data-today-filters] label:has([name=query]){flex:2;min-width:min(270px,100%)}
+.today-overview [data-today-filters] :is(input,select){width:100%;min-width:0}
+.today-overview .table-wrap{max-height:48vh;overflow:auto}
+.today-overview .table-wrap table{min-width:900px}
+.today-overview .table-wrap th{position:sticky;top:0;z-index:1}
+.today-overview .today-pagination,.today-overview [data-today-summary]{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:12px 0}
+.today-overview [data-today-count]{font-weight:600;color:var(--brand-link);font-variant-numeric:tabular-nums}
+.today-overview .today-pagination{justify-content:flex-end}
+#daily-prices-dialog{width:min(710px,95vw);max-width:95vw;max-height:90dvh;overflow:auto;padding:0}
+#daily-prices-dialog .daily-prices-head,#daily-prices-dialog .daily-prices-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:14px 20px}
+#daily-prices-dialog .daily-prices-head{border-bottom:1px solid var(--brand-border)}
+#daily-prices-dialog .daily-prices-head :is(h2,h3){margin:0}
+#daily-prices-dialog .daily-prices-footer{border-top:1px solid var(--brand-border)}
+#daily-prices-dialog .daily-prices-source,#daily-prices-dialog [data-daily-error]{margin:10px 20px;line-height:1.55}
+#daily-prices-dialog [data-daily-error]:empty{display:none}
+#daily-prices-dialog .daily-prices-scroll{margin:12px 20px;overflow:auto;max-height:49dvh}
+#daily-prices-dialog table{width:100%;font-variant-numeric:tabular-nums}
+#daily-prices-dialog th{position:sticky;top:0;z-index:1;white-space:nowrap}
+#daily-prices-dialog [data-daily-price]{width:125px;text-align:right;min-height:34px}
+#daily-prices-dialog [data-daily-total]{font-size:18px;font-weight:600;color:var(--brand-link)}
+#daily-prices-dialog .actions{display:flex;gap:10px}
+@media(max-width:720px){
+ .today-overview .today-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .today-overview [data-today-filters] label{flex:1 1 125px;min-width:0}
+ #daily-prices-dialog .daily-prices-scroll{margin:8px;max-height:43dvh}
+ #daily-prices-dialog .daily-prices-footer .actions{margin-left:auto}
+}
+@media(max-width:560px){
+ #daily-prices-dialog table,#daily-prices-dialog tbody{display:block;width:100%;min-width:0}
+ #daily-prices-dialog thead{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+ #daily-prices-dialog tbody tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:center;padding:6px 8px;border-top:1px solid var(--brand-border)}
+ #daily-prices-dialog tbody td{width:auto;min-width:0;padding:5px 6px!important;border:0;white-space:normal;overflow-wrap:anywhere}
+ #daily-prices-dialog tbody td:nth-child(2){text-align:right}
+ #daily-prices-dialog td[data-title]:before{content:attr(data-title);display:block;margin-bottom:4px;font-size:12px;color:var(--brand-muted)}
+ #daily-prices-dialog [data-daily-price]{width:100%;min-width:0}
+}
+[data-order-filters] [hidden]{display:none!important}
+[data-order-filters].order-filters{gap:12px 18px;margin:18px 0}
+[data-order-filters].order-filters label{font-size:14px;gap:6px;margin:0;min-width:0}
+[data-order-filters].order-filters :is(input,select){min-width:0;width:100%;height:40px;font-size:15px}
+@media(max-width:760px){
+ [data-order-filters].order-filters{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ [data-order-filters].order-filters label:first-child{grid-column:1/-1}
+}
