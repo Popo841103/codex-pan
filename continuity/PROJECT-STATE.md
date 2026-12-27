@@ -1,5 +1,20 @@
 # JOVIAN PMS · 项目状态与续写地图
 
+## 2026-12-27　住宿明细、房间异动和交易对账
+
+原仓库 Popo841103/codex-pan，分支 jovian-pms-test，接续 ed370bd。[运行时 eb9291a](https://github.com/Popo841103/codex-pan/commit/eb9291a43dafd469dfaf733e0eee4c3a7b8f67f2)。[Actions 52093531452](https://github.com/Popo841103/codex-pan/actions/runs/52093531452)。检查与部署成功，Ubuntu Node 780/780，Python 5/5。
+
+- 统计 → 房费明细、客房其他消费明细、客房违约金明细、房间异动记录。单晚只计一个间夜，钟点房计费独列，消费与取消操作时刻另列。异动保留撤销、恢复、换房和批量暂存的可见快照，不用当前账单回填历史。
+- 统计 → 运营查询工作台 → 交易汇总 / 收银明细。汇总按马来西亚交易日，直达明细默认入住日。单、双分组可下钻并返回。合并收款按分摊行统计，冲销按退款行，内部转移不计收银，押金独立。查询和 CSV 都按当前门店关联字段。详见[六张报表核对](../docs/pms/finance-report-review-2026-12-27.md)。
+- 本机 Windows Node 26 通过 778/780。仅原有 NOBEDS 配置和客人加密密钥两项私有文件权限断言失败，未改校验。Python 5/5，DOM 49/49。Chromium 24 张合成界面检查，Edge 离线页复核房费 MYR 120.00、收款 MYR 35.25 及交易日期切换。测试站 /healthz 返回 HTTP 200、ok=true、jovian-pms、test-only。13 个公开前端和领域文件的功能标识、换行标准化后的 SHA-256 均与本机匹配。此项不证明已登录的线上交易流程。
+- 未重登参考站，沿用既有只读证据。未接触线上交易、客人、门锁或账号。服务端代码不对外提供。未核验共享审计按房型完整裁剪、超过最近 500 条的异动追溯，以及住宿、AR、记一笔及储值之间跨来源去重。未配置的外部渠道、支付、门锁不作联调结论。
+
+|批次|运行时|新增自动用例|测试站|
+|---|---|---|---|
+|住宿报表及收银对账|eb9291a|Node +20，DOM +1|已发布，公开文件 13/13 对齐|
+
+---
+
 ## 2026-12-27　首页快捷功能、房态显示与订单草稿
 
 原分支 jovian-pms-test 从 b5533e6 增量更新至 [运行时 b286a08](https://github.com/Popo841103/codex-pan/commit/b286a08be12e2333aa50803bf224090f39d423ae)。[Actions 52089644207](https://github.com/Popo841103/codex-pan/actions/runs/52089644207) 检查和部署均成功。Ubuntu Node 24 通过 760/760，Python 5/5。本地 Windows Node 26 通过 758/760，仍为既有两项私有文件权限失败，未降低校验。Python 5/5，DOM 48/48。公开 /healthz 返回 200、ok=true、jovian-pms、test-only。12 个公开文件的关键标识和统一换行后全文 SHA-256 与运行时一致。
