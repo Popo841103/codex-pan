@@ -1799,6 +1799,13 @@ export class Store {
       const cmd={...command,id:randomUUID(),at:new Date().toISOString(),actor:rowUser.username};
       const before=upgradeCatalog(JSON.parse(row.body));
 
+      if(scope&&cmd.type==='meal_redeem'){
+        // Redemption appends a history event without changing the stay. Resolve
+        // its actual stay from the grant, never from optional form fields.
+        const grant=(before.operationsHistory||[]).find(r=>
+          r.propertyId===propertyId&&r.type==='meal_grant'&&r.id===cmd.entitlementId);
+        if(!grant||!roomScopeView(before,propertyId,scope).orders.has(grant.orderId))error(403,'room_type_scope');
+      }
       if(cmd.type==='housekeeping_task'){
         // Task events do not mutate room records. Check both sides of a move
         // explicitly, after receipt replay and against this property's revision.

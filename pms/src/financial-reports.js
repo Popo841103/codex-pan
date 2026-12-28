@@ -1001,6 +1001,44 @@ function housekeepingRows(state,q,stays,days){
  return rows;
 }
 
+function mealDeskReport(state,q,selected){
+ const detail=['usageDate','orderId','mealId','name','category','pricingMethod','consumptionTiming','quantity','redeemed','remaining','unitAmount','source','roomTypeId','resourceId','status'];
+ const orders=new Map(selected.map(o=>[o.id,o]));
+ const units=new Map((state.resources||[]).filter(r=>r.propertyId===q.propertyId).map(r=>[r.id,r]));
+ const query=String(q.search||'').trim().toLowerCase();
+ const bookings=new Map(query?(state.reservations||[]).filter(r=>r.propertyId===q.propertyId).map(r=>[r.id,r]):[]);
+ const rows=[];
+ for(const e of mealEntitlements(state,q.propertyId)){
+  const o=orders.get(e.orderId);
+  if(!o||!inRange(e.usageDate,q)||q.status&&o.status!==q.status||q.mealId&&e.mealId!==q.mealId)continue;
+  const redemption=e.redeemed===0?'none':e.remaining===0?'full':'partial';
+  if(q.redemption&&redemption!==q.redemption)continue;
+  const resourceId=o.resourceId&&!isBoxed(o)?roomAt(o,e.usageDate):'';
+  const roomTypeId=units.get(resourceId)?.roomTypeId||o.roomTypeId;
+  if(q.resourceId&&resourceId!==q.resourceId||q.roomTypeId&&roomTypeId!==q.roomTypeId)continue;
+  const row={...e,source:o.source,roomTypeId,resourceId,status:o.status,redemption};
+  if(query){
+   // Search booking contacts locally. Only the report columns are returned and exported.
+   const booking=bookings.get(o.reservationId);
+   const contact=booking?.stayIds?.includes(o.id)?booking.guest:'';
+   const keys=[o.reservationId,o.channelOrderId,o.guest,o.phone,o.email,contact,...detail.map(k=>row[k])];
+   if(!keys.some(v=>String(v??'').toLowerCase().includes(query)))continue;
+  }
+  rows.push(row);
+ }
+ if(q.kind==='mealRedemption')return {columns:[...detail,'id','redemption'],rows};
+ // Each grant captures the applicable menu terms. Later menu edits cannot reprice prior grants.
+ const terms=['usageDate','mealId','name','category','pricingMethod','unitAmount'];
+ const counts=['quantity','redeemed','remaining'],groups=new Map();
+ for(const row of rows){
+  const key=JSON.stringify(terms.map(k=>row[k]??''));
+  if(!groups.has(key))groups.set(key,{...row,quantity:0,redeemed:0,remaining:0});
+  const group=groups.get(key);
+  for(const k of counts)group[k]+=row[k];
+ }
+ return {columns:['usageDate','mealId','name',...counts,'category','pricingMethod','unitAmount'],rows:[...groups.values()]};
+}
+
 export function parityReport(state,q){
  const orders=scope(state,q);
  if(!parityKinds.includes(q.kind))throw Error('report_input');
@@ -1010,9 +1048,11 @@ export function parityReport(state,q){
  for(const key of ['createdFrom','createdTo','completedFrom','completedTo'])if(q[key]&&!validDate(q[key]))throw Error('report_input');
  if(q.createdFrom&&q.createdTo&&q.createdFrom>q.createdTo||q.completedFrom&&q.completedTo&&q.completedFrom>q.completedTo)throw Error('report_input');
  const links=customerLinks(state,q.propertyId);
- // Turnover filters by the unit on the event day, not the final room of a moved stay.
+ // Turnover and meals filter by the unit on the event day, not the final room of a moved stay.
+ const meals=q.kind==='mealRedemption'||q.kind==='mealSummary';
  const turnover=q.kind==='housekeepingCalendar'||q.kind==='housekeepingList';
- const selected=orders.filter(o=>(turnover||!q.roomTypeId||o.roomTypeId===q.roomTypeId)&&(!q.status||!['revenueSummary','transactionSummary','channelSummary','salesSummary','accommodationSummary','financeChanges','ledgerRecords','customerProfiles','hourlyReservations','transactionDetail','quickEntries','managerBusiness','shiftAccrual'].includes(q.kind)||o.status===q.status)&&(turnover||!q.resourceId||o.resourceId===q.resourceId)&&(!q.planCode||o.ratePlanCode===q.planCode)&&(!q.customerId||links.get(o.id)===q.customerId)&&(!q.createdFrom||localDay(o.createdAt)>=q.createdFrom)&&(!q.createdTo||!!o.createdAt&&localDay(o.createdAt)<=q.createdTo)&&(!q.completedFrom||!!o.completedAt&&localDay(o.completedAt)>=q.completedFrom)&&(!q.completedTo||!!o.completedAt&&localDay(o.completedAt)<=q.completedTo));
+ const datedRoom=meals||turnover;
+ const selected=orders.filter(o=>(datedRoom||!q.roomTypeId||o.roomTypeId===q.roomTypeId)&&(!q.status||!['revenueSummary','transactionSummary','channelSummary','salesSummary','accommodationSummary','financeChanges','ledgerRecords','customerProfiles','hourlyReservations','transactionDetail','quickEntries','managerBusiness','shiftAccrual'].includes(q.kind)||o.status===q.status)&&(datedRoom||!q.resourceId||o.resourceId===q.resourceId)&&(!q.planCode||o.ratePlanCode===q.planCode)&&(!q.customerId||links.get(o.id)===q.customerId)&&(!q.createdFrom||localDay(o.createdAt)>=q.createdFrom)&&(!q.createdTo||!!o.createdAt&&localDay(o.createdAt)<=q.createdTo)&&(!q.completedFrom||!!o.completedAt&&localDay(o.completedAt)>=q.completedFrom)&&(!q.completedTo||!!o.completedAt&&localDay(o.completedAt)<=q.completedTo));
  const allSource=!q.source||q.source==='all';
  let columns=[],rows=[],unallocated=0;
  if(['dailyInventory','futureInventory'].includes(q.kind)){
@@ -1146,10 +1186,8 @@ export function parityReport(state,q){
    const template=directoryEntries(state,q.propertyId,'invoiceTemplate').filter(r=>r.active).at(-1);rows.push({orderId:o.id,kind:'folio',...folio(o),heading:template?.heading||'',footer:template?.footer||''});
   }
  }
- if(['mealRedemption','mealSummary'].includes(q.kind)){
-  columns=['usageDate','orderId','mealId','name','category','pricingMethod','consumptionTiming','quantity','redeemed','remaining','unitAmount','source','roomTypeId','resourceId','status'];
-  rows=mealEntitlements(state,q.propertyId).filter(e=>inRange(e.usageDate,q)).flatMap(e=>{const o=selected.find(o=>o.id===e.orderId);return o?[{...e,source:o.source,roomTypeId:o.roomTypeId,resourceId:o.resourceId,status:o.status}]:[];});
-  if(q.kind==='mealSummary'){columns=['usageDate','mealId','name','quantity','redeemed','remaining'];const groups=new Map();for(const r of rows){const key=r.usageDate+'|'+r.mealId,g=groups.get(key)||{...r,quantity:0,redeemed:0,remaining:0};for(const k of ['quantity','redeemed','remaining'])g[k]+=r[k];groups.set(key,g);}rows=[...groups.values()];}
+ if(meals){
+  ({columns,rows}=mealDeskReport(state,q,selected));
  }else if(q.kind==='holidays'){
   columns=['date','name','eventType','source','heat','active','actor','at'];rows=directoryEntries(state,q.propertyId,'holiday').filter(r=>inRange(r.date,q));
  }else if(q.kind==='inspections'){
@@ -1297,8 +1335,8 @@ export function parityReport(state,q){
  }
  if(q.lineKind&&!(['shiftAccrual','managerBusiness'].includes(q.kind)&&['actorSummary','sourceSummary','receptionSummary','handoverWindows'].includes(q.section)))rows=rows.filter(r=>r.kind===q.lineKind||['revenueSummary','channelSummary','salesSummary','transactionSummary'].includes(q.kind)&&(!!q.dimension||!!q.dimension2||!!q.lineKind||!!q.actor||!!q.method));
  if(q.kind==='failedReservations'&&!allSource)rows=rows.filter(r=>r.source===q.source);
- if(q.status&&!['revenueSummary','transactionSummary','channelSummary','salesSummary','accommodationSummary','financeChanges','ledgerRecords','customerProfiles','transactionDetail','quickEntries','managerBusiness','shiftAccrual'].includes(q.kind))rows=rows.filter(r=>r.status===q.status);
- const query=String(q.search||'').trim().toLowerCase();rows=rows.filter(r=>!query||columns.some(k=>String(r[k]??'').toLowerCase().includes(query))).map(r=>Object.fromEntries(columns.map(k=>[k,r[k]??''])));
+ if(!meals&&q.status&&!['revenueSummary','transactionSummary','channelSummary','salesSummary','accommodationSummary','financeChanges','ledgerRecords','customerProfiles','transactionDetail','quickEntries','managerBusiness','shiftAccrual'].includes(q.kind))rows=rows.filter(r=>r.status===q.status);
+ const query=meals?'':String(q.search||'').trim().toLowerCase();rows=rows.filter(r=>!query||columns.some(k=>String(r[k]??'').toLowerCase().includes(query))).map(r=>Object.fromEntries(columns.map(k=>[k,r[k]??''])));
  if(q.kind==='futureInventory'&&q.layout==='matrix'){const sourceRows=rows,metrics=columns.filter(k=>!['date','roomTypeId','productId'].includes(k));columns=['roomTypeId','productId','metric',...days];rows=[];for(const id of [...new Set(sourceRows.map(r=>r.roomTypeId))])for(const metric of metrics){const selected=sourceRows.filter(r=>r.roomTypeId===id);rows.push(Object.fromEntries(columns.map(k=>[k,k==='roomTypeId'?id:k==='productId'?selected[0].productId:k==='metric'?metric:selected.find(r=>r.date===k)?.[metric]??''])));}}
  return {kind:q.kind,from:q.from,to:q.to,columns,rows,unallocated,totals:Object.fromEntries(columns.filter(k=>!['dailyInventory','futureInventory','housekeepingCalendar','housekeepingList','ledgerRecords','managerBusiness','shiftAccrual','accrualOperating','transactionDetail','quickEntries','quickNoteSummary','corporateTopups','corporateDeductions','financeChanges','cashNoteDetail'].includes(q.kind)).filter(k=>rows.some(r=>typeof r[k]==='number')).filter(k=>!['unitAmount','occupancy','adr','revpar'].includes(k)).map(k=>[k,rows.reduce((n,r)=>n+(typeof r[k]==='number'?r[k]:0),0)]))};
 }

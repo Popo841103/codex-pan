@@ -38,6 +38,10 @@ for(const [code,name,roomTypeIds,extra] of [['STD','Standard',[room,bed]],['WK',
 }
 state=apply(state,{...manual,id:'hk-offline',type:'housekeeping_task',date:'2027-12-31',resourceId:'TEST-KL-R3',
   taskType:'checkout',status:'open',assignee:'',note:''});
+state=apply(state,{...manual,type:'directory_entry_save',kind:'meal',id:'offline-breakfast',name:'TEST Breakfast',pricingMethod:'person',unitAmount:1275});
+const mealId=directoryEntries(state,propertyId,'meal')[0].entryId;
+state=apply(state,{...manual,type:'meal_grant',id:'offline-grant',orderId:'overview-synthetic',mealId,usageDate:'2027-12-31',quantity:3});
+state=apply(state,{...manual,type:'meal_redeem',id:'offline-redemption',entitlementId:'offline-grant',at:'2027-12-31T03:20:00Z',quantity:1});
 const visible=offlineRoomFixture();
 state.orders.push(...visible.orders);state.reservations.push(visible.reservation);
 function offlineTest(initial,entry){
@@ -96,6 +100,15 @@ function offlineTest(initial,entry){
     get('#hk-gen [name=date]').dispatchEvent(new Event('change',{bubbles:true}));
     assert(get('#hk-preview').textContent.includes('R01')&&!get('#hk-preview').textContent.includes('TEST Overview'));
     click('#utility-close');
+    assert(JSON.stringify(data())===snapshot);
+    step='meal desk';
+    click('#nav [data-view=mealDesk]');
+    for(const name of ['from','to'])get('#meal-filter [name='+name+']').value='2027-12-31';
+    get('#meal-filter [name=redemption]').value='partial';
+    get('#meal-filter').requestSubmit();
+    assert(get('[data-meal-remaining]').textContent==='2');
+    click('[data-meal-tab=summary]');
+    assert(get('[data-meal-group]').textContent.includes('12.75'));
     assert(JSON.stringify(data())===snapshot);
     click('#nav [data-view=rates]');
     step='calendar';
@@ -270,7 +283,7 @@ function offlineTest(initial,entry){
     click('[data-item-apply]');
     assert(get('#reservation-total').textContent.includes('157.75'));
     for(const k of ['orders','resources','blocks'])assert(JSON.stringify(data()[k])===JSON.stringify(initial[k]));
-    status('PASS | '+(navigator.userAgent.includes('Edg/')?'Edge':'Chromium')+' | HK 14 | board 80 | desk 3 langs | sources 41.25 | movement | scope 175.50 | shortcuts | 20 changes | 6 tabs | 152.50 + 5.25 | room 120.00 | receipt 35.25');
+    status('PASS | '+(navigator.userAgent.includes('Edg/')?'Edge':'Chromium')+' | meals 2 | HK 14 | board 80 | desk 3 langs | sources 41.25 | movement | scope 175.50 | shortcuts | 20 changes | 6 tabs | 152.50 + 5.25 | room 120.00 | receipt 35.25');
   }
   run().catch(e=>status('FAIL '+step+' '+e.name+' '+String(e.message).slice(0,90)));
 }
