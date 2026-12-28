@@ -1,5 +1,38 @@
 # JOVIAN PMS · 验证与发布核验清单
 
+## 2026-12-28　保洁、餐食与多房型选房
+
+沿用 Popo841103/codex-pan 的 jovian-pms-test 分支和[原测试站](https://pms.jovianhome.com/web/)。各行对应同一条提交历史，后续版本包含前面的改动。
+
+| 现场说明 | 运行时 | Actions | Ubuntu Node | Windows Node | 合成 DOM |
+| --- | --- | --- | --- | --- | --- |
+| [保洁概览与派工](../docs/pms/housekeeping-desk-2026-12-28.md) | [97325ca](https://github.com/Popo841103/codex-pan/commit/97325ca4987af48c28b30a9ded3e33f43c0358e3) | [52233908119](https://github.com/Popo841103/codex-pan/actions/runs/52233908119) | 847/847 | 845/847 | 55/55 |
+| [餐食明细与汇总](../docs/pms/meal-desk-2026-12-28.md) | [9a0e2c1](https://github.com/Popo841103/codex-pan/commit/9a0e2c1f1bf87aeef05ad438de55e224c91bc528) | [52237211243](https://github.com/Popo841103/codex-pan/actions/runs/52237211243) | 855/855 | 853/855 | 56/56 |
+| [多房型批量选房](../docs/pms/composer-rooms-2026-12-28.md) | [e62f5da](https://github.com/Popo841103/codex-pan/commit/e62f5da1ac47faf5b281f50fa76fd73680917f84) | [52238864017](https://github.com/Popo841103/codex-pan/actions/runs/52238864017) | 862/862 | 860/862 | 57/57 |
+
+在 pms 目录使用 Node 24 或更新版本。下列 DOM 脚本最后一个参数是本机已安装的 jsdom 入口。验证脚本只访问公开的测试服务。部署新版本后，须在相同运行时提交的工作区核对文件。
+~~~sh
+node --test
+python -m unittest discover -s test -p "test_*.py" -v
+node verification/dom-housekeeping-desk.mjs node_modules/jsdom/lib/api.js
+node verification/dom-meal-desk.mjs node_modules/jsdom/lib/api.js
+node verification/dom-bulk-types.mjs node_modules/jsdom/lib/api.js
+node verification/browser-ui-review.mjs node_modules/playwright/index.mjs ../synthetic-review
+node verification/offline-rate-review.mjs ../JOVIAN-rate-review.html
+node verification/verify-ui-review.mjs
+~~~
+重点标识为 app.js 的 data-hk-desk、data-hk-assign、data-meal-desk、data-meal-group、data-meal-redeem、data-meal-reverse，以及 reservation-ui.js 的 bulkTypePreview、data-bulk-matrix、data-bulk-remaining 与 data-bulk-subtotal。
+
+补充记录 · 多房型版首次与 Node、浏览器同时跑 DOM 时，dom-desk-access.mjs 在切换为只读角色后的界面检查失败一次。原断言单独连跑两次通过，随后以两个并行进程重跑全部 57 项。未更改断言，首次失败原因未确定。另以 edge-shared-review.mjs 在隔离 Chromium 验证一次房价批量提交、修订号增加 1、重载后 12 项变化、4 组禁止到店历史与 R01 查询。
+
+三批 Python 在本地和 Ubuntu 均为 5/5。Windows Node 26.13.1 均仅有 NOBEDS 配置及宾客加密密钥文件私有权限两项失败，未修改校验。每次先确认 Actions 成功，再只读检查 [健康页](https://pms.jovianhome.com/healthz) 返回 jovian-pms 和 test-only，16 份公开文件逐项核对标识及 LF 归一化 SHA-256。服务端以合成测试和部署记录为据，未访问 /server/ 或主机文件。
+
+Edge 在本机离线合成页核对了 14 天任务、80 行房态、餐食剩余 2 份及多房型草稿 MYR 427.75。Windows 隔离的无界面 Edge 启动超时，共享后台用 Chrome 的内存测试服务完成桌面与 390 像素宽度验证。三语 DOM 另核对原单 MYR 140.00 加 MYR 318.50 后合计 MYR 458.50。截图仅保存在本机。
+
+参考实见沿用已有只读调研。保洁审批与返工、餐食核销细节及金额公式、批量一口价分摊和逐行排房规则仍缺证据。本次未操作真实商户、客人消息、账号、订单、资金、设备或生产数据。NOBEDS、支付及 TTHotel 仍按未配置处理。
+
+---
+
 ## 2026-12-27　房态表、跨页预览与导出
 
 在原仓库 Popo841103/codex-pan 的 jovian-pms-test 分支接续 3e85c57。[运行时 4cef13a](https://github.com/Popo841103/codex-pan/commit/4cef13a0dd0318082d11b4facc0f519b68960eb3) 经 [Actions 52105620641](https://github.com/Popo841103/codex-pan/actions/runs/52105620641) 部署到原测试站，Ubuntu Node 826/826，Python 5/5。未新建仓库、分支或服务，未改账号、数据库、部署流程和现有财务规则。

@@ -1,5 +1,29 @@
 # JOVIAN WorkBuddy continuation — 2026-11-11
 
+## 2026-12-28　保洁、餐食与多房型选房
+
+沿用 Popo841103/codex-pan 的 jovian-pms-test 分支和[原测试站](https://pms.jovianhome.com/web/)。各行对应同一条提交历史，后续版本包含前面的改动。
+
+| 现场说明 | 运行时 | Actions | Ubuntu Node | Windows Node | 合成 DOM |
+| --- | --- | --- | --- | --- | --- |
+| [保洁概览与派工](docs/pms/housekeeping-desk-2026-12-28.md) | [97325ca](https://github.com/Popo841103/codex-pan/commit/97325ca4987af48c28b30a9ded3e33f43c0358e3) | [52233908119](https://github.com/Popo841103/codex-pan/actions/runs/52233908119) | 847/847 | 845/847 | 55/55 |
+| [餐食明细与汇总](docs/pms/meal-desk-2026-12-28.md) | [9a0e2c1](https://github.com/Popo841103/codex-pan/commit/9a0e2c1f1bf87aeef05ad438de55e224c91bc528) | [52237211243](https://github.com/Popo841103/codex-pan/actions/runs/52237211243) | 855/855 | 853/855 | 56/56 |
+| [多房型批量选房](docs/pms/composer-rooms-2026-12-28.md) | [e62f5da](https://github.com/Popo841103/codex-pan/commit/e62f5da1ac47faf5b281f50fa76fd73680917f84) | [52238864017](https://github.com/Popo841103/codex-pan/actions/runs/52238864017) | 862/862 | 860/862 | 57/57 |
+
+**房态 → 任务概览 / 任务列表**　14 天房床任务、筛选导出、按房段预览、分配与取消分配、状态流转和完成时登记易耗品。受限员工须有目标门店及房型权限。候选发生变化时停止后续生成，成功项保留。未排房的暂存恢复单不再沿用旧分段占房或派工。检查和置净各自独立。
+
+**房态 → 餐食**　按马来西亚使用日、订单、渠道、状态和餐食查明细与汇总。换房按用餐日分段，按发放时价格和分类合并。核销以原权益校验订单和房型，管理员撤销须填原因。没有餐饮挂账、收入重算或押金变动。
+
+**新增订单 → 批量选房 → 多房型**　可逐行选手工价或价格计划、人数和数量。把原草稿、已选房型和占用一起试排，余量按全程空闲房床显示，物理空间重叠的结果不能相加。试排采用计划离店日期，逾期未退房时可能与房价日历显示不同。即时入住需另查实际占用。加入前重新试排，出错整批不加。保留原单房型入口及正式提交的库存事务。
+
+三批 Python 在本地和 Ubuntu 均为 5/5。Windows Node 26.13.1 均仅有 NOBEDS 配置及宾客加密密钥文件私有权限两项失败，未修改校验。每次先确认 Actions 成功，再只读检查 [健康页](https://pms.jovianhome.com/healthz) 返回 jovian-pms 和 test-only，16 份公开文件逐项核对标识及 LF 归一化 SHA-256。服务端以合成测试和部署记录为据，未访问 /server/ 或主机文件。
+
+Edge 在本机离线合成页核对了 14 天任务、80 行房态、餐食剩余 2 份及多房型草稿 MYR 427.75。Windows 隔离的无界面 Edge 启动超时，共享后台用 Chrome 的内存测试服务完成桌面与 390 像素宽度验证。三语 DOM 另核对原单 MYR 140.00 加 MYR 318.50 后合计 MYR 458.50。截图仅保存在本机。
+
+参考实见沿用已有只读调研。保洁审批与返工、餐食核销细节及金额公式、批量一口价分摊和逐行排房规则仍缺证据。本次未操作真实商户、客人消息、账号、订单、资金、设备或生产数据。NOBEDS、支付及 TTHotel 仍按未配置处理。
+
+---
+
 ## 2026-12-27　房态表、跨页预览与导出
 
 在原仓库 Popo841103/codex-pan 的 jovian-pms-test 分支接续 3e85c57。[运行时 4cef13a](https://github.com/Popo841103/codex-pan/commit/4cef13a0dd0318082d11b4facc0f519b68960eb3) 经 [Actions 52105620641](https://github.com/Popo841103/codex-pan/actions/runs/52105620641) 部署到原测试站，Ubuntu Node 826/826，Python 5/5。未新建仓库、分支或服务，未改账号、数据库、部署流程和现有财务规则。
