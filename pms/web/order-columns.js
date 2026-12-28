@@ -1,8 +1,11 @@
 // Display preferences never grant access; callers must supply already-authorized rows.
 import {typeName} from '../src/catalog.js';
 import {departureDate} from '../src/dashboard.js';
+import {orderBundle,orderCashStatus} from '../src/order-filters.js';
 export const columns=Object.freeze([
  ['settlement','结账状态','Settlement status','Status penyelesaian'],
+ ['cash','收银状态','Payment status','Status bayaran'],['collection','收取方式','Payment collected by','Kutipan bayaran'],
+ ['stayType','入住类型','Stay type','Jenis penginapan'],
  ['roomType','房型','Room type','Jenis bilik'],['bundle','是否包栋','Bundle','Pakej'],
  ['ratePlan','价格计划','Rate plan','Pelan kadar'],['roomGroup','分组','Room group','Kumpulan bilik'],
  ['originalRoomCharge','原订单房费','Original room charges','Caj bilik asal'],['netExtras','附加费／优惠净额','Net extras / discounts','Caj tambahan / diskaun bersih'],
@@ -18,8 +21,27 @@ export function saveColumns(storage,userId,propertyId,value){const selected=norm
 export function columnLabel(id,lang='en'){const c=columns.find(c=>c.id===id);return c?.[lang]||c?.en||id;}
 const escape=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function settlementStatus(group){const stays=group.stays||[];const closed=stays.filter(o=>o.folioClosed===true).length;return closed&&closed===stays.length?'folioClosed':closed||stays.some(o=>o.splitBills?.some(b=>b.closedBy))?'folioPartial':'folioOpen';}
+const stayLabels={
+ normal:['正常入住','Regular','Biasa'],hourly:['钟点房','Hourly','Mengikut jam'],
+ unpaid:['未收齐','Outstanding','Belum dibayar penuh'],paid:['账目已平','Balanced','Seimbang'],
+ overpaid:['超额支付','Overpaid','Terlebih bayar'],hotel:['酒店收款','Hotel collects','Hotel kutip'],
+ channel:['渠道收款','Channel collects','Saluran kutip'],yes:['是','Yes','Ya'],no:['否','No','Tidak']
+};
 export function renderColumn(id,group,{folio,currency=n=>String(n),t=k=>k,resources=[],propertyId,roomTypes=[],roomGroups=[],ratePlans=[],lang='en'}={}){
  const stays=group.stays||[],first=stays[0]||{},unique=key=>[...new Set(stays.map(o=>o[key]).filter(v=>v!==undefined&&v!==null&&v!==''))];
+ const label=key=>stayLabels[key]?.[lang==='zh'?0:lang==='ms'?2:1]||'—';
+ if(['stayType','cash','collection'].includes(id)){
+   // A multi-stay booking can have both a shortfall and a credit. Do not
+   // net those balances, or infer who collects from the payment method.
+   const labels=stays.map(o=>{
+     if(propertyId&&o.propertyId&&o.propertyId!==propertyId)return '—';
+     if(id==='stayType')return label(o.hourly?'hourly':'normal');
+     if(id==='cash')return typeof folio==='function'?label(orderCashStatus(folio(o).due)):'—';
+     const collection=o.collection??'hotel';
+     return ['hotel','channel'].includes(collection)?label(collection):'—';
+   });
+   return [...new Set(labels)].join(' / ')||'—';
+ }
  if(['roomType','bundle','ratePlan','roomGroup','allocation'].includes(id)){
    const labels=stays.map(o=>{
      if(propertyId&&o.propertyId&&propertyId!==o.propertyId)return '—';
@@ -41,10 +63,7 @@ export function renderColumn(id,group,{folio,currency=n=>String(n),t=k=>k,resour
        // A type's current default is not evidence of the plan used by an old stay.
        return (o.ratePlanCode&&ratePlans.find(p=>scoped(p)&&p.code===o.ratePlanCode)?.name)||'—';
      }
-     const product=o.productId||unit?.productId;
-     if(!['room','bed','suite'].includes(product))return '—';
-     const [yes,no]=lang==='zh'?['是','否']:lang==='ms'?['Ya','Tidak']:['Yes','No'];
-     return product==='suite'?yes:no;
+     return label(orderBundle(o,unit));
    });
    return (id==='allocation'?labels:[...new Set(labels)]).map(escape).join(' / ')||'—';
  }

@@ -228,6 +228,21 @@ function offlineTest(initial,entry){
     click('[data-list-reset]');
     input('#list-room','TEST-KL-R1');
     assert(document.querySelectorAll('#content tbody tr').length===1);
+    step='bundle filter and move';
+    input('#list-bundle','yes');
+    assert(!document.querySelector('#content tbody tr'));
+    input('#list-bundle','no');
+    click('[data-open-stay="overview-synthetic"]');
+    assert(get('[data-stay-allocation]'));
+    assert(get('#detail-move-from').max==='2028-01-01');
+    input('#detail-move-from','2028-01-01');
+    input('#detail-resource','TEST-KL-R4');
+    assert(get('#detail-resource').value==='TEST-KL-R4');
+    click('#detail-assign');
+    assert(get('#detail-error').textContent.trim());
+    click('#detail-close');
+    assert(JSON.stringify(data().orders)===JSON.stringify(initial.orders));
+    input('#list-bundle','all');
     step='limited reservation';
     click('[data-order-tab=all]');
     click('[data-list-reset]');
@@ -297,7 +312,7 @@ function offlineTest(initial,entry){
     assert(document.querySelectorAll('[data-row]').length===4);
     assert(get('#reservation-total').textContent.includes('427.75'));
     for(const k of ['orders','resources','blocks'])assert(JSON.stringify(data()[k])===JSON.stringify(initial[k]));
-    status('PASS | '+(navigator.userAgent.includes('Edg/')?'Edge':'Chromium')+' | batch 427.75 | meals 2 | HK 14 | board 80 | desk 3 langs | sources 41.25 | movement | scope 175.50 | shortcuts | 20 changes | 6 tabs | 152.50 + 5.25 | room 120.00 | receipt 35.25');
+    status('PASS | '+(navigator.userAgent.includes('Edg/')?'Edge':'Chromium')+' | assign + bundle | batch 427.75 | meals 2 | HK 14 | board 80 | desk 3 langs | sources 41.25 | movement | scope 175.50 | shortcuts | 20 changes | 6 tabs | 152.50 + 5.25 | room 120.00 | receipt 35.25');
   }
   run().catch(e=>status('FAIL '+step+' '+e.name+' '+String(e.message).slice(0,90)));
 }

@@ -354,7 +354,9 @@ export function seed() {
   return upgradeCatalog({ version: 1, properties, resources, orders: [], blocks: [], audit: [], notifications: [], noticeSettings: [], noticeRules: [] });
 }
 export function preview(state, propertyId) {
-  state = upgradeCatalog(state);
+  return planCurrentInventory(upgradeCatalog(state),propertyId);
+}
+function planCurrentInventory(state,propertyId){
   const owners=new Map();
   const demands = state.orders.filter(o => o.propertyId === propertyId && occupiesInventory(o)).flatMap(o => {
     // Legacy unassigned restorations can retain obsolete room segments.
@@ -377,6 +379,70 @@ export function preview(state, propertyId) {
   const plan=planInventory({propertyId,resources:state.resources.filter(r=>r.propertyId===propertyId)
     .map(r=>({...r,archived:!available.has(r.id)})),demands,blocks});
   return plan.map(p=>({...p,demandId:owners.get(p.demandId)})).concat(shared);
+}
+// Reuse the exact segment cut in both the picker and the command. Never attach
+// a trial assignment to a live order object.
+function placeFrom(order,id,from){
+  if(from>order.start){
+    const prior=order.roomSegments||[{start:order.start,end:order.end,resourceId:order.resourceId}];
+    order.roomSegments=[...prior.filter(p=>p.start<from).map(p=>({...p,end:p.end>from?from:p.end})),
+      {start:from,end:order.end,resourceId:id}];
+  }else delete order.roomSegments;
+  order.resourceId=id;
+}
+function unitOn(order,day){
+  const parts=order.roomSegments;
+  return parts?.find(p=>p.start<=day&&p.end>day)?.resourceId||
+    (parts?.at(-1)?.end<=day?parts.at(-1).resourceId:parts?.[0]?.resourceId)||order.resourceId;
+}
+export function assignmentChoices(state,propertyId,orderId,from,day){
+  const here=r=>r.propertyId===propertyId;
+  const orders=state.orders.filter(here),o=orders.find(x=>x.id===orderId);
+  if(!o||!['confirmed','checked_in'].includes(o.status)||isBoxed(o))return {issue:'state',choices:[]};
+  const inHouse=o.status==='checked_in';
+  const audited=lastAudit({nightAudits:(state.nightAudits||[]).filter(r=>!r.propertyId||here(r))})?.businessDate;
+  const issue=o.locked?'locked':
+    !isDate(from)||!isDate(day)||from<o.start||from>=o.end||(!o.resourceId||o.hourly)&&from!==o.start?'date':
+    audited&&from<=audited?'audited':inHouse&&from>day?'future_room_move':o.group&&from!==o.start?'segmented_stay':'';
+  const rooms=state.resources.filter(here),byId=new Map(rooms.map(r=>[r.id,r]));
+  const occupied=inHouse?orders.filter(x=>x!==o&&x.status==='checked_in').map(x=>byId.get(unitOn(x,day))).filter(Boolean):[];
+  const reserved=orders.filter(x=>x!==o&&occupiesInventory(x));
+  const shared=(state.sharedOccupancy||[]).filter(here);
+  const blocks=state.blocks.filter(here);
+  const release=new Set(reserved.filter(x=>!x.resourceId).map(x=>x.id));
+  const scoped={resources:rooms,orders:[...reserved,o],blocks,sharedOccupancy:shared,roomTypes:state.roomTypes.filter(here)};
+  // Fast path for a free target. Only rerun allocation when a provisional
+  // placement may yield, or a same-room group constrains the choice.
+  let plan=[],failed=false;
+  if(!issue){
+    try{plan=planCurrentInventory(scoped,propertyId).filter(p=>p.demandId&&p.demandId!==o.id);}
+    catch{failed=true;}
+  }
+  const overlaps=p=>p.start<o.end&&from<p.end&&!(o.hourly?.inventoryPolicy==='hour_slots'&&p.hourly?.inventoryPolicy==='hour_slots'&&
+    (o.hourly.endTime<=p.hourly.startTime||p.hourly.endTime<=o.hourly.startTime));
+  function reason(r,clean){
+    if(r.id===o.resourceId)return 'current';
+    if(issue)return issue;
+    if(failed)return 'review';
+    const touches=p=>overlapsAtoms(r,p);
+    if(inHouse&&(occupied.some(touches)||shared.some(p=>p.inHouse&&touches(p))))return 'occupied';
+    if(inHouse&&!clean)return 'dirty';
+    if(blocks.some(p=>overlaps(p)&&touches(p)))return 'blocked';
+    if(shared.some(p=>overlaps(p)&&touches(p)))return 'occupied';
+    const hits=plan.filter(p=>overlaps(p)&&touches(p));
+    if(hits.some(p=>!release.has(p.demandId)))return 'occupied';
+    if(hits.length||o.group){
+      const trial={...o};
+      placeFrom(trial,r.id,from);
+      try{planCurrentInventory({...scoped,orders:[...reserved,trial]},propertyId);}
+      catch(e){return e.message==='No continuous allocation satisfies inventory constraints'?'occupied':'review';}
+    }
+    return '';
+  }
+  const choices=saleResources(scoped,propertyId).filter(r=>r.productId===o.productId&&
+    (!o.roomTypeId||r.roomTypeId===o.roomTypeId)&&(!r.gender||r.gender==='any'||r.gender===o.gender))
+    .map(r=>{const clean=isClean(scoped,r);return {id:r.id,label:r.label,gender:r.gender,clean,reason:reason(r,clean)};});
+  return {issue,choices};
 }
 // Mutations are copy-on-write: a failed operation leaves the original state intact.
 // Shared mode wraps this pure reducer in Store's authorized database transaction.
@@ -476,7 +542,7 @@ export function apply(state, command) {
   // before/after story as the shared backend's durable audit.
   const commissionBefore = type === 'commission_save' ? (order?.commission || null) : null;
   const operationDay=command.date||localDay(command.at);
-  const occupiedUnit=o=>o.roomSegments?.find(p=>p.start<=operationDay&&p.end>operationDay)?.resourceId||(o.roomSegments?.at(-1)?.end<=operationDay?o.roomSegments.at(-1).resourceId:o.roomSegments?.[0]?.resourceId)||o.resourceId;
+  const occupiedUnit=o=>unitOn(o,operationDay);
   const inHouse = target => next.orders.some(o => o.propertyId === propertyId && o.status === 'checked_in' &&
     (!['assign','checkin','undo_checkout'].includes(type) || o.id !== order?.id) && overlapsAtoms(next.resources.find(r => r.id === occupiedUnit(o)), target));
   const staySnapshot = o => o ? { start:o.start, end:o.end, nightly:o.nightly, resourceId:o.resourceId,
@@ -662,11 +728,7 @@ export function apply(state, command) {
     if (order.resourceId === resource.id) reject('state');
     if(from>order.start&&order.group)reject('segmented_stay');
     const previous = order.resourceId;
-    if(from>order.start){
-      const segments=order.roomSegments||[{start:order.start,end:order.end,resourceId:previous}];
-      order.roomSegments=[...segments.filter(p=>p.start<from).map(p=>({...p,end:p.end>from?from:p.end})),{start:from,end:order.end,resourceId:resource.id}];
-    }else delete order.roomSegments;
-    order.resourceId = resource.id;
+    placeFrom(order,resource.id,from);
     order.history.push({ from: previous, to: resource.id, fromDate:command.fromDate||order.start, reason:command.reason||'', at: command.at });
     if (previous && order.status === 'checked_in'&&from<=operationDay) setCleaning(next, next.resources.find(r => r.id === previous), 'dirty');
   } else if (type === 'edit') {

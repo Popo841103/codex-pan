@@ -231,6 +231,22 @@ body[data-view=home] #staff-context{left:0}body.navigation-collapsed #staff-cont
 .detail-scroll button{font-size:14px;min-height:34px;padding:6px 14px}
 .detail-scroll .calendar-allocation{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
 .detail-scroll .calendar-allocation h3{flex-basis:100%;margin:12px 0 0}
+.detail-scroll [data-stay-allocation]{padding:14px 16px;background:var(--brand-soft);border:1px solid var(--brand-border);border-radius:6px}
+.detail-scroll [data-stay-allocation]>h3{margin:0}
+.detail-scroll [data-stay-allocation]>label:not(.check-label){flex:1 1 178px;min-width:0}
+.detail-scroll [data-stay-allocation]>label:has(#detail-resource){flex-basis:235px}
+.detail-scroll [data-stay-allocation]>label.allocation-reason{flex-basis:230px}
+.detail-scroll [data-stay-allocation] :is(input:not([type=checkbox]),select){min-width:0;width:100%;background-color:white}
+.detail-scroll [data-stay-allocation] .check-label{display:flex;align-items:center;gap:6px;min-height:34px}
+.detail-scroll [data-stay-allocation] .check-label input{width:16px;min-height:16px;flex:none}
+#allocation-state{flex-basis:100%;margin:0;line-height:1.6;font-size:13px;overflow-wrap:anywhere}
+[data-desk-refresh-error]{max-width:600px;margin:36px auto;overflow-wrap:anywhere}
+@media(max-width:560px){
+  #detail-dialog .detail-head{padding-inline:12px;gap:6px;height:auto}
+  #detail-dialog .detail-head [role=tablist]{min-width:0;gap:3px 10px;flex-wrap:wrap}
+  #detail-dialog .detail-head [role=tab]{font-size:14px!important;white-space:normal}
+}
+@media(max-width:620px){.detail-scroll [data-stay-allocation]{padding:12px}.detail-scroll [data-stay-allocation]>label:not(.check-label){flex-basis:100%}}
 .calendar-toolbox-toggle .toolbox-glyph{font-size:20px;line-height:1}
 .composer-stay>.composer-grid>label:has(input[type=date]){grid-column:span 2}
 .composer-stay>.composer-grid>label:has([data-field=group]){grid-column:span 2}

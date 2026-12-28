@@ -1599,15 +1599,18 @@ export class Store {
     // An administrator with no property yet still needs to load the workspace to reach
     // the control that creates the first one. Nothing is disclosed: with no property
     // scope there is no property row to read, and every command still needs authorize().
-    if(fresh.role==='admin'&&!this.db.prepare('SELECT 1 FROM user_properties WHERE user_id=?').get(user.id))
+    const {role,allowedActions,propertyIds:ids,propertyRoles,allowedActionsByProperty}=this.publicUser(fresh);
+    // Global menus and property actions must come from the same account read.
+    const deskAccess={role,allowedActions,propertyIds:ids,propertyRoles,allowedActionsByProperty};
+    if(fresh.role==='admin'&&!ids.length)
       return {ratePlans:[],rateCells:[],rateChanges:[],version:1,properties:[],resources:[],roomTypes:[],physicalRooms:[],
         reservations:[],orders:[],blocks:[],audit:[],revisions:{},businessDates:{},nightAudits:[],shiftTypes:[],handovers:[],
         members:this.visibleMembers(fresh),memberAudit:this.visibleMemberAudit(fresh),roles:[],sites:[],siteAudit:[],
         bookingRequests:[],bookingRequestEvents:[],notifications:[],noticeSettings:[],noticeSettingsAudit:[],
-        noticeRules:[],noticeRulesAudit:[],noPropertyYet:true};
-    const {propertyIds:ids,propertyRoles,allowedActionsByProperty}=this.publicUser(fresh);
+        noticeRules:[],noticeRulesAudit:[],noPropertyYet:true,deskAccess};
+
     const result={commissionPeriods:[],arPeriods:[],arAccounts:[],arItems:[],arEvents:[],ratePlans:[],rateCells:[],rateChanges:[],version:1,properties:[],resources:[],roomTypes:[],physicalRooms:[],reservations:[],orders:[],blocks:[],audit:[],revisions:{},businessDates:{},nightAudits:[],shiftTypes:[],handovers:[],members:[],memberAudit:[],roles:[],sites:[],siteAudit:[],bookingRequests:[],bookingRequestEvents:[],notifications:[],noticeSettings:[],noticeSettingsAudit:[],noticeRules:[],noticeRulesAudit:[]};
-    result.deskAccess={propertyIds:ids,propertyRoles,allowedActionsByProperty};
+    result.deskAccess=deskAccess;
     const roomViews=new Map();
     for(const id of ids){
       const row=this.db.prepare('SELECT * FROM properties WHERE id=?').get(id);
