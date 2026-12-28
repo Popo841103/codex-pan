@@ -282,8 +282,22 @@ function offlineTest(initial,entry){
     input('[data-extra-line] [name=unitAmount]','5.25');
     click('[data-item-apply]');
     assert(get('#reservation-total').textContent.includes('157.75'));
+    step='multiple room types';
+    click('[data-command=toggle-bulk]');
+    click('[data-command=bulk-multiple]');
+    const rows=[...document.querySelectorAll('[data-bulk-type]')];
+    assert(rows.length>=2);
+    for(const [i,r] of rows.slice(0,2).entries()){
+      const root='[data-bulk-type="'+r.dataset.bulkType+'"] ';
+      input(root+'[data-bulk-field=quantity]',String(i+1));
+      input(root+'[data-bulk-field=nightly]',i?'32.50':'70');
+    }
+    assert(get('[data-bulk-total]').textContent.includes('270.00'));
+    click('[data-command=bulk-stage]');
+    assert(document.querySelectorAll('[data-row]').length===4);
+    assert(get('#reservation-total').textContent.includes('427.75'));
     for(const k of ['orders','resources','blocks'])assert(JSON.stringify(data()[k])===JSON.stringify(initial[k]));
-    status('PASS | '+(navigator.userAgent.includes('Edg/')?'Edge':'Chromium')+' | meals 2 | HK 14 | board 80 | desk 3 langs | sources 41.25 | movement | scope 175.50 | shortcuts | 20 changes | 6 tabs | 152.50 + 5.25 | room 120.00 | receipt 35.25');
+    status('PASS | '+(navigator.userAgent.includes('Edg/')?'Edge':'Chromium')+' | batch 427.75 | meals 2 | HK 14 | board 80 | desk 3 langs | sources 41.25 | movement | scope 175.50 | shortcuts | 20 changes | 6 tabs | 152.50 + 5.25 | room 120.00 | receipt 35.25');
   }
   run().catch(e=>status('FAIL '+step+' '+e.name+' '+String(e.message).slice(0,90)));
 }

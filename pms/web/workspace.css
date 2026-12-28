@@ -238,6 +238,34 @@ body[data-view=home] #staff-context{left:0}body.navigation-collapsed #staff-cont
 #composer-bulk{min-inline-size:0;margin-inline:12px;border:1px solid var(--brand-border);padding:8px 12px 12px}
 #composer-bulk .actions{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
 #composer-bulk legend{color:var(--brand-link);font-weight:600}
+#composer-bulk>.composer-grid:not([data-bulk-single]){grid-template-columns:repeat(4,minmax(0,1fr));gap:0 10px}
+#composer-bulk>.composer-grid label{min-inline-size:0}
+#composer-bulk>.composer-grid input{min-inline-size:0;max-width:100%}
+#reservation-dialog .composer-footer [hidden]{display:none!important}
+#reservation-dialog [data-bulk-estimate]{min-width:0;overflow-wrap:anywhere}
+@media(max-width:760px){#composer-bulk>.composer-grid:not([data-bulk-single]){grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){#composer-bulk>.composer-grid:not([data-bulk-single]){grid-template-columns:minmax(0,1fr)}}
+#composer-bulk [hidden]{display:none!important}
+#composer-bulk .bulk-modes{display:flex;flex-wrap:wrap;margin-top:3px;border-bottom:1px solid var(--brand-border)}
+#composer-bulk .bulk-modes button{min-height:32px;color:inherit;background:transparent;border:0;border-bottom:3px solid transparent;border-radius:0}
+#composer-bulk .bulk-modes button[aria-pressed=true]{color:var(--brand-link);border-color:var(--brand-primary);font-weight:600}
+#composer-bulk [data-bulk-single]{border:none;margin:0;padding:0;min-width:0}
+#composer-bulk [data-bulk-matrix] .muted{font-size:13px;line-height:1.55;margin:5px 0 10px}
+#composer-bulk [data-bulk-type]{min-inline-size:0;padding:6px 10px 10px;border:1px solid var(--brand-border);border-radius:6px;margin:8px 0;background:white}
+#composer-bulk [data-bulk-type] legend{padding-inline:5px;max-width:100%;overflow-wrap:anywhere}
+#composer-bulk .bulk-line{display:grid;grid-template-columns:1fr 1fr 1.6fr .9fr .9fr 1.25fr 1.35fr;gap:8px;align-items:end}
+#composer-bulk .bulk-line>*{min-width:0;font-size:12px;line-height:1.35;display:grid;gap:4px;margin:0;color:var(--brand-muted);overflow-wrap:anywhere}
+#composer-bulk .bulk-line :is(input,select){width:100%;min-width:0;height:32px;min-height:32px;font-size:14px;padding:4px 6px}
+#composer-bulk .bulk-line b{display:flex;align-items:center;min-height:32px;color:var(--brand-link);font-size:13px;font-variant-numeric:tabular-nums}
+#composer-bulk [data-bulk-total]{margin:10px 0;font-weight:600}
+@media(max-width:780px){
+  #composer-bulk .bulk-line{grid-template-columns:repeat(4,minmax(0,1fr))}
+  #composer-bulk .bulk-line>:nth-child(3){grid-column:span 2}
+}
+@media(max-width:520px){
+  #composer-bulk .bulk-line{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #composer-bulk .bulk-modes button{flex:1;padding-inline:3px;white-space:normal}
+}
 @media(max-width:560px){#composer-bulk .actions button{white-space:normal}}
 .calendar-bulk{position:relative;min-width:0}
 main .calendar-panel{padding-top:10px}

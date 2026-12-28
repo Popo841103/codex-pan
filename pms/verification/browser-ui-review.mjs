@@ -194,6 +194,24 @@ try{
   await click('[data-command=toggle-bulk]');
   await page.locator('#composer-bulk').scrollIntoViewIfNeeded();
   await shot('batch-stays','#composer-bulk');
+  await click('[data-command=bulk-multiple]');
+  const batch=page.locator('[data-bulk-type]');
+  assert(await batch.count()>=2);
+  for(const i of [0,1]){
+    const line=batch.nth(i);
+    await line.locator('[data-bulk-field=quantity]').fill(String(i+1));
+    await line.locator('[data-bulk-field=nightly]').fill(i?'32.50':'70');
+  }
+  assert.match(await page.locator('[data-bulk-total]').textContent(),/135\.00/);
+  assert.equal(await page.locator('[data-row]').count(),1);
+  await fits('#composer-bulk');await fits('[data-bulk-matrix]');
+  await page.locator('[data-bulk-matrix]').scrollIntoViewIfNeeded();
+  await shot('multiple-types','[data-bulk-matrix]');
+  await page.setViewportSize({width:390,height:844});
+  await fits('#composer-bulk');await fits('[data-bulk-matrix]');
+  await batch.first().scrollIntoViewIfNeeded();
+  await shot('mobile-multiple-types','[data-bulk-matrix]');
+  await page.setViewportSize({width:1440,height:940});
   await click('[data-command=bulk-cancel]');
   await click('#reservation-form [data-command=close]');
   await click('#global-nav [data-view=resourcesSettings]');
