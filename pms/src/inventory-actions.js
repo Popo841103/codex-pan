@@ -30,8 +30,11 @@ export function changeOrderBox(state, command, preview) {
     order.inventoryHistory.push({action:boxing ? 'boxed' : 'restored', fromResourceId:order.resourceId,
       at:command.at, actor:command.actor || 'local', reason:reason.trim()});
     order.inventoryStatus = boxing ? 'boxed' : 'reserved';
-    // Restoring reserves the room type again. It does not silently promise the old room.
+    // Restore the booked type, never the previous room or split assignment.
+    // Move history and its audit snapshots remain intact. Clear both here and
+    // on release because older boxed stays can still carry active segments.
     order.resourceId = null;
+    delete order.roomSegments;
   }
   const plan = preview(state, command.propertyId); // entire batch must be feasible
   if (!boxing && command.autoAssign) for (const order of orders) {

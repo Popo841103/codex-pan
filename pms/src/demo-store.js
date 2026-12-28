@@ -357,9 +357,12 @@ export function preview(state, propertyId) {
   state = upgradeCatalog(state);
   const owners=new Map();
   const demands = state.orders.filter(o => o.propertyId === propertyId && occupiesInventory(o)).flatMap(o => {
-    const segments = o.roomSegments || [{start:o.start,end:o.end,resourceId:o.resourceId}];
+    // Legacy unassigned restorations can retain obsolete room segments.
+    // They need one continuous provisional allocation, not fixed old rooms.
+    const assignedSegments = o.resourceId && o.roomSegments?.length ? o.roomSegments : null;
+    const segments = assignedSegments || [{start:o.start,end:o.end,resourceId:o.resourceId}];
     return segments.map((part, i) => {
-      const id = o.roomSegments ? o.id+'#segment-'+i : o.id;
+      const id = assignedSegments ? o.id+'#segment-'+i : o.id;
       const {roomTypeId = o.roomTypeId} = part;
       owners.set(id, o.id);
       return {id,propertyId,productId:o.productId,roomTypeId,gender:o.gender,start:part.start,end:part.end,
@@ -582,6 +585,8 @@ export function apply(state, command) {
         handledAuditOrders.push({orderId:stay.id,skipped:'inventory'});
         continue;
       }
+      // Do not revive historical segments when an unassigned stay acquires a new room.
+      if(!stay.resourceId)delete stay.roomSegments;
       stay.resourceId=assignment;
       record(stay,status);
     }
@@ -1956,6 +1961,36 @@ function changeOperations(state,c){
 }
 
 export function housekeepingTasks(state,propertyId){const tasks=new Map();for(const r of state.operationsHistory||[])if(r.propertyId===propertyId&&r.type==='housekeeping_task')tasks.set(r.taskId,r);return [...tasks.values()];}
+
+// Projections for the housekeeping desk. Never transfer a stay's identity or
+// notes to task history. The last room is used on departure (end is exclusive).
+export function housekeepingStays(state,propertyId,date){
+  if(!isDate(date))return [];
+  const allowed=new Set(state.resources.filter(r=>r.propertyId===propertyId&&!r.archived).map(r=>r.id));
+  const result=[];
+  for(const order of state.orders){
+    if(order.propertyId!==propertyId||!order.resourceId||isBoxed(order)||
+       !['confirmed','checked_in','checked_out'].includes(order.status))continue;
+    const start=order.hourly?.usageDate||order.start,end=order.hourly?start:order.end;
+    if(date<start||date>end)continue;
+    const segments=order.roomSegments;
+    const room=segments?.length?(date===end?segments.at(-1):segments.find(s=>s.start<=date&&date<s.end))?.resourceId:order.resourceId;
+    if(!allowed.has(room))continue;
+    result.push({resourceId:room,start,end,hourly:Boolean(order.hourly),status:order.status});
+  }
+  return result;
+}
+export function housekeepingSchedule(state,propertyId,date){
+  const existing=new Set(housekeepingTasks(state,propertyId)
+    .filter(t=>t.date===date&&t.status!=='cancelled').map(t=>t.resourceId));
+  const jobs=new Map();
+  for(const {resourceId,start,end,hourly,status} of housekeepingStays(state,propertyId,date)){
+    if(hourly||existing.has(resourceId))continue;
+    if(end===date)jobs.set(resourceId,'checkout');
+    else if(start<date&&status!=='checked_out'&&!jobs.has(resourceId))jobs.set(resourceId,'stayover');
+  }
+  return [...jobs].map(([resourceId,taskType])=>({resourceId,taskType}));
+}
 
 // Completion batch: explicit identity links and attributed financial shortcuts.
 export const completionActions=['customer_link','quick_entry','item_charge','create_hourly'];

@@ -36,6 +36,8 @@ const room=state.resources.find(r=>r.productId==='room').roomTypeId,bed=state.re
 for(const [code,name,roomTypeIds,extra] of [['STD','Standard',[room,bed]],['WK','Week',[room]],['DER','Linked',[room],{parentCode:'STD',adjustmentMode:'percent',adjustment:1000}]]){
   state=apply(state,{type:'rate_plan_save',propertyId,id:'fixture-'+code,at:'2027-01-01T00:00:00Z',actor:'offline-test',code,name,roomTypeIds,...extra});
 }
+state=apply(state,{...manual,id:'hk-offline',type:'housekeeping_task',date:'2027-12-31',resourceId:'TEST-KL-R3',
+  taskType:'checkout',status:'open',assignee:'',note:''});
 const visible=offlineRoomFixture();
 state.orders.push(...visible.orders);state.reservations.push(visible.reservation);
 function offlineTest(initial,entry){
@@ -76,6 +78,23 @@ function offlineTest(initial,entry){
     assert(document.querySelectorAll('[data-board-results] tr[data-unit]').length===30);
     click('[data-board-preview]');
     assert(document.querySelectorAll('[data-board-print] tr[data-unit]').length===80);
+    click('#utility-close');
+    assert(JSON.stringify(data())===snapshot);
+    step='housekeeping overview';
+    click('#nav [data-view=hkCalendar]');
+    get('#hk-start').value='2027-12-31';
+    get('#hk-start').dispatchEvent(new Event('change',{bubbles:true}));
+    assert(document.querySelectorAll('[data-hk-day]').length===14);
+    assert(get('[data-hk-day]').dataset.pending==='1');
+    assert(get('[data-hk-unit="TEST-KL-R1"] [data-hk-span="stayover"]'));
+    click('[data-hk-open="hk-offline"]');
+    assert(document.querySelectorAll('[data-hk-row]').length===1);
+    assert(get('[data-hk-approver]').textContent==='—');
+    click('[data-hk-reset]');
+    click('[data-hk-generate]');
+    get('#hk-gen [name=date]').value='2028-01-02';
+    get('#hk-gen [name=date]').dispatchEvent(new Event('change',{bubbles:true}));
+    assert(get('#hk-preview').textContent.includes('R01')&&!get('#hk-preview').textContent.includes('TEST Overview'));
     click('#utility-close');
     assert(JSON.stringify(data())===snapshot);
     click('#nav [data-view=rates]');
@@ -251,7 +270,7 @@ function offlineTest(initial,entry){
     click('[data-item-apply]');
     assert(get('#reservation-total').textContent.includes('157.75'));
     for(const k of ['orders','resources','blocks'])assert(JSON.stringify(data()[k])===JSON.stringify(initial[k]));
-    status('PASS | '+(navigator.userAgent.includes('Edg/')?'Edge':'Chromium')+' | board 80 | desk 3 langs | sources 41.25 | movement | scope 175.50 | shortcuts | 20 changes | 6 tabs | 152.50 + 5.25 | room 120.00 | receipt 35.25');
+    status('PASS | '+(navigator.userAgent.includes('Edg/')?'Edge':'Chromium')+' | HK 14 | board 80 | desk 3 langs | sources 41.25 | movement | scope 175.50 | shortcuts | 20 changes | 6 tabs | 152.50 + 5.25 | room 120.00 | receipt 35.25');
   }
   run().catch(e=>status('FAIL '+step+' '+e.name+' '+String(e.message).slice(0,90)));
 }

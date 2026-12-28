@@ -7,7 +7,7 @@ import {auditReadPanel,rateHistoryPage} from './workspace-ui.js';
 import {boardPageSize,roomBoardReport,roomBoardPage,roomBoardCsv,roomBoardPreview,roomDisplayOrder,stayDisplayName,internalSourcePanel,dailyStayPage,roomTypeSummary,directorySettingPage,bindFrontDeskTabs} from './workspace-ui.js';
 import {channelSources,messageDrafts,isDate,importLog} from '../src/demo-store.js';
 import {importKinds,importTemplates,parseCsv,toCsv,buildImport,splitImport} from '../src/import-center.js';
-import {deskReplies,deskSettings,deskTasks,hourlyInventory,housekeepingTasks,frontDeskRules,lateCheckoutMinutes,taxSettings,tourismTaxStatus,printSettings,invoiceSettings,invoices,nextInvoiceNumber,printPapers,printDocuments} from '../src/demo-store.js';
+import {deskReplies,deskSettings,deskTasks,hourlyInventory,housekeepingTasks,housekeepingSchedule,housekeepingStays,frontDeskRules,lateCheckoutMinutes,taxSettings,tourismTaxStatus,printSettings,invoiceSettings,invoices,nextInvoiceNumber,printPapers,printDocuments} from '../src/demo-store.js';
 import {deskPanel,completionPanel,operationsPanel} from './workspace-ui.js';
 import {directoryPanel} from './workspace-ui.js';
 import {directoryEntries,cashNotes,corporateBalance,corporateLedger,convertToMyr} from '../src/demo-store.js';
@@ -493,47 +493,264 @@ function decorateReportFavorites(){
 // 保洁 (reference: 房态 → 保洁 → 任务概览 / 任务列表 / 生成任务, 设置 → 保洁设置 → 易耗品).
 const hkTypeLabel=k=>({checkout:rateLabel('退房清洁','Checkout clean','Pembersihan keluar'),stayover:rateLabel('续住清洁','Stay-over clean','Pembersihan penginapan'),other:rateLabel('其他','Other','Lain-lain')}[k||'other']);
 const hkStatusLabel=k=>({open:rateLabel('待处理','Open','Terbuka'),in_progress:rateLabel('进行中','In progress','Sedang'),done:rateLabel('已完成','Done','Selesai'),cancelled:rateLabel('已取消','Cancelled','Dibatal')}[k]||k);
-function hkRooms(){return state.resources.filter(r=>r.propertyId===propertyId&&!r.archived&&r.productId!=='suite').sort((a,b)=>(a.sortOrder||0)-(b.sortOrder||0)||a.label.localeCompare(b.label));}
-function hkGenerate(date){
-  // 退房清洁 for every stay leaving that day; 续住清洁 for every stay that stays over that night.
-  const open=new Set(housekeepingTasks(state,propertyId).filter(t=>t.status!=='cancelled').map(t=>t.resourceId+'|'+t.date));
-  const stays=state.orders.filter(o=>o.propertyId===propertyId&&o.resourceId&&!o.hourly&&['confirmed','checked_in','checked_out'].includes(o.status));
-  const jobs=[];
-  for(const o of stays){if(o.end===date&&!open.has(o.resourceId+'|'+date))jobs.push({resourceId:o.resourceId,taskType:'checkout',guest:o.guest});else if(o.start<date&&o.end>date&&!open.has(o.resourceId+'|'+date))jobs.push({resourceId:o.resourceId,taskType:'stayover',guest:o.guest});open.add(o.resourceId+'|'+date);}
-  return jobs;
+const hkTypes=['checkout','stayover','other'],hkStatuses=['open','in_progress','done','cancelled'];
+const hkWritable=()=>can('clean');
+const hkActive=x=>x.status==='open'||x.status==='in_progress';
+const hkStamp=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kuala_Lumpur',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+let hkStart=null,hkFilter=null;
+function resetHk(){hkStart=null;hkFilter=null;}
+function hkRooms(){
+  return state.resources.filter(r=>r.propertyId===propertyId&&!r.archived)
+    .sort((a,b)=>(a.sortOrder||0)-(b.sortOrder||0)||a.label.localeCompare(b.label));
 }
-let hkStart=null;
-function renderHkCalendar(){
-  hkStart??=businessDate();const days=[];for(let d=hkStart,i=0;i<14;i++,d=nextDay(d))days.push(d);
-  const tasks=housekeepingTasks(state,propertyId).filter(t=>t.status!=='cancelled'),rooms=hkRooms();
-  $('#content').innerHTML=`<section class="panel hk"><div class="panel-head"><h2>${t('hkOverview')}</h2><div class="actions"><button type="button" data-hk-shift="-7">‹</button><input type="date" id="hk-start" value="${hkStart}"><button type="button" data-hk-shift="7">›</button><button class="primary" data-hk-generate ${can('housekeeping_task')||can('clean')?'':'disabled'}>${rateLabel('生成任务','Generate tasks','Jana tugas')}</button></div></div>
-  <div class="table-wrap"><table class="hk-grid"><thead><tr><th>${rateLabel('房间','Room','Bilik')}</th>${days.map(d=>{const left=rooms.length-tasks.filter(x=>x.date===d&&x.status==='done').length;return `<th>${d.slice(5)}<small>${rateLabel('剩','left','baki')} ${tasks.filter(x=>x.date===d&&['open','in_progress'].includes(x.status)).length}</small></th>`;}).join('')}</tr></thead><tbody>${rooms.map(r=>`<tr><th>${escape(r.label)}</th>${days.map(d=>{const list=tasks.filter(x=>x.resourceId===r.id&&x.date===d);return `<td>${list.map(x=>`<span class="hk-chip ${x.status} ${x.taskType||'other'}" title="${escape(hkStatusLabel(x.status)+' · '+(x.assignee||''))}">${escape(hkTypeLabel(x.taskType))}</span>`).join('')}</td>`;}).join('')}</tr>`).join('')}</tbody></table></div><p class="muted">${rateLabel('生成任务：为所选日期的退房房间生成"退房清洁"，为续住房间生成"续住清洁"；已有任务的房间不会重复生成。','Generate tasks creates checkout cleans for departing rooms and stay-over cleans for staying rooms on the chosen date; rooms that already have a task are skipped.','Jana tugas untuk bilik keluar dan penginapan.')}</p><p id="hk-error" class="error"></p></section>`;
-  $('#content').querySelectorAll('[data-hk-shift]').forEach(b=>b.onclick=()=>{const d=new Date(hkStart+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+Number(b.dataset.hkShift));hkStart=d.toISOString().slice(0,10);renderHkCalendar();});
-  $('#hk-start').onchange=e=>{hkStart=e.target.value||businessDate();renderHkCalendar();};
-  $('[data-hk-generate]').onclick=()=>openHkGenerate(renderHkCalendar);
+function hkModel(calendar){
+  const today=businessDate(),L=rateLabel;
+  hkStart??=today;
+  hkFilter??={from:today,to:today};
+  const f=hkFilter,days=[];
+  if(calendar)for(let d=hkStart,i=0;i<14;i++,d=nextDay(d))days.push(d);
+  const from=calendar?days[0]:f.from,to=calendar?days.at(-1):f.to;
+  const invalid=!isDate(from)||!isDate(to)||from>to;
+  const types=new Map(state.roomTypes.filter(x=>x.propertyId===propertyId).map(x=>[x.id,typeName(x,lang,t(x.productId))]));
+  const rooms=hkRooms(),all=new Map(state.resources.filter(x=>x.propertyId===propertyId).map(x=>[x.id,x]));
+  const fits=r=>r&&(!f.roomTypeId||r.roomTypeId===f.roomTypeId)&&(!f.resourceId||r.id===f.resourceId);
+  const cleaner=(f.assignee||'').trim().toLowerCase();
+  const list=invalid?[]:housekeepingTasks(state,propertyId).filter(x=>
+    fits(all.get(x.resourceId))&&(!calendar||!all.get(x.resourceId).archived)&&from<=x.date&&x.date<=to&&(!f.status||x.status===f.status)&&
+    (!f.type||(x.taskType||'other')===f.type)&&(!cleaner||x.assignee?.toLowerCase().includes(cleaner)))
+    .sort((a,b)=>a.date.localeCompare(b.date)||all.get(a.resourceId).label.localeCompare(all.get(b.resourceId).label,undefined,{numeric:true}));
+  const taskRooms=new Set(list.map(x=>x.resourceId));
+  const visible=rooms.filter(r=>fits(r)&&(!(f.status||f.type||cleaner)||taskRooms.has(r.id)));
+  const labels={
+    date:L('日期','Date','Tarikh'),roomTypeId:L('房型','Room type','Jenis bilik'),resourceId:L('房间 / 床位','Room / bed','Bilik / katil'),
+    status:L('任务状态','Task status','Status tugas'),type:L('任务类型','Task type','Jenis tugas'),
+    time:L('任务时段','Scheduled time','Waktu dijadualkan'),assignee:L('保洁员','Cleaner','Petugas'),
+    approver:L('审批人','Approver','Pelulus'),updated:L('最近操作（马来西亚）','Updated (Malaysia)','Dikemas kini (Malaysia)'),
+    consumables:L('易耗品','Consumables','Bahan guna habis'),note:L('备注','Note','Nota')
+  };
+  const values=list.map(x=>{
+    const r=all.get(x.resourceId);
+    return {date:x.date,roomTypeId:types.get(r.roomTypeId)||t(r.productId),resourceId:r.label,
+      status:hkStatusLabel(x.status),type:hkTypeLabel(x.taskType),time:'',assignee:x.assignee,approver:'',
+      updated:localDay(x.at)?localDay(x.at)+' '+hkStamp.format(new Date(x.at)):'',
+      consumables:(x.consumables||[]).map(c=>c.name+'×'+c.quantity).join('、'),note:x.note};
+  });
+  return {calendar,f,from,to,invalid,types,rooms,visible,all,list,days,labels,values};
 }
-function openHkGenerate(after){
-  const day=businessDate();
-  openUtility('hkOverview',`<form id="hk-gen"><label>${rateLabel('日期','Date','Tarikh')}<input type="date" name="date" value="${day}" required></label><div id="hk-preview" class="muted"></div><button class="primary">${rateLabel('生成','Generate','Jana')}</button></form>`);
-  const f=$('#hk-gen'),show=()=>{const jobs=hkGenerate(f.elements.date.value);$('#hk-preview').textContent=jobs.length?jobs.map(j=>`${state.resources.find(r=>r.id===j.resourceId)?.label} · ${hkTypeLabel(j.taskType)}`).join('，'):rateLabel('该日没有需要生成的任务','Nothing to generate for that date','Tiada tugas');};show();f.elements.date.onchange=show;
-  f.onsubmit=async e=>{e.preventDefault();const date=f.elements.date.value,jobs=hkGenerate(date);try{for(const j of jobs)await commit({type:'housekeeping_task',taskType:j.taskType,resourceId:j.resourceId,date,status:'open',note:`${hkTypeLabel(j.taskType)} · ${j.guest||''}`.slice(0,500),assignee:''});$('#utility-dialog').close();after();}catch(err){$('#utility-error').textContent=errorText(err);}};
+function hkFilters({calendar,f,labels,rooms,types}){
+  const L=rateLabel;
+  const sel=(key,options)=>`<label>${labels[key]}<select name="${key}"><option value="">${L('全部','All','Semua')}</option>${
+    options.map(([v,l])=>`<option value="${escape(v)}" ${f[key]===v?'selected':''}>${escape(l)}</option>`).join('')}</select></label>`;
+  const date=(name,label)=>`<label>${label}<input type="date" name="${name}" value="${escape(f[name]||'')}"></label>`;
+  return `<form id="hk-filter" novalidate>
+   ${calendar?'':date('from',L('开始日期','From','Dari'))+date('to',L('结束日期','To','Hingga'))}
+   ${sel('roomTypeId',[...types])}${sel('resourceId',rooms.map(r=>[r.id,r.label]))}
+   ${sel('type',hkTypes.map(k=>[k,hkTypeLabel(k)]))}${sel('status',hkStatuses.map(k=>[k,hkStatusLabel(k)]))}
+   <label>${labels.assignee}<input type="search" name="assignee" autocomplete="off" value="${escape(f.assignee||'')}" placeholder="${L('搜索保洁员','Search cleaners','Cari petugas')}"></label>
+   <div class="hk-actions"><button type="button" data-hk-reset>${L('重置','Reset','Tetap semula')}</button>
+   <button type="submit" class="primary">${L('查询','Search','Cari')}</button></div></form>`;
 }
-let hkFilter=null;
-function renderHkList(){
-  const today=businessDate();hkFilter??={from:today,to:today};const f=hkFilter,rooms=hkRooms(),items=directoryEntries(state,propertyId,'consumable').filter(i=>i.active!==false);
-  const types=(state.roomTypes||[]).filter(r=>r.propertyId===propertyId);
-  const list=housekeepingTasks(state,propertyId).filter(x=>(!f.from||x.date>=f.from)&&(!f.to||x.date<=f.to)&&(!f.status||x.status===f.status)&&(!f.type||(x.taskType||'other')===f.type)&&(!f.roomTypeId||state.resources.find(r=>r.id===x.resourceId)?.roomTypeId===f.roomTypeId)).sort((a,b)=>a.date.localeCompare(b.date));
-  const sel=(name,opts)=>`<select name="${name}"><option value="">${rateLabel('全部','All','Semua')}</option>${opts.map(([v,l])=>`<option value="${escape(v)}" ${f[name]===v?'selected':''}>${escape(l)}</option>`).join('')}</select>`;
-  $('#content').innerHTML=`<section class="panel hk"><div class="panel-head"><h2>${t('hkTaskList')}</h2><button class="primary" data-hk-generate ${can('housekeeping_task')||can('clean')?'':'disabled'}>${rateLabel('生成任务','Generate tasks','Jana tugas')}</button></div>
-  <form id="hk-filter" class="filter-bar"><label>${rateLabel('日期','Date','Tarikh')}<span class="range"><input type="date" name="from" value="${f.from||''}">${rateLabel('至','to','hingga')}<input type="date" name="to" value="${f.to||''}"></span></label><label>${rateLabel('任务类型','Type','Jenis')}${sel('type',['checkout','stayover','other'].map(k=>[k,hkTypeLabel(k)]))}</label><label>${rateLabel('任务状态','Status','Status')}${sel('status',['open','in_progress','done','cancelled'].map(k=>[k,hkStatusLabel(k)]))}</label><label>${rateLabel('房型','Room type','Jenis bilik')}${sel('roomTypeId',types.map(r=>[r.id,typeName(r,lang,t(r.productId))]))}</label></form>
-  <div class="table-wrap"><table><thead><tr>${[rateLabel('日期','Date','Tarikh'),rateLabel('房型','Room type','Jenis'),rateLabel('房间','Room','Bilik'),rateLabel('任务状态','Status','Status'),rateLabel('任务类型','Type','Jenis'),rateLabel('保洁员','Cleaner','Pembersih'),rateLabel('易耗品','Consumables','Bahan'),rateLabel('备注','Note','Nota'),''].map(h=>`<th>${escape(h)}</th>`).join('')}</tr></thead><tbody>${list.map(x=>{const r=state.resources.find(y=>y.id===x.resourceId),type=types.find(y=>y.id===r?.roomTypeId);const live=['open','in_progress'].includes(x.status);return `<tr><td>${escape(x.date)}</td><td>${escape(type?typeName(type,lang,''):'')}</td><td>${escape(r?.label||'')}</td><td>${escape(hkStatusLabel(x.status))}</td><td>${escape(hkTypeLabel(x.taskType))}</td><td>${escape(x.assignee||'—')}</td><td>${escape((x.consumables||[]).map(c=>c.name+'×'+c.quantity).join('、')||'—')}</td><td>${escape(x.note||'')}</td><td class="row-actions">${live?`${x.status==='open'?`<button type="button" data-hk-set="in_progress" data-task="${escape(x.taskId)}">${rateLabel('开始','Start','Mula')}</button>`:''}<button type="button" data-hk-done="${escape(x.taskId)}">${rateLabel('完成','Done','Selesai')}</button><button type="button" data-hk-set="cancelled" data-task="${escape(x.taskId)}">${rateLabel('取消','Cancel','Batal')}</button>`:''}</td></tr>`;}).join('')||`<tr><td colspan="9" class="muted">${rateLabel('暂无数据','No data','Tiada data')}</td></tr>`}</tbody></table></div><p id="hk-error" class="error"></p></section>`;
-  const ff=$('#hk-filter');ff.onchange=()=>{hkFilter=Object.fromEntries([...new FormData(ff)].filter(([,v])=>v));renderHkList();};
-  $('[data-hk-generate]').onclick=()=>openHkGenerate(renderHkList);
-  const save=async(x,status,extra={})=>{try{await commit({type:'housekeeping_task',taskId:x.taskId,resourceId:x.resourceId,date:x.date,status,note:x.note||'',assignee:x.assignee||'',...extra});renderHkList();}catch(err){$('#hk-error').textContent=errorText(err);}};
-  $('#content').querySelectorAll('[data-hk-set]').forEach(b=>b.onclick=()=>save(list.find(x=>x.taskId===b.dataset.task),b.dataset.hkSet));
-  $('#content').querySelectorAll('[data-hk-done]').forEach(b=>b.onclick=()=>{const x=list.find(y=>y.taskId===b.dataset.hkDone);
-    openUtility('hkTaskList',`<form id="hk-done"><p>${escape(state.resources.find(r=>r.id===x.resourceId)?.label||'')} · ${escape(x.date)} · ${escape(hkTypeLabel(x.taskType))}</p>${items.length?`<fieldset><legend>${rateLabel('本次使用的易耗品','Consumables used','Bahan digunakan')}</legend>${items.map(i=>`<label class="hk-use">${escape(i.name)}<input type="number" min="0" max="1000" step="1" name="use_${escape(i.entryId)}" value="0"></label>`).join('')}</fieldset>`:`<p class="muted">${rateLabel('可在 设置 → 保洁设置 → 易耗品 添加易耗品，完成时记录用量。','Add consumables under Settings → Housekeeping → Consumables to record usage.','Tambah bahan di Tetapan.')}</p>`}<button class="primary">${rateLabel('确认完成','Mark done','Tanda selesai')}</button></form>`);
-    $('#hk-done').onsubmit=async e=>{e.preventDefault();const used=items.map(i=>({itemId:i.entryId,quantity:Number(e.target.elements['use_'+i.entryId]?.value||0)})).filter(u=>u.quantity>0);$('#utility-dialog').close();await save(x,'done',{consumables:used});};});
+function hkGrid({days,list,visible,types}){
+  const L=rateLabel,events=new Map(),jobs=new Map(),pending=new Map();
+  const add=(map,key,val)=>{if(!map.has(key))map.set(key,[]);map.get(key).push(val);};
+  for(const day of days)for(const s of housekeepingStays(state,propertyId,day))add(events,s.resourceId+'|'+day,s);
+  for(const x of list){
+    add(jobs,x.resourceId+'|'+x.date,x);
+    if(hkActive(x))pending.set(x.date,(pending.get(x.date)||0)+1);
+  }
+  const cell=(r,d)=>{
+    const key=r.id+'|'+d;
+    const stays=(events.get(key)||[]).map(s=>{
+      const kind=s.hourly?'hourly':s.end===d?'checkout':s.start===d?'arrival':'stayover';
+      const label={hourly:L('钟点','Hourly','Jam'),checkout:L('离店','Departure','Keluar'),
+        arrival:L('到店','Arrival','Masuk'),stayover:L('续住','Stay-over','Sambung')}[kind];
+      return `<small data-hk-span="${kind}" title="${escape(s.start+' → '+s.end)}">${label}</small>`;
+    }).join('');
+    const chips=(jobs.get(key)||[]).map(x=>`<button type="button" data-hk-open="${escape(x.taskId)}" class="hk-chip ${escape(x.status)} ${escape(x.taskType||'other')}">
+      ${escape(hkTypeLabel(x.taskType))}<small>${escape(hkStatusLabel(x.status))}${x.assignee?' · '+escape(x.assignee):''}</small></button>`).join('');
+    return `<td>${stays}${chips}</td>`;
+  };
+  return `<div class="table-wrap" tabindex="0"><table class="hk-grid"><thead><tr><th>${L('房间 / 床位','Room / bed','Bilik / katil')}</th>
+   ${days.map(d=>`<th data-hk-day="${d}" data-pending="${pending.get(d)||0}" title="${d}">${d.slice(5)}<small>${L('待完成','Pending','Belum siap')} ${pending.get(d)||0}</small></th>`).join('')}</tr></thead>
+   <tbody>${visible.map(r=>`<tr data-hk-unit="${escape(r.id)}"><th scope="row">${escape(r.label)}<small>${escape(types.get(r.roomTypeId)||t(r.productId))}</small></th>${days.map(d=>cell(r,d)).join('')}</tr>`).join('')||
+   `<tr><td colspan="15">${L('没有匹配的房间','No matching rooms','Tiada bilik sepadan')}</td></tr>`}</tbody></table></div>`;
+}
+function hkTable({labels,values,list,invalid,all}){
+  const L=rateLabel;
+  if(invalid)return `<p class="error" data-hk-invalid role="alert">${L('请选择有效且顺序正确的起止日期。','Choose valid dates in order.','Pilih tarikh mengikut urutan.')}</p>`;
+  const actions=x=>{
+    if(!hkWritable()||!hkActive(x)||all.get(x.resourceId).archived)return '—';
+    const id=escape(x.taskId);
+    return `<button type="button" data-hk-assign="${id}">${L('分配','Assign','Tugaskan')}</button>
+     ${x.status==='open'?`<button type="button" data-hk-set="in_progress" data-task="${id}">${L('开始','Start','Mula')}</button>`:''}
+     <button type="button" data-hk-done="${id}">${L('完成','Done','Selesai')}</button>
+     <button type="button" data-hk-set="cancelled" data-task="${id}">${L('取消','Cancel','Batal')}</button>`;
+  };
+  const columns=Object.keys(labels);
+  return `<div data-hk-list class="table-wrap" tabindex="0"><table><thead><tr>${Object.values(labels).map(l=>`<th>${l}</th>`).join('')}<th>${L('操作','Actions','Tindakan')}</th></tr></thead>
+    <tbody>${list.map((x,i)=>`<tr data-hk-row="${escape(x.taskId)}">${columns.map(k=>`<td data-hk-${k.toLowerCase()}>${escape(values[i][k]||'—')}</td>`).join('')}
+     <td class="row-actions">${actions(x)}</td></tr>`).join('')||
+     `<tr><td colspan="${columns.length+1}" class="muted">${L('暂无数据','No data','Tiada data')}</td></tr>`}</tbody></table></div>`;
+}
+function renderHkCalendar(){renderHk(true);}
+function renderHkList(){renderHk(false);}
+function renderHk(calendar){
+  const model=hkModel(calendar),{from,to,labels,values,list,invalid}=model,L=rateLabel;
+  const dateNav=`<div class="hk-actions">
+    <button type="button" data-hk-shift="-7" aria-label="${L('上周','Previous week','Minggu lalu')}">‹</button>
+    <input id="hk-start" type="date" aria-label="${labels.date}" value="${escape(from)}">
+    <button type="button" data-hk-shift="7" aria-label="${L('下周','Next week','Minggu depan')}">›</button></div>`;
+  const hint=calendar?L('到店、续住及离店为住宿提示。点击任务查看当天该房的记录，待完成数量按当前筛选统计。',
+    'Arrival, stay-over and departure indicate stays. Select a task for that room and day. Pending counts follow the filters.',
+    'Ketibaan, sambungan dan keluar menunjukkan penginapan. Pilih tugas untuk rekod bilik pada tarikh itu. Jumlah belum siap mengikut penapis.'):
+    L('未记录任务时段或审批人时显示「—」。最近操作时间独立显示，房间检查不代表任务审批。',
+    'A dash marks unrecorded schedules or approvers. Last update is separate. Room inspections do not approve tasks.',
+    'Tanda sengkang menunjukkan jadual atau pelulus yang tiada. Kemas kini terakhir berasingan. Pemeriksaan bilik tidak meluluskan tugas.');
+  $('#content').innerHTML=`<section class="panel hk" data-hk-desk>
+    <div class="panel-head"><h2>${t(calendar?'hkOverview':'hkTaskList')}</h2>${calendar?dateNav:''}
+    <div class="hk-actions"><button type="button" data-hk-settings>${t('consumables')}</button>
+    ${calendar?'':`<button type="button" data-hk-csv ${!list.length?'disabled':''}>${L('导出 CSV','Export CSV','Eksport CSV')}</button>`}
+    ${hkWritable()?`<button type="button" class="primary" data-hk-generate ${invalid?'disabled':''}>${L('生成任务','Generate tasks','Jana tugas')}</button>`:''}</div></div>
+    ${hkFilters(model)}
+    <p class="hk-summary"><b data-hk-count>${L('任务','Tasks','Tugas')} · ${list.length}</b>
+    <span class="muted">${hint}</span></p>
+    <p id="hk-error" class="error" role="alert"></p>${calendar?hkGrid(model):hkTable(model)}</section>`;
+  const pane=$('[data-hk-desk]'),form=$('#hk-filter');
+  const redraw=()=>renderHk(calendar);
+  const read=()=>{hkFilter={...hkFilter,...Object.fromEntries(new FormData(form))};};
+  form.onsubmit=e=>{e.preventDefault();read();redraw();};
+  form.onchange=e=>{if(e.target.type!=='search'){read();redraw();}};
+  form.oninput=()=>{
+    for(const b of pane.querySelectorAll('[data-hk-csv],[data-hk-generate]'))b.disabled=true;
+    $('#hk-error').textContent=L('筛选已变更，请先查询。','Filters changed. Search again.','Penapis berubah. Cari semula.');
+  };
+  $('[data-hk-reset]').onclick=()=>{resetHk();redraw();};
+  $('[data-hk-settings]').onclick=()=>goView('consumables');
+  const generate=pane.querySelector('[data-hk-generate]');
+  if(generate)generate.onclick=()=>openHkGenerate(model);
+  if(calendar){
+    for(const b of pane.querySelectorAll('[data-hk-shift]'))b.onclick=()=>{
+      const d=new Date(from+'T00:00:00Z');
+      d.setUTCDate(d.getUTCDate()+Number(b.dataset.hkShift));
+      const start=d.toISOString().slice(0,10);
+      if(isDate(start)){hkStart=start;read();redraw();}
+    };
+    $('#hk-start').onchange=e=>{hkStart=isDate(e.target.value)?e.target.value:businessDate();read();redraw();};
+    for(const b of pane.querySelectorAll('[data-hk-open]'))b.onclick=()=>{
+      const x=list.find(r=>r.taskId===b.dataset.hkOpen);
+      hkFilter={...hkFilter,resourceId:x.resourceId,from:x.date,to:x.date};
+      goView('hkList');
+    };
+  }else{
+    $('[data-hk-csv]').onclick=()=>parityDownload(parityCsv({columns:Object.keys(labels),rows:values},k=>labels[k]),
+      'jovian-housekeeping-'+from+'-'+to+'.csv','text/csv;charset=utf-8');
+    if(hkWritable())bindHkActions(model);
+  }
+}
+function openHkGenerate({from,f,all}){
+  const L=rateLabel,pid=propertyId;
+  openUtility('hkOverview',`<form id="hk-gen"><label>${L('日期','Date','Tarikh')}<input type="date" name="date" value="${from}" required></label>
+    <p>${L('按所选日期、房型、房间和任务类型预览。仅生成下方退房或续住任务，已存在且未取消的任务会跳过。保洁员和状态筛选仅用于查询。',
+    'Preview by date, room type, room and task type. Only the listed departure and stay-over tasks will be created. Existing non-cancelled tasks are skipped. Cleaner and status only filter saved tasks.',
+    'Pratonton mengikut tarikh, jenis bilik, bilik dan jenis tugas. Hanya tugas keluar dan sambungan yang disenaraikan akan dijana. Tugas sedia ada selain yang dibatalkan dilangkau. Petugas dan status hanya menapis rekod tersimpan.')}</p>
+    <div id="hk-preview" aria-live="polite"></div><button type="submit" class="primary">${L('生成','Generate','Jana')}</button></form>`);
+  const form=$('#hk-gen'),submit=form.querySelector('button'),input=form.elements.date;
+  const candidates=()=>housekeepingSchedule(state,pid,input.value).filter(j=>
+    (!f.resourceId||j.resourceId===f.resourceId)&&(!f.roomTypeId||all.get(j.resourceId)?.roomTypeId===f.roomTypeId)&&
+    (!f.type||f.type===j.taskType));
+  let shown='',busy=false;
+  function preview(){
+    const jobs=candidates();
+    shown=JSON.stringify([input.value,jobs]);
+    $('#hk-preview').innerHTML=jobs.map(j=>`<p data-hk-candidate>${escape(all.get(j.resourceId)?.label||'')} · ${hkTypeLabel(j.taskType)}</p>`).join('')||
+      L('没有需要生成的任务','No tasks to generate','Tiada tugas untuk dijana');
+    submit.disabled=!jobs.length||!hkWritable();
+  }
+  input.onchange=preview;preview();
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(pid!==propertyId||busy||!hkWritable())return;
+    const date=input.value,jobs=candidates();
+    if(shown!==JSON.stringify([date,jobs])){preview();return;}
+    busy=true;input.disabled=true;submit.disabled=true;
+    let completed=0;
+    try{
+      for(const j of jobs){
+        if(propertyId!==pid||!form.isConnected||!$('#utility-dialog').open)break;
+        // Each commit refreshes the shared revision. Never apply an earlier
+        // preview to new rooms, or create a task another operator just added.
+        if(!hkWritable()||JSON.stringify(jobs.slice(completed))!==JSON.stringify(candidates())){
+          busy=false;input.disabled=false;preview();
+          $('#utility-error').textContent=L(
+            '已生成 '+completed+' / '+jobs.length+'。房间或任务已变更，请重新核对剩余任务。',
+            'Created '+completed+' / '+jobs.length+'. Rooms or tasks changed. Review the remaining tasks.',
+            'Dijana '+completed+' / '+jobs.length+'. Bilik atau tugas berubah. Semak semula tugas yang tinggal.');
+          return;
+        }
+        await commit({type:'housekeeping_task',...j,date,status:'open',note:'',assignee:''});
+        completed++;
+      }
+      if(form.isConnected&&propertyId===pid)$('#utility-dialog').close();
+    }catch(err){
+      if(form.isConnected&&propertyId===pid){
+        $('#utility-error').textContent=`${L('已生成','Created','Dijana')} ${completed} / ${jobs.length} · ${errorText(err)}`;
+        busy=false;input.disabled=false;preview();
+      }
+    }
+  };
+}
+function bindHkActions({list,all}){
+  const pid=propertyId,L=rateLabel,byId=new Map(list.map(x=>[x.taskId,x]));
+  const save=async(x,status,extra={},form)=>{
+    if(pid!==propertyId||!hkWritable()||!x||writing)return;
+    const active=housekeepingTasks(state,pid).find(t=>t.taskId===x.taskId);
+    const button=form?.querySelector('button[type=submit]');
+    if(button)button.disabled=true;
+    try{
+      if(active?.id!==x.id)throw Error('stale_revision');
+      await commit({type:'housekeeping_task',taskId:x.taskId,resourceId:x.resourceId,date:x.date,
+        status,note:x.note||'',assignee:x.assignee||'',...extra});
+      if(form?.isConnected)$('#utility-dialog').close();
+    }catch(err){
+      const out=form?.isConnected?$('#utility-error'):$('#hk-error');
+      if(out)out.textContent=err.message==='scope'&&extra.assignee?
+        L('请填写可清洁此房间的本店账号，或留空解除分配。','Use an active staff account with cleaning access to this room, or clear the field to unassign.',
+          'Masukkan akaun aktif dengan akses pembersihan bilik ini atau kosongkan untuk membatalkan tugasan.'):errorText(err);
+      if(button)button.disabled=false;
+    }
+  };
+  const summary=x=>`<p>${escape(all.get(x.resourceId)?.label||'')} · ${escape(x.date)} · ${escape(hkTypeLabel(x.taskType))}</p>`;
+  const pane=$('[data-hk-list]');
+  if(!pane)return;
+  for(const b of pane.querySelectorAll('[data-hk-set]'))b.onclick=()=>save(byId.get(b.dataset.task),b.dataset.hkSet);
+  for(const b of pane.querySelectorAll('[data-hk-assign]'))b.onclick=()=>{
+    const x=byId.get(b.dataset.hkAssign);
+    openUtility('hkTaskList',`<form id="hk-assign">${summary(x)}<label>${L('保洁员账号','Cleaner account','Akaun petugas')}
+      <input name="assignee" value="${escape(x.assignee||'')}" maxlength="100" autocomplete="off"></label>
+      <p class="muted">${L('填写有该房清洁权限的本店账号。留空可解除分配。','Use a staff account with cleaning access to this room. Leave blank to unassign.',
+      'Gunakan akaun dengan akses pembersihan bilik ini. Kosongkan untuk membatalkan tugasan.')}</p>
+      <button type="submit" class="primary">${L('保存','Save','Simpan')}</button></form>`);
+    $('#hk-assign').onsubmit=e=>{
+      e.preventDefault();
+      const assignee=e.target.elements.assignee.value.trim();
+      if(assignee===(x.assignee||''))return $('#utility-dialog').close();
+      return save(x,x.status,{assignee},e.target);
+    };
+  };
+  for(const b of pane.querySelectorAll('[data-hk-done]'))b.onclick=()=>{
+    const x=byId.get(b.dataset.hkDone);
+    const items=directoryEntries(state,pid,'consumable').filter(i=>i.active!==false);
+    openUtility('hkTaskList',`<form id="hk-done">${summary(x)}
+      ${items.length?`<fieldset><legend>${L('本次使用的易耗品','Consumables used','Bahan digunakan')}</legend>
+       ${items.map(i=>`<label class="hk-use">${escape(i.name)}<input type="number" min="0" max="1000" step="1" name="use_${escape(i.entryId)}" value="0"></label>`).join('')}</fieldset>`:
+       `<p class="muted">${L('可在设置中的保洁设置添加易耗品，完成时记录用量。','Add consumables in housekeeping settings to record usage.','Tambah bahan dalam tetapan pengemasan untuk merekod penggunaan.')}</p>`}
+      <button type="submit" class="primary">${L('确认完成','Mark done','Tanda selesai')}</button></form>`);
+    $('#hk-done').onsubmit=e=>{
+      e.preventDefault();
+      const consumables=items.map(i=>({itemId:i.entryId,quantity:Number(e.target.elements['use_'+i.entryId]?.value||0)})).filter(u=>u.quantity>0);
+      return save(x,'done',{consumables},e.target);
+    };
+  };
 }
 function renderConsumables(){
   const items=directoryEntries(state,propertyId,'consumable'),admin=can('directory_entry_save')||can('room_type_save');
@@ -1069,16 +1286,29 @@ function cancelRoomPicker(o){
   return `<fieldset class="cancel-rooms"><legend><label><input type="checkbox" data-cancel-all> ${escape(t('cancelSelectAll'))}</label><span class="muted">${escape(t('cancelPicked'))} <b data-cancel-count>1</b> / ${siblings.length}</span></legend>${siblings.map(x=>`<label class="cancel-room"><input type="checkbox" name="cancelRoom" value="${escape(x.id)}" data-charge="${folio(x).charge}" ${x.id===o.id?'checked':''}><span><b>${escape(room(x))}</b><small>${escape(x.start)} → ${escape(x.end)}</small></span><em>${currency(folio(x).charge)}</em></label>`).join('')}<p class="cancel-total">${escape(t('cancelTotal'))}：<b data-cancel-total></b></p></fieldset>`;
 }
 function queueDepartureCleaning(command,result){
-  try{
-    const checkin=command.type==='checkin'||command.type==='create_reservation'&&command.mode==='checkin';
-    if(!checkin||!(can('housekeeping_task')||can('clean')))return;
-    const ids=command.type==='checkin'?[command.orderId]:[result?.id].filter(Boolean);
-    const orders=state.orders.filter(o=>o.propertyId===propertyId&&o.status==='checked_in'&&o.resourceId&&!o.hourly&&(ids.includes(o.id)||ids.includes(o.reservationId)));
-    const existing=new Set(housekeepingTasks(state,propertyId).filter(t=>t.status==='open'||t.status==='in_progress').map(t=>t.resourceId+'|'+t.date));
-    const todo=orders.filter(o=>!existing.has(o.resourceId+'|'+o.end));
-    if(!todo.length)return;
-    setTimeout(async()=>{for(const o of todo){try{await commit({type:'housekeeping_task',taskType:'checkout',resourceId:o.resourceId,date:o.end,status:'open',note:`离店清洁 / Departure clean · ${o.guest}`.slice(0,500),assignee:''});}catch{}}},0);
-  }catch{}
+  if(!hkWritable()||!(command.type==='checkin'||command.type==='create_reservation'&&command.mode==='checkin'))return;
+  const pid=propertyId,id=command.type==='checkin'?command.orderId:result?.id;
+  if(!id)return;
+  const departures=state.orders.filter(o=>o.propertyId===pid&&o.status==='checked_in'&&o.resourceId&&!o.hourly&&
+    (o.id===id||o.reservationId===id)).map(o=>o.id);
+  if(!departures.length)return;
+  setTimeout(async()=>{
+    for(const orderId of departures){
+      if(propertyId!==pid||!hkWritable())break;
+      const o=state.orders.find(x=>x.propertyId===pid&&x.id===orderId&&x.status==='checked_in');
+      if(!o?.resourceId)continue;
+      const j=housekeepingSchedule(state,pid,o.end).find(t=>t.taskType==='checkout'&&t.resourceId===o.resourceId);
+      if(!j)continue;
+      try{await commit({type:'housekeeping_task',...j,date:o.end,status:'open',note:'',assignee:''});}
+      catch(err){
+        if(propertyId===pid){
+          clearFlash();
+          $('#message').textContent=rateLabel('退房清洁任务未确认，请到任务列表核对。','Check the task list to verify departure cleaning.','Semak senarai tugas untuk mengesahkan pembersihan keluar.')+' '+errorText(err);
+        }
+        break;
+      }
+    }
+  },0);
 }
 function openCheckout(orderId,{thenSettle=false}={}){
  const o=state.orders.find(o=>o.id===orderId);if(!o)return;
@@ -1451,7 +1681,7 @@ function switchProperty(id,next='home'){
   if(!state.properties.some(p=>p.id===id))return false;
   Object.assign(distributionScreen,{property:next==='bookingEngineSetup',site:'',tab:'',preview:false,device:'desktop',calendar:'importCal'});
   if(id!==propertyId)rateHistoryFilter={};
-  boardQuery=null;boardPage=0;
+  boardQuery=null;boardPage=0;resetHk();
   propertyId=id;view=next;dailyDate=null;calendarQuery='';calendarProduct='all';calendarGender='all';calendarRoomType='all';calendarRoomGroup='all';calendarStatus='all';calendarSource='all';
   $('#utility-dialog').close();$('#order-dialog').close();$('#detail-dialog').close();$('#message').textContent='';render();return true;
 }
@@ -1468,7 +1698,7 @@ function showPropertyPicker(){
 }
 $('#property-dialog').addEventListener('cancel',e=>e.preventDefault());
 $('#property-cards').onclick=e=>{const card=e.target.closest('[data-property]');if(card&&switchProperty(card.dataset.property))$('#property-dialog').close();};
-$('#date').onchange=()=>{boardQuery=null;boardPage=0;if(!$('#date').value)$('#date').value=localDay(new Date().toISOString());calendarDate=calendarStartFor(businessDate());render();};
+$('#date').onchange=()=>{boardQuery=null;boardPage=0;resetHk();if(!$('#date').value)$('#date').value=localDay(new Date().toISOString());calendarDate=calendarStartFor(businessDate());render();};
 $('#new').onclick=()=>composer.open();
 $('#close').onclick=()=>$('#order-dialog').close();
 $('#order-form').onsubmit=async e=>{e.preventDefault();try{await commit({type:'create',...Object.fromEntries(new FormData(e.target)),nightly:toMinor(e.target.elements.nightly.value),resourceId:e.target.dataset.resourceId||null});$('#order-dialog').close();}catch(error){$('#form-error').textContent=errorText(error);}};
@@ -1924,7 +2154,7 @@ $('#login-form').onsubmit=async e=>{
   finally{button.disabled=false;}
 };
 $('#refresh').onclick=async()=>{try{await refreshShared();}catch(e){$('#message').textContent=errorText(e);if(e.status===401)showLogin();}};
-$('#logout').onclick=async()=>{if(!leaveDialogs()){$('#message').textContent=t('busy');return;}try{await backend.logout();boardQuery=null;boardPage=0;state=seed();memoDrafts.clear();composer.close();$('#detail-dialog').close();$('#order-dialog').close();$('#property-dialog').close();$('#utility-dialog').close();showLogin();}catch(e){$('#message').textContent=errorText(e);}};
+$('#logout').onclick=async()=>{if(!leaveDialogs()){$('#message').textContent=t('busy');return;}try{await backend.logout();boardQuery=null;boardPage=0;resetHk();state=seed();memoDrafts.clear();composer.close();$('#detail-dialog').close();$('#order-dialog').close();$('#property-dialog').close();$('#utility-dialog').close();showLogin();}catch(e){$('#message').textContent=errorText(e);}};
 for(const [language,values] of Object.entries({
  zh:{'':'使用默认色',all:'全部',tripcom:'Trip.com',previous:'上一段',next:'下一段',singleDay:'单日房态',quickOrder:'快速下单',orderBox:'待分房预订',displaySettings:'显示设置',legend:'图例说明',batchOperations:'批量清洁／开关房',viewStart:'日历开始日期',backToBusiness:'回到营业日期',calendarSearch:'姓名、邮箱、手机、订单号、备注',filters:'筛选',resetFilters:'重置筛选',salesGroup:'销售分组',dailyAvailable:'独立可售（房／床／整套）',sharedOccupied:'共用空间已占',noMatchingResources:'没有符合筛选的房间或床位。',holdExplanation:'未人工分配的订单已占用内部预留容量，以虚线显示；不是额外可售库存。',stayInfo:'住宿信息',nights:'晚',email:'邮箱',phone:'手机号码',country:'国家／地区',guestLanguage:'客人语言',channelOrderId:'渠道订单号（手工参考）',channelNotes:'渠道备注（手工记录）',specialColor:'订单特殊色',peach:'浅橙',blue:'玫瑰粉',green:'浅绿',violet:'浅紫',createdAt:'创建时间',createdBy:'操作员',lockRoom:'锁定房间',unlockRoom:'解锁房间',billInfo:'账单信息',channelInfo:'渠道信息',print:'打印当前标签',billExplanation:'住宿费用、净实收和押金分别核算。这里是测试收付记录，未连接银行或会计总账；取消不自动退款。',auditLimit:'本店此住宿项的可见操作，换房记录不代表按日期分段库存。',channelNotConnected:'尚未接通渠道。来源、渠道号和备注均为本系统记录，不表示已同步或收到OTA款项。',legendExplanation:'以下为JOVIAN当前图例；SmartOrder完整图例尚未验证。订单状态以文字和边框标识，底色可另行指定。',colorExplanation:'订单特殊色只用于标记，不改变入住、付款或库存状态。',windowDays:'显示天数',groupBy:'分组方式',physicalRoom:'物理房间',compactRows:'紧凑行高',bulkExplanation:'仅修改勾选的测试房床，整批成功或整批回退。存在在住客人时拒绝清洁变更及关房，不会挤掉已分配预订。',bulkDateExplanation:'日期区间只用于开关房；结束日期不包含在内。置脏净修改的是当前清洁状态。',markDirty:'置脏',closeRooms:'停用房床',openRooms:'开放所选日期',selectAll:'选择本店全部房床',confirmBulk:'确认执行所选测试操作',bulk_clean:'批量置脏净',bulk_block:'批量停用',bulk_unblock:'批量开放'},
  en:{'':'Default color',all:'All',tripcom:'Trip.com',previous:'Previous',next:'Next',singleDay:'Single day',quickOrder:'Quick reservation',orderBox:'Unassigned reservations',displaySettings:'Display settings',legend:'Legend',batchOperations:'Bulk cleaning / blocks',viewStart:'Calendar starts',backToBusiness:'Business date',calendarSearch:'Name, email, phone, reference or notes',filters:'Filters',resetFilters:'Reset filters',salesGroup:'Sales group',dailyAvailable:'Available individually (rooms / beds / suites)',sharedOccupied:'Shared space occupied',noMatchingResources:'No matching rooms or beds.',holdExplanation:'Unassigned reservations already consume internal capacity. Dashed holds are not extra availability.',stayInfo:'Accommodation',nights:'nights',email:'Email',phone:'Phone',country:'Country / region',guestLanguage:'Guest language',channelOrderId:'Channel reference (manual)',channelNotes:'Channel notes (manual)',specialColor:'Reservation color',peach:'Peach',blue:'Rose',green:'Green',violet:'Violet',createdAt:'Created',createdBy:'Operator',lockRoom:'Lock room',unlockRoom:'Unlock room',billInfo:'Billing',channelInfo:'Channel information',print:'Print current tab',billExplanation:'Accommodation, net payments and deposits are separate. Test records only; no banking or general ledger connection. Cancellation does not refund automatically.',auditLimit:'Visible operations for this stay at this property. Move logs do not represent dated allocation segments.',channelNotConnected:'No channel connection. Source, reference and notes are local records, not proof of synchronization or OTA settlement.',legendExplanation:'Current JOVIAN legend. SmartOrder’s full legend is unverified. Text and borders indicate state; the fill may be customized.',colorExplanation:'Custom color does not change occupancy, payment or inventory state.',windowDays:'Visible days',groupBy:'Group by',physicalRoom:'Physical room',compactRows:'Compact rows',bulkExplanation:'Selected test units only. All changes commit or roll back together. In-house units reject cleaning changes and blocks; fixed reservations are never displaced.',bulkDateExplanation:'Dates apply only to blocks / releases, excluding the end date. Cleaning changes the current state.',markDirty:'Mark dirty',closeRooms:'Block units',openRooms:'Release selected dates',selectAll:'Select all property units',confirmBulk:'Confirm selected test action',bulk_clean:'Bulk cleaning',bulk_block:'Bulk block',bulk_unblock:'Bulk release'},
@@ -3315,7 +3545,7 @@ function runParityQuery({reuse=false}={}){
    'Stay transactions count allocated lines. Summary uses Malaysian transaction days. Details can also select by stay dates. Refunds reduce their respective net amounts. Deposits are separate. Internal transfers are excluded.',
    'Transaksi penginapan dikira mengikut baris agihan. Ringkasan mengikut hari transaksi Malaysia. Butiran boleh ditapis mengikut tarikh tempahan. Pulangan mengurangkan jumlah bersih masing-masing. Deposit diasingkan. Pindahan dalaman dikecualikan.'):
    ['shiftAccrual','managerBusiness','ledgerRecords','accrualOperating','guestBalances'].includes(data.kind)?rateLabel('本页只按已记录营业日选账，交易另列马来西亚自然日；旧交易缺营业日不倒填。权责经营的月累计截至所选结束日，押金独列负债。客账期末=期初+费用−净收款−AR−账单转入，缺日期时仅为已知账项余额。完整住宿账簿页为当前整单快照。班次仅筛选已交班窗口内有时间记录的操作，房晚不凭空分班；接待历史按营业日核对可见记录，同一事件只记一次。未接通实体发卡及外部储值。','This page selects only recorded business dates and separately displays Malaysia transaction days; missing legacy business dates are not inferred. Month-to-date ends on the selected end date; deposits are separate liabilities. Guest closing = opening + charges − net receipts − AR − folio credit, covering known dated items only. Full stay ledger is a current complete snapshot. Shift filters use completed handover windows for timestamped events; nights are not assigned to shifts. Visible reception events are counted once per event on the posted business day. Physical card issuance and external stored value are not connected.','Halaman ini memilih hari perniagaan direkod dan memaparkan hari transaksi Malaysia berasingan; tarikh lama tiada tidak diteka. Jumlah bulanan berakhir pada tarikh akhir dipilih; deposit ialah liabiliti berasingan. Baki akhir = awal + caj − terimaan bersih − AR − kredit folio untuk item bertarikh diketahui. Lejar penuh ialah petikan semasa. Syif menggunakan jendela serahan lengkap bagi rekod bermasa; malam tidak ditugaskan kepada syif. Setiap rekod penerimaan yang dibenarkan dikira sekali pada hari perniagaan direkod. Kad fizikal dan nilai tersimpan luar belum disambung.'):
-   ['housekeepingCalendar','housekeepingList'].includes(data.kind)?rateLabel('计划周转不是任务；未生成派工、检查员或历史清洁状态。','Planned turnover is not a task; no assignments, inspectors or historical cleanliness are inferred.','Pertukaran dirancang bukan tugas; tiada tugasan, pemeriksa atau kebersihan sejarah disimpulkan.'):
+   ['housekeepingCalendar','housekeepingList'].includes(data.kind)?rateLabel('保洁按任务日期统计，检查按马来西亚操作日统计。日历不推断历史脏净。房间检查不代表任务审批。','Tasks follow scheduled dates. Inspections use Malaysian operation dates. No historical cleaning status or task approval is inferred.','Tugas mengikut tarikh yang dijadualkan. Pemeriksaan mengikut tarikh operasi Malaysia. Status kebersihan lalu dan kelulusan tugas tidak diandaikan.'):
    data.kind==='rateHistory'?rateLabel('按受影响房价日筛选；操作时间另列，原快照保留。','Filtered by affected rate date; recorded time is separate and original snapshots remain.','Ditapis mengikut tarikh kadar terjejas; masa rekod berasingan dan petikan asal kekal.'):
    data.kind==='invoice'?rateLabel('完整住宿项费用快照，不按查询区间切割账项；仅内部核对，无税务提交。搜索住宿项编号可查看单项。','Full stay charges, not sliced by query dates; internal review only, no tax submission. Search a stay ID for one invoice.','Caj penuh penginapan, tidak dipotong mengikut julat; semakan dalaman sahaja, tiada penyerahan cukai. Cari ID penginapan untuk satu invois.'):
    data.kind==='salesSummary'?rateLabel('按已记录的预订类型和公司分组；没有业务员归属时不推断。','Groups recorded booking types and companies; salesperson attribution is not inferred.','Kumpulan jenis tempahan dan syarikat direkod; jurujual tidak disimpulkan.'):

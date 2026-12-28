@@ -887,6 +887,55 @@ main td button,dialog td button{white-space:nowrap}
   .room-board-table :is(th,td){padding:9px;font-size:13px}
 }
 
+/* Keep the date columns in the scroll area while the room stays in view. */
+[data-hk-desk]{container-type:inline-size;min-width:0}
+[data-hk-desk] :is(.panel-head,.hk-actions,.hk-summary){display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+[data-hk-desk] .panel-head{justify-content:space-between}
+[data-hk-desk] .panel-head h2{font-size:18px;margin:0}
+[data-hk-desk] :is(.hk-actions button,#hk-start,.row-actions button){min-height:34px;padding:6px 12px;font-size:14px}
+[data-hk-desk] #hk-start{width:auto;min-width:0}
+[data-hk-desk] .hk-summary{font-size:13px;line-height:1.5;margin:14px 0 10px}
+[data-hk-count]{color:var(--brand-link);padding-right:8px;font-size:14px}
+#hk-filter{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px 14px;padding:12px 0;margin-top:12px;border-block:1px solid var(--brand-tint)}
+#hk-filter:has([name=from]){grid-template-columns:repeat(4,minmax(0,1fr))}
+#hk-filter label{display:grid;min-width:0;font-size:13px;margin:0;gap:5px;color:var(--brand-muted)}
+#hk-filter :is(select,input){display:block;height:36px;min-height:36px;padding:5px 8px;min-width:0;width:100%;font-size:14px}
+#hk-filter .hk-actions{align-self:end;justify-content:flex-end;gap:6px}
+#hk-filter .hk-actions button{padding:6px 9px}
+[data-hk-desk] .table-wrap{max-width:100%;max-height:60vh;overflow:auto;border-radius:5px;border:1px solid var(--brand-tint)}
+[data-hk-desk] table{min-width:100%;width:max-content;border-collapse:separate;border-spacing:0}
+[data-hk-desk] table :is(td,th){padding:8px 11px;white-space:nowrap;font-size:14px;text-align:left}
+[data-hk-desk] thead th{position:sticky;top:0;z-index:2;background:var(--brand-soft)}
+[data-hk-desk] table.hk-grid :is(th,td){border-inline-end:1px solid var(--brand-tint);min-width:108px;max-width:164px}
+[data-hk-desk] .hk-grid tr th:first-child{position:sticky;left:0;z-index:1;background:white;font-weight:600}
+[data-hk-desk] .hk-grid thead tr th:first-child{background:var(--brand-soft);z-index:3}
+[data-hk-desk] .hk-grid :is(small,button){display:block;white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+[data-hk-desk] .hk-grid small{font-size:12px}
+[data-hk-desk] .hk-grid [data-hk-span]{display:inline-block;font-weight:500;color:var(--brand-muted);padding-right:4px}
+[data-hk-desk] .hk-grid [data-hk-span=checkout]{color:#8a491c}
+[data-hk-desk] .hk-grid button{font-size:13px;width:100%;min-height:36px;margin:4px 0;padding:4px 6px;text-align:left;border:1px solid transparent}
+[data-hk-desk] .hk-grid button:hover{border-color:var(--brand-primary)}
+[data-hk-desk] .hk-grid button:is(.done,.cancelled){color:var(--brand-muted);background:var(--brand-soft);opacity:1;text-decoration:none}
+[data-hk-desk] .hk-grid button.cancelled{text-decoration:line-through}
+[data-hk-list] tr>:last-child{position:sticky;right:0;box-shadow:-1px 0 var(--brand-tint)}
+[data-hk-list] td:last-child{background:#fff}
+[data-hk-list] td:is([data-hk-assignee],[data-hk-note],[data-hk-consumables],[data-hk-roomtypeid]){white-space:normal;overflow-wrap:anywhere;max-width:180px}
+[data-hk-list] tr:hover>td{background:var(--brand-soft)}
+#hk-preview{max-height:45vh;overflow:auto;margin-bottom:14px}
+#hk-preview [data-hk-candidate]{padding:8px 0;margin:0;border-bottom:1px solid var(--brand-tint)}
+@container (max-width:1040px){
+  #hk-filter{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@container (max-width:690px){
+  #hk-filter,#hk-filter:has([name=from]){grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  #hk-filter .hk-actions button{flex:auto}
+  [data-hk-list] tr>:last-child{position:static}
+  [data-hk-desk] .hk-grid tr th:first-child{min-width:88px;max-width:100px}
+  [data-hk-desk] :is(.hk-actions button,#hk-start,.row-actions button){font-size:13px;padding:6px 9px}
+  [data-hk-desk] .panel-head h2{font-size:16px}
+  [data-hk-desk] .hk-summary{gap:4px}
+}
+
 /* Reuse the current section menu when the desktop rail no longer fits. */
 @media screen and (max-width:760px){
   :root{--header:126px}

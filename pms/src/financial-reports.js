@@ -1,7 +1,7 @@
 import {mealEntitlements,housekeepingTasks} from './demo-store.js';
 import {isBoxed} from './inventory-actions.js';
 import {replayReceivables,commissionPeriod,folioTransferCredit,cashNotes} from './demo-store.js';
-import {localDay,comparisonDay,addDays} from './dashboard.js';
+import {localDay,comparisonDay,addDays,departureDate} from './dashboard.js';
 import {stayDays} from './reservations.js';
 import {rateItemChanged} from './rates.js';
 const validDate=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T00:00:00Z'))&&new Date(d+'T00:00:00Z').toISOString().slice(0,10)===d;
@@ -960,6 +960,47 @@ import {rateAvailability} from './rate-availability.js';
 import {saleResources} from './catalog.js';
 import {folio,directoryEntries,customerLinks,corporateLedger,taxSettings,tourismTaxStatus} from './demo-store.js';
 export const parityKinds=['dailyInventory','futureInventory','housekeepingCalendar','housekeepingList','rateHistory','customerDetails','revenueSummary','transactionSummary','channelSummary','salesSummary','accommodationSummary','quickNoteSummary','invoice','mealRedemption','mealSummary','holidays','inspections','failedReservations','shiftAccrual','managerBusiness','ledgerRecords','accrualOperating','guestBalances','transactionDetail','customerProfiles','quickEntries','hourlyReservations','corporateTopups','corporateDeductions','financeChanges','cashNoteDetail','taxDetail'];
+function housekeepingRows(state,q,stays,days){
+ const calendar=q.kind==='housekeepingCalendar';
+ const units=saleResources(state,q.propertyId).filter(r=>
+   (!q.roomTypeId||r.roomTypeId===q.roomTypeId)&&(!q.resourceId||r.id===q.resourceId));
+ // The list has one row per unit for the entire window. The calendar has one
+ // per unit and day. Choose the current task version before filtering its date.
+ const entries=new Map();
+ const key=(id,date)=>calendar?date+'|'+id:id;
+ const entry=(id,date)=>{
+   const k=key(id,date);
+   if(!entries.has(k))entries.set(k,{tasks:[],arrivals:0,departures:0});
+   return entries.get(k);
+ };
+ for(const task of housekeepingTasks(state,q.propertyId)){
+   if(inRange(task.date,q))entry(task.resourceId,task.date).tasks.push(task);
+ }
+ for(const check of state.operationsHistory||[]){
+   if(check.propertyId!==q.propertyId||check.type!=='inspection_record'||!check.at)continue;
+   const date=localDay(check.at);
+   if(!inRange(date,q))continue;
+   const row=entry(check.resourceId,date);
+   if(!row.inspection||Date.parse(check.at)>=Date.parse(row.inspection.at))row.inspection=check;
+ }
+ if(calendar)for(const stay of stays){
+   if(!stay.resourceId||isBoxed(stay)||stay.status==='cancelled')continue;
+   const end=departureDate(stay);
+   if(inRange(stay.start,q))entry(roomAt(stay,stay.start),stay.start).arrivals++;
+   if(inRange(end,q))entry(roomAt(stay,end),end).departures++;
+ }
+ const rows=[];
+ for(const date of calendar?days:[''])for(const r of units){
+   const {tasks=[],inspection,arrivals=0,departures=0}=entries.get(key(r.id,date))||{};
+   rows.push({date,roomTypeId:r.roomTypeId,resourceId:r.id,cleaning:calendar?'':r.cleaning||'',
+     arrivals:calendar?arrivals:'',departures:calendar?departures:'',
+     tasks:tasks.map(t=>t.taskId+':'+t.status).join(' / '),
+     assignees:[...new Set(tasks.map(t=>t.assignee).filter(Boolean))].join(' / '),
+     lastInspection:inspection?.at||'',inspectionPassed:inspection?inspection.results.every(i=>i.passed):''});
+ }
+ return rows;
+}
+
 export function parityReport(state,q){
  const orders=scope(state,q);
  if(!parityKinds.includes(q.kind))throw Error('report_input');
@@ -969,7 +1010,9 @@ export function parityReport(state,q){
  for(const key of ['createdFrom','createdTo','completedFrom','completedTo'])if(q[key]&&!validDate(q[key]))throw Error('report_input');
  if(q.createdFrom&&q.createdTo&&q.createdFrom>q.createdTo||q.completedFrom&&q.completedTo&&q.completedFrom>q.completedTo)throw Error('report_input');
  const links=customerLinks(state,q.propertyId);
- const selected=orders.filter(o=>(!q.roomTypeId||o.roomTypeId===q.roomTypeId)&&(!q.status||!['revenueSummary','transactionSummary','channelSummary','salesSummary','accommodationSummary','financeChanges','ledgerRecords','customerProfiles','hourlyReservations','transactionDetail','quickEntries','managerBusiness','shiftAccrual'].includes(q.kind)||o.status===q.status)&&(!q.resourceId||o.resourceId===q.resourceId)&&(!q.planCode||o.ratePlanCode===q.planCode)&&(!q.customerId||links.get(o.id)===q.customerId)&&(!q.createdFrom||localDay(o.createdAt)>=q.createdFrom)&&(!q.createdTo||!!o.createdAt&&localDay(o.createdAt)<=q.createdTo)&&(!q.completedFrom||!!o.completedAt&&localDay(o.completedAt)>=q.completedFrom)&&(!q.completedTo||!!o.completedAt&&localDay(o.completedAt)<=q.completedTo));
+ // Turnover filters by the unit on the event day, not the final room of a moved stay.
+ const turnover=q.kind==='housekeepingCalendar'||q.kind==='housekeepingList';
+ const selected=orders.filter(o=>(turnover||!q.roomTypeId||o.roomTypeId===q.roomTypeId)&&(!q.status||!['revenueSummary','transactionSummary','channelSummary','salesSummary','accommodationSummary','financeChanges','ledgerRecords','customerProfiles','hourlyReservations','transactionDetail','quickEntries','managerBusiness','shiftAccrual'].includes(q.kind)||o.status===q.status)&&(turnover||!q.resourceId||o.resourceId===q.resourceId)&&(!q.planCode||o.ratePlanCode===q.planCode)&&(!q.customerId||links.get(o.id)===q.customerId)&&(!q.createdFrom||localDay(o.createdAt)>=q.createdFrom)&&(!q.createdTo||!!o.createdAt&&localDay(o.createdAt)<=q.createdTo)&&(!q.completedFrom||!!o.completedAt&&localDay(o.completedAt)>=q.completedFrom)&&(!q.completedTo||!!o.completedAt&&localDay(o.completedAt)<=q.completedTo));
  const allSource=!q.source||q.source==='all';
  let columns=[],rows=[],unallocated=0;
  if(['dailyInventory','futureInventory'].includes(q.kind)){
@@ -986,14 +1029,10 @@ export function parityReport(state,q){
    const units=list=>new Set(list.map(o=>o.resourceId||o.id)).size;
    rows.push({date,roomTypeId:type.id,productId:type.productId,capacity:resources.length,sellable:resources.filter(r=>!blocked(r,'maintenance')&&!blocked(r,'out_of_service')&&!shared.includes(r)).length,occupied:units(active),staying:units(active.filter(o=>o.end!==date)),departing:stays.filter(o=>!isBoxed(o)&&o.status!=='cancelled'&&o.end===date).length,arriving:stays.filter(o=>occupiesInventory(o)&&o.start===date).length,unassigned:active.filter(o=>!o.resourceId).length,boxed:stays.filter(o=>isBoxed(o)&&o.start<=date&&o.end>date).length,cancelled:stays.filter(o=>o.status==='cancelled'&&o.start<=date&&o.end>date).length,hold:resources.filter(r=>blocked(r,'hold')).length,maintenance:resources.filter(r=>blocked(r,'maintenance')).length,outOfService:resources.filter(r=>blocked(r,'out_of_service')).length,linkedClosed:shared.length,clean:resources.filter(r=>r.cleaning==='clean').length,dirty:resources.filter(r=>r.cleaning==='dirty').length,available:rateAvailability(state,q.propertyId,type.id,date,q.businessDate),channelOccupied:allSource?units(active):units(active.filter(o=>o.source===q.source))});
   }
- }else if(['housekeepingCalendar','housekeepingList'].includes(q.kind)){
+ }else if(turnover){
   if(!allSource)throw Error('report_input');
   columns=['date','roomTypeId','resourceId','cleaning','arrivals','departures','tasks','assignees','lastInspection','inspectionPassed'];
-  for(const date of q.kind==='housekeepingList'?['']:days)for(const r of saleResources(state,q.propertyId).filter(r=>!q.roomTypeId||r.roomTypeId===q.roomTypeId)){
-   const stays=selected.filter(o=>o.resourceId===r.id&&!isBoxed(o)&&o.status!=='cancelled');
-   const tasks=housekeepingTasks(state,q.propertyId).filter(t=>t.resourceId===r.id&&(!date||t.date===date)),inspection=(state.operationsHistory||[]).filter(i=>i.propertyId===q.propertyId&&i.resourceId===r.id&&i.type==='inspection_record'&&(!date||i.businessDate===date)).at(-1);
-   rows.push({date,roomTypeId:r.roomTypeId,resourceId:r.id,cleaning:date?'':r.cleaning||'',arrivals:date?stays.filter(o=>o.start===date).length:'',departures:date?stays.filter(o=>o.end===date).length:'',tasks:tasks.map(t=>t.taskId+':'+t.status).join(' / '),assignees:[...new Set(tasks.map(t=>t.assignee).filter(Boolean))].join(' / '),lastInspection:inspection?.at||'',inspectionPassed:inspection?inspection.results.every(i=>i.passed):''});
-  }
+  rows=housekeepingRows(state,q,selected,days);
  }else if(q.kind==='rateHistory'){
   if((q.operationFrom&&!validDate(q.operationFrom))||(q.operationTo&&!validDate(q.operationTo))||
      (q.operationFrom&&q.operationTo&&q.operationFrom>q.operationTo)||

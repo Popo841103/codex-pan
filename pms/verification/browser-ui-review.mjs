@@ -316,6 +316,12 @@ try{
   post({type:'corporate_topup_refund',corporateId,method:'bank',amount:2000});
   const itemId=entry('noteItem',{name:'TEST income',direction:'income',active:true});
   post({type:'cash_note',itemId,direction:'income',amount:600,method:'cash',date:today});
+  const hkId=post({type:'housekeeping_task',taskType:'checkout',resourceId:'TEST-KL-R1',
+    status:'open',date:today,note:'TEST checkout',assignee:user.username}).id;
+  const nextClean=post({type:'housekeeping_task',taskType:'stayover',resourceId:'TEST-KL-R2',
+    status:'open',date:today,note:'TEST turnover',assignee:''}).id;
+  post({type:'housekeeping_task',taskId:nextClean,taskType:'stayover',resourceId:'TEST-KL-R2',
+    status:'in_progress',date:today,note:'TEST turnover',assignee:''});
   const insert=store.db.prepare('INSERT INTO audit VALUES(?,?,?,?,?,?,?)');
   const revision=store.read(user).revisions[propertyId],now=new Date().toISOString();
   for(let i=0;i<505;i++)insert.run('synthetic-tail-'+i,propertyId,user.id,'memo_save',now,revision,'{}');
@@ -348,6 +354,41 @@ try{
   await click('#detail-tab-audit');
   await page.locator('[data-stay-audit] tr').first().waitFor({state:'visible'});
   assert(kinds.includes('stay'));
+  await click('#detail-close');
+  await click('#global-nav [data-view=calendar]');
+  await click('#nav [data-view=hkCalendar]');
+  await page.locator('[data-hk-day]').first().waitFor();
+  await fits('[data-hk-desk]');await fits('#hk-filter');
+  assert.equal(await page.locator('[data-hk-day]').count(),14);
+  assert.equal(await page.locator('[data-hk-day]').first().getAttribute('data-pending'),'2');
+  await shot('housekeeping-grid','.hk-grid');
+  await page.setViewportSize({width:390,height:844});
+  await fits('[data-hk-desk]');await fits('#hk-filter');
+  await shot('mobile-housekeeping-grid','[data-hk-desk]');
+  await click('[data-hk-open="'+hkId+'"]');
+  assert.equal(await page.locator('[data-hk-row]').count(),1);
+  await click('[data-hk-reset]');
+  assert.equal(await page.locator('[data-hk-row]').count(),2);
+  await fits('[data-hk-desk]');await fits('#hk-filter');
+  await shot('mobile-housekeeping-list','[data-hk-list]');
+  await page.setViewportSize({width:1440,height:940});
+  await shot('housekeeping-list','[data-hk-list]');
+  await page.fill('#hk-filter [name=assignee]','synthetic');
+  assert(await page.locator('[data-hk-csv]').isDisabled());
+  await click('#hk-filter [type=submit]');
+  assert.equal(await page.locator('[data-hk-row]').count(),1);
+  await click('[data-hk-assign="'+hkId+'"]');
+  assert.equal(await page.locator('#hk-assign [name=assignee]').inputValue(),user.username);
+  await click('#utility-close');
+  await click('[data-hk-reset]');
+  await click('[data-hk-generate]');
+  await page.locator('#hk-gen [name=date]').fill(addDays(today,2));
+  await page.locator('#hk-gen [name=date]').dispatchEvent('change');
+  assert.match(await page.locator('#hk-preview').textContent(),/R08/);
+  assert.doesNotMatch(await page.locator('#hk-preview').textContent(),/TEST Overview/);
+  await click('#utility-close');
+  assert.deepEqual(store.read(user).operationsHistory,snapshot.operationsHistory);
+  console.log('Housekeeping list, date matrix, filtered assignment and private generation preview passed');
   assert.deepEqual(store.read(user).revisions,snapshot.revisions);
   assert.deepEqual(store.read(user).orders,snapshot.orders);
   assert.deepEqual(errors,[]);

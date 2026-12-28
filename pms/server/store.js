@@ -1,6 +1,6 @@
 import { propertyOpsStatus } from '../src/ops-status.js';
 import { hotelLedgerExport, LedgerInputError } from '../src/hotel-ledger.js';
-import {smartLockActions,wholeDeskAction} from '../src/demo-store.js';
+import {smartLockActions,wholeDeskAction,housekeepingTasks} from '../src/demo-store.js';
 import {SelfCheckin,checkinPermissions} from './self-checkin.js';
 import {GuestMessages,guestPermissions} from './guest-messages.js';
 import {SupportDesk,supportPermissions} from './support.js';
@@ -55,6 +55,9 @@ function roomScopeView(body,propertyId,scope){
   const ownedIds=(collection,type)=>new Set(local(collection).filter(r=>r.type===type&&allowedRef(r)).map(r=>r.id));
   const notes=new Set(local('operationsHistory').filter(r=>r.type==='cash_note'&&resources.has(r.resourceId)&&allowedRef(r)).map(r=>r.id));
   const imports=ownedIds('deskHistory','ical_import');
+  // Resolve a task's current room before projecting its history. Otherwise a
+  // move out of scope makes the last visible version look actionable again.
+  const tasks=new Set(housekeepingTasks(body,propertyId).filter(r=>resources.has(r.resourceId)).map(r=>r.taskId));
   // Scope follows the latest explicit link per stay, including unlinks. Names,
   // previous links and payment references never grant access to a profile.
   function currentLinks(collection,type,key){
@@ -74,6 +77,7 @@ function roomScopeView(body,propertyId,scope){
       profiles.set(row.entryId,row.id);
   }
   function history(row){
+    if(row.type==='housekeeping_task'&&(!tasks.has(row.taskId)||!resources.has(row.resourceId)))return null;
     if(row.type==='cash_note'&&!notes.has(row.id))return null;
     if(!allowedRef(row)||row.type==='cash_note_void'&&!notes.has(row.noteId)||row.type==='ical_revoke'&&!imports.has(row.importId))return null;
     if(row.type==='corporate_topup'||row.type==='corporate_topup_refund')return null;
@@ -1778,7 +1782,6 @@ export class Store {
       if(batchAdmin.includes(command.type)&&rowUser.role!=='admin')error(403,'forbidden');
       // 转为本地订单前必须先关掉自动同步，否则下一轮又会把 SmartOrder 的新单写进来。
       if(command.type==='external_release'&&this.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='smartorder_config'").get()&&this.db.prepare('SELECT 1 FROM smartorder_config WHERE property_id=? AND enabled=1').get(propertyId))error(409,'sync_enabled');
-      if(command.type==='housekeeping_task'&&command.assignee&&!this.db.prepare('SELECT 1 FROM users u JOIN user_properties p ON p.user_id=u.id WHERE u.username=? AND p.property_id=? AND u.active=1').get(command.assignee,propertyId))error(400,'scope');
       if(['notice_scope_save','notice_send'].includes(command.type)){const account=command.username||command.recipient;if(account&&!this.db.prepare('SELECT 1 FROM users u JOIN user_properties p ON p.user_id=u.id WHERE u.username=? AND p.property_id=? AND u.active=1').get(account,propertyId))error(400,'scope');}
       if(command.type==='commission_save'&&command.correction===true&&!allowed.includes('commission_close_month'))error(403,'forbidden');
       if(command.type==='create_reservation'&&command.mode==='checkin'&&!allowed.includes('checkin'))error(403,'forbidden');
@@ -1796,6 +1799,24 @@ export class Store {
       const cmd={...command,id:randomUUID(),at:new Date().toISOString(),actor:rowUser.username};
       const before=upgradeCatalog(JSON.parse(row.body));
 
+      if(cmd.type==='housekeeping_task'){
+        // Task events do not mutate room records. Check both sides of a move
+        // explicitly, after receipt replay and against this property's revision.
+        const unit=id=>before.resources.find(r=>r.propertyId===propertyId&&r.id===id);
+        const target=unit(cmd.resourceId);
+        if(scope){
+          const saved=cmd.taskId&&housekeepingTasks(before,propertyId).find(t=>t.taskId===cmd.taskId);
+          if(saved&&!scope.has(unit(saved.resourceId)?.roomTypeId)||target&&!scope.has(target.roomTypeId))
+            error(403,'room_type_scope');
+        }
+        if(cmd.assignee){
+          if(typeof cmd.assignee!=='string')error(400,'input');
+          const cleaner=this.db.prepare('SELECT id,role FROM users WHERE username=? AND active=1').get(cmd.assignee);
+          if(!cleaner||!this.permissionsFor(cleaner,propertyId).includes('clean'))error(400,'scope');
+          const types=this.roomTypeScope(cleaner,propertyId);
+          if(types&&!types.has(target?.roomTypeId))error(400,'scope');
+        }
+      }
       if(scope&&['cash_note','cash_note_void'].includes(cmd.type)){
         const note=cmd.type==='cash_note'?cmd:(before.operationsHistory||[]).find(r=>
           r.propertyId===propertyId&&r.type==='cash_note'&&r.id===cmd.noteId);
