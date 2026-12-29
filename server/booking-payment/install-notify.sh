@@ -7,7 +7,7 @@ SRC=$(cd "$(dirname "$0")" && pwd)
 LIVE=${COHUB_BOOKING_DIR:-/var/www/cohub/booking}
 CONF=${COHUB_NOTIFY_CONF:-/etc/cohub/notify.php}
 BACKUPS=${COHUB_BACKUP_DIR:-/var/backups/cohub}
-BASE=fa8112f   # version installed on 2026-12-29
+BASES=(fa8112f 154d1ee)   # installed on 2026-12-29, then the first version with notices
 FILES=(payment.php notifications.php webhook.php mailer.php catalogue-names.json)
 
 [[ -f $LIVE/config.php && -d $LIVE/orders ]] || { echo "STOP: $LIVE is not the booking backend"; exit 1; }
@@ -18,8 +18,11 @@ for f in "${FILES[@]}"; do [[ $f != *.php ]] || php -l "$SRC/$f" >/dev/null; don
 # Stop if someone edited the live files after that version.
 for f in payment.php notifications.php webhook.php; do
   cmp -s "$LIVE/$f" "$SRC/$f" && continue
-  git -C "$SRC" show "$BASE:server/booking-payment/$f" | cmp -s - "$LIVE/$f" ||
-    { echo "STOP: live $f differs from the repository. Nothing was changed."; exit 1; }
+  known=
+  for base in "${BASES[@]}"; do
+    git -C "$SRC" show "$base:server/booking-payment/$f" | cmp -s - "$LIVE/$f" && known=1
+  done
+  [[ $known ]] || { echo "STOP: live $f differs from the repository. Nothing was changed."; exit 1; }
 done
 
 OWNER=$(stat -c %U "$LIVE/orders")
