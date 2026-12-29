@@ -59,6 +59,11 @@ function orderDetails(array $post, array $settings): array {
          'description'=>"$roomName × $qty, $checkin – $checkout"];
 }
 
+// Drinks from the beer range stay pickup only until the licence and the age check at the door are settled.
+function isDeliverable(string $productId): bool {
+    return str_starts_with($productId,'coffee-');
+}
+
 function checkout(array $post, array $settings, string $dir, callable $request): string {
     $order = orderDetails($post, $settings);
     if (($settings['currency'] ?? '') !== 'MYR' || $order['cents'] <= 0 || !is_writable($dir)) {
@@ -70,7 +75,8 @@ function checkout(array $post, array $settings, string $dir, callable $request):
                'created'=>date('c'), 'status'=>'pending_payment'];
     // The hosted page is all the shopper sees around payment, so it carries the pickup details.
     $pickup = $order['type'] === 'shop' ? ' · Self-pickup every day 8:45 am – 10:00 pm at CO-HUB, 38B Jalan Berangan, '
-        .'Bukit Bintang, 50200 Kuala Lumpur. Show your payment confirmation. Delivery not included.' : '';
+        .'Bukit Bintang, 50200 Kuala Lumpur. Show your payment confirmation. '
+        .(isDeliverable($order['product_id']) ? 'Lalamove delivery: WhatsApp +60 17-849 7319, fee paid separately.' : 'Delivery not included.') : '';
     [$code,$link] = $request('POST', '/api/v1/pa/payment_links/create', [
         'reusable'=>false, 'title'=>'CO-HUB '.$order['type'].' — '.$ref, 'description'=>$order['description'].$pickup,
         'amount'=>$order['cents']/100, 'currency'=>'MYR', 'reference'=>$ref,
