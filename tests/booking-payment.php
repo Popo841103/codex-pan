@@ -26,7 +26,7 @@ $deliver = function ($data,$type='payment_link.paid',$age=0) use ($secret,$dir,$
     return receivePayment($body,$ts,hash_hmac('sha256',$ts.$body,$secret),$secret,$dir,$request,$notify);
 };
 $shop = ['currency'=>'MYR','shopPaymentsOpen'=>true];
-$beer = ['product_id'=>'beer-01','format'=>'case','qty'=>'2','amount'=>'0.01','currency'=>'USD'];
+$beer = ['age_confirmed'=>'1','product_id'=>'beer-01','format'=>'case','qty'=>'2','amount'=>'0.01','currency'=>'USD'];
 $stay = ['room_code'=>'CAP1','qty'=>'1','checkin'=>'2099-01-01','checkout'=>'2099-01-02',
          'guest_name'=>'Test','guest_email'=>'test@example.invalid','guest_phone'=>'123'];
 $settings = $shop + ['roomNames'=>['CAP1'=>'Single-level capsule'],'rates'=>['CAP1'=>1],'roomMaxQty'=>['CAP1'=>1]];
@@ -46,6 +46,12 @@ try {
     $reject(['product_id'=>'beer-34']+$beer,$shop);
     $reject(['product_id'=>'coffee-05','format'=>'250g']+$beer,$shop);
     foreach (['0','1.5','1000','-1','2x',[]] as $q) $reject(['qty'=>$q]+$beer,$shop);
+    $young = array_diff_key($beer,['age_confirmed'=>1]);
+    foreach (['beer-01','beer-34','beer-36'] as $id) $reject(['product_id'=>$id,'format'=>'single']+$young,$shop);
+    foreach (['0','true',['1']] as $value) $reject(['age_confirmed'=>$value]+$beer,$shop);
+    foreach ([['beer-37','single'],['coffee-01','1kg']] as [$id,$unit]) {
+        check(orderDetails(['product_id'=>$id,'format'=>$unit]+$young,$shop)['age_confirmed'] === false,'No alcohol');
+    }
     check(!$links && !glob($dir.'/*'),'Rejected orders had side effects');
     foreach ([['beer-01','case',540],['beer-01','single',48],['beer-34','single',536],
               ['coffee-01','1kg',312],['coffee-02','250g',84],['coffee-05','box10',80]] as [$id,$unit,$total]) {

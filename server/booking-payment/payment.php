@@ -20,7 +20,10 @@ function orderDetails(array $post, array $settings): array {
         $catalogue = json_decode(file_get_contents(__DIR__.'/catalogue.json'), true, 512, JSON_THROW_ON_ERROR);
         $unit = is_string($id) && is_string($format) ? ($catalogue[$id][$format] ?? null) : null;
         if (!is_int($unit) || $unit <= 0) throw new DomainException('Unlisted option');
-        return ['type'=>'shop', 'product_id'=>$id, 'format'=>$format, 'qty'=>$qty,
+        // Only coffee and the alcohol-free soda may be sold without the buyer confirming they are 21 or older.
+        $adult = !str_starts_with($id,'coffee-') && $id !== 'beer-37';
+        if ($adult && ($post['age_confirmed'] ?? '') !== '1') throw new DomainException('Age not confirmed');
+        return ['type'=>'shop', 'age_confirmed'=>$adult, 'product_id'=>$id, 'format'=>$format, 'qty'=>$qty,
                 'unit_cents'=>$unit, 'cents'=>$unit * $qty, 'description'=>"$id / $format × $qty"];
     }
 

@@ -44,9 +44,17 @@ const origin = 'https://draft.invalid';
       await page.locator(beer?'.add-unit':'.coffee-unit').first().selectOption(format);
       await page.locator(beer?'.add-qty':'.coffee-qty').first().fill('2');
       assert.ok((await pay.innerText()).includes(beer?'RM 48.00':'RM 312.00'));
+      assert.equal(await page.locator('.shop-age:visible').count(),beer?33:0);
+      if (beer) {
+        const before = requests.length;
+        await pay.click();
+        await page.waitForTimeout(200);
+        assert.equal(requests.length,before);
+        await page.locator('.shop-age input').first().check();
+      }
       await pay.click();
       await page.locator('.shop-error').first().waitFor({state:'visible'});
-      assert.deepEqual(requests.at(-1),{product_id:kind+'-01',format,qty:'2'});
+      assert.deepEqual(requests.at(-1),{product_id:kind+'-01',format,qty:'2',...(beer && {age_confirmed:'1'})});
       await page.selectOption('#language','fr');
       await page.waitForFunction(()=>document.querySelector('.shop-pay').textContent.includes('Payer avec'));
       await page.selectOption('#language','zh');
