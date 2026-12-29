@@ -5,7 +5,7 @@
 
 ## 基本信息
 建议名称：CO-HUB Hostel & Café。提交前须与真实门头和公开使用名称一致，用户已确认门头为CO-HUB Hostel & Café；不添加“市中心”“最佳”等关键词。
-地址：38B Jalan Nagasari, Bukit Bintang, Wilayah Persekutuan, Kuala Lumpur 50200, Malaysia。
+地址：38B Jalan Berangan, Bukit Bintang, 50200 Kuala Lumpur。
 电话／WhatsApp：+60 17-849 7319。
 网站：https://cohub.jovianhome.com/。
 联系邮箱：cohubcom@gmail.com（如平台提供相应字段）。

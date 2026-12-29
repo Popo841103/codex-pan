@@ -3,7 +3,7 @@
 Update the existing listing currently called “cohub youth hostel&cafe”. Do not create a duplicate listing. These details have been prepared but have not been submitted to Google by the assistant.
 
 - Business name: CO-HUB Hostel & Café
-- Address: 38B Jalan Nagasari, Bukit Bintang, Wilayah Persekutuan, Kuala Lumpur 50200, Malaysia
+- Address: 38B Jalan Berangan, Bukit Bintang, 50200 Kuala Lumpur
 - Phone / WhatsApp: +60 17-849 7319
 - Website: https://cohub.jovianhome.com/
 - Email: cohubcom@gmail.com

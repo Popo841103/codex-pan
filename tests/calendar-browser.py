@@ -7,7 +7,7 @@ base='http://127.0.0.1:8000/'
 project='https://qwdhiwghyclpkzwavhjf.supabase.co'
 now=datetime.now(timezone(timedelta(hours=8)))
 start=now.replace(hour=23,minute=0,second=0,microsecond=0)+timedelta(days=1)
-event=dict(id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',title='<img src=x onerror=alert(1)>',title_zh='测试咖啡活动',description='Description <script>alert(1)</script>',starts_at=start.isoformat(),ends_at=(start+timedelta(hours=2)).isoformat(),location='38B Jalan Nagasari',category='coffee',language='English',fee_details='Free',capacity=5,status='approved')
+event=dict(id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',title='<img src=x onerror=alert(1)>',title_zh='测试咖啡活动',description='Description <script>alert(1)</script>',starts_at=start.isoformat(),ends_at=(start+timedelta(hours=2)).isoformat(),location='38B Jalan Berangan',category='coffee',language='English',fee_details='Free',capacity=5,status='approved')
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
  page=b.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
