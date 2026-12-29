@@ -97,7 +97,8 @@ function sendReceipts(array $order, string $team, callable $send, callable $cont
         $lines = ['COHUB 官网收到一笔付款。', '', "商品：$item", '数量：'.$order['qty'], "金额：$total",
             '付款时间：'.(new DateTimeImmutable($order['paid_at']))->setTimezone(new DateTimeZone('Asia/Kuala_Lumpur'))->format('Y-m-d H:i').'（吉隆坡）',
             '', '客人：'.($who['name'] ?? '未取到'), '电话：'.($who['phone'] ?? '未取到，请在 Airwallex 按订单号查看'),
-            '邮箱：'.($who['email'] ?? '未取到'), '', "订单号：$ref", '', '请联系客人安排交付。'];
+            '邮箱：'.($who['email'] ?? '未取到'), '', "订单号：$ref", '',
+            $shop ? '交付方式：客人到店自取（每天 8:45–22:00，38B Jalan Berangan）。请先备货；取酒时核对年满 21 岁。' : '请联系客人安排交付。'];
         if ($send($team,"新付款 $total · $item × ".$order['qty'],implode("\n",$lines))) $done[] = 'team';
     }
     $guest = !$shop && filter_var($order['email'],FILTER_VALIDATE_EMAIL);

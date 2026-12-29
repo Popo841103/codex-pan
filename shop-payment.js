@@ -23,12 +23,18 @@
     const error = document.createElement('div');
     error.className = 'shop-error';
     error.setAttribute('role', 'status');
-    card.append(button, error);
+    const pickup = document.createElement('a');
+    pickup.href = '#pickup';
+    pickup.className = 'shop-pickup';
+    card.append(button, error, pickup);
     function render() {
       const amount = price(product, unit.value);
       button.hidden = !(Number.isFinite(amount) && amount > 0);
       const total = qty.value && qty.validity.valid ? ' · RM ' + (amount * qty.valueAsNumber).toFixed(2) : '';
       button.textContent = local('Pay with Airwallex','使用 Airwallex 付款','Bayar dengan Airwallex') + total;
+      pickup.hidden = button.hidden;
+      pickup.textContent = local('Self-pickup, every day 8:45 am – 10:00 pm. See details',
+        '到店自取，每天 8:45–22:00，查看说明','Ambil sendiri, setiap hari 8:45 pagi – 10:00 malam. Lihat butiran');
       if (error.textContent) error.textContent = unavailable();
     }
     qty.required = true;
