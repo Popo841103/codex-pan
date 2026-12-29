@@ -9,6 +9,8 @@ class Element {
   listeners = {};
   addEventListener(name,fn) { (this.listeners[name] ??= []).push(fn); }
   setAttribute() {}
+  append(...children) { this.children = children; }
+  reportValidity() { return !!this.checked; }
   async emit(name) { for (const fn of this.listeners[name] || []) await fn(); }
 }
 async function test(kind) {
@@ -23,7 +25,7 @@ async function test(kind) {
     unit.value = Object.keys(catalogue[product.id] || {single:0})[0];
     Object.assign(qty,{value:'3',valueAsNumber:3,validity:{valid:true},reportValidity:()=>qty.validity.valid});
     return {dataset:{product:product.id},unit,qty,querySelector:q=>q.includes('unit')?unit:qty,
-      append(button,error){Object.assign(this,{button,error});}};
+      append(...nodes){if(nodes.length===1)[this.agreed]=nodes[0].children;else [this.button,this.error]=nodes;}};
   });
   const document = {querySelectorAll:()=>cards,createElement:()=>new Element(),querySelector:()=>language};
   const requests = [];
@@ -39,13 +41,21 @@ async function test(kind) {
   for (const card of cards) {
     const id = card.dataset.product;
     if (!catalogue[id]) {assert.equal(card.button,undefined);continue;}
+    const adult = kind === 'beer' && Number(products.find(p=>p.id===id).abv) !== 0;
+    assert.equal(!!card.agreed,adult,id);
+    if (adult) {
+      const before = requests.length;
+      await card.button.emit('click');
+      assert.equal(requests.length,before,'Unconfirmed age must not reach payment');
+      card.agreed.checked = true;
+    }
     for (const [format,cents] of Object.entries(catalogue[id])) {
       card.unit.value = format;
       await card.unit.emit('change');
       assert.equal(card.button.hidden,false);
       assert.ok(card.button.textContent.endsWith('RM '+(3*cents/100).toFixed(2)));
       await card.button.emit('click');
-      assert.deepEqual(requests.at(-1),{product_id:id,format,qty:'3'});
+      assert.deepEqual(requests.at(-1),{product_id:id,format,qty:'3',...(adult && {age_confirmed:'1'})});
       assert.equal(card.button.disabled,false);
       assert.match(card.error.textContent,/enquiry cart/);
     }
@@ -72,7 +82,7 @@ async function test(kind) {
   for(const file of fs.readdirSync(require('node:path').join(__dirname,'..')).filter(name=>/^locale-.*json$/.test(name))) {
     const messages = JSON.parse(read(file));
     for (const key of ['Pay with Airwallex','Payment unavailable. Please use the enquiry cart.',
-                       'Payment received','Awaiting payment confirmation']) assert.ok(messages[key],file);
+                       'Payment received','Awaiting payment confirmation','I am 21 or older. This is required to buy alcohol.']) assert.ok(messages[key],file);
   }
   console.log('PASS closed stay markup, 76 checkout formats and payloads, error handling and translations');
 })().catch(error=>{console.error(error);process.exitCode=1;});

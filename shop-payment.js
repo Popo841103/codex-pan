@@ -26,13 +26,28 @@
     const pickup = document.createElement('a');
     pickup.href = '#pickup';
     pickup.className = 'shop-pickup';
+    // Everything containing alcohol needs the shopper's own age confirmation. payment.php checks it again.
+    const adult = beer && Number(product.abv) !== 0;
+    const age = document.createElement('label');
+    const agreed = document.createElement('input');
+    const ageText = document.createElement('span');
+    age.className = 'shop-age';
+    agreed.type = 'checkbox';
+    agreed.required = true;
+    agreed.autocomplete = 'off';
+    if (adult) {
+      age.append(agreed, ageText);
+      card.append(age);
+    }
     card.append(button, error, pickup);
     function render() {
       const amount = price(product, unit.value);
       button.hidden = !(Number.isFinite(amount) && amount > 0);
       const total = qty.value && qty.validity.valid ? ' · RM ' + (amount * qty.valueAsNumber).toFixed(2) : '';
       button.textContent = local('Pay with Airwallex','使用 Airwallex 付款','Bayar dengan Airwallex') + total;
-      pickup.hidden = button.hidden;
+      pickup.hidden = age.hidden = button.hidden;
+      ageText.textContent = local('I am 21 or older. This is required to buy alcohol.',
+        '我已年满 21 岁（购买酒类须确认）','Saya berumur 21 tahun ke atas. Pengesahan ini diperlukan untuk membeli alkohol.');
       pickup.textContent = local('Self-pickup, every day 8:45 am – 10:00 pm. See details',
         '到店自取，每天 8:45–22:00，查看说明','Ambil sendiri, setiap hari 8:45 pagi – 10:00 malam. Lihat butiran');
       if (error.textContent) error.textContent = unavailable();
@@ -43,13 +58,14 @@
     document.querySelector('#language').addEventListener('change', render);
     render();
     button.addEventListener('click', async () => {
-      if (button.hidden || !qty.reportValidity()) return;
+      if (button.hidden || !qty.reportValidity() || (adult && !agreed.reportValidity())) return;
       button.disabled = true;
       error.textContent = '';
       try {
         const response = await fetch('booking/pay.php', {
           method: 'POST', redirect: 'error',
-          body: new URLSearchParams({product_id: id, format: unit.value, qty: qty.value})
+          body: new URLSearchParams({product_id: id, format: unit.value, qty: qty.value,
+            ...(adult && {age_confirmed: '1'})})
         });
         if (!response.ok) throw Error();
         const {url} = await response.json();
