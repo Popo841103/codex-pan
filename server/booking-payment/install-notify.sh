@@ -7,7 +7,7 @@ SRC=$(cd "$(dirname "$0")" && pwd)
 LIVE=${COHUB_BOOKING_DIR:-/var/www/cohub/booking}
 CONF=${COHUB_NOTIFY_CONF:-/etc/cohub/notify.php}
 BACKUPS=${COHUB_BACKUP_DIR:-/var/backups/cohub}
-BASES=(fa8112f 154d1ee cf7dbbc 94e423a)   # installed on 2026-12-29, then later repository versions
+BASES=(fa8112f 154d1ee cf7dbbc 94e423a f1f5b87)   # installed on 2026-12-29, then later repository versions
 FILES=(payment.php notifications.php webhook.php mailer.php catalogue-names.json)
 
 [[ -f $LIVE/config.php && -d $LIVE/orders ]] || { echo "STOP: $LIVE is not the booking backend"; exit 1; }

@@ -8,7 +8,7 @@ Update the existing listing currently called “cohub youth hostel&cafe”. Do n
 - Website: https://cohub.jovianhome.com/
 - Email: cohubcom@gmail.com
 - Instagram: https://www.instagram.com/cohub.kl/
-- Café opening hours: 09:00–23:30, Malaysia time. Confirm the actual opening days and holiday exceptions before entering them.
+- Café opening hours: Tue–Thu and Sun 09:00–21:00 · Fri and Sat 09:00–23:00 · Closed Monday, Malaysia time. Confirm the actual opening days and holiday exceptions before entering them.
 
 ## Current status
 Café, food and craft beer bar are already open. Hostel accommodation is planned to open during Christmas 2026; accommodation bookings are not open yet. The coworking area is not open yet. Do not add Coworking to the current business name, which should match the actual signboard.

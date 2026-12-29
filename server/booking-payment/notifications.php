@@ -99,8 +99,8 @@ function sendReceipts(array $order, string $team, callable $send, callable $cont
             '', '客人：'.($who['name'] ?? '未取到'), '电话：'.($who['phone'] ?? '未取到，请在 Airwallex 按订单号查看'),
             '邮箱：'.($who['email'] ?? '未取到'), '', "订单号：$ref", '',
             !$shop ? '请联系客人安排交付。' : (isDeliverable($order['product_id'])
-                ? '交付方式：客人到店自取（每天 8:45–22:00），或付款后用 WhatsApp 要求 Lalamove 配送。配送先报实际运费，收到运费再叫车；每趟货值不得超过 RM500。'
-                : '交付方式：客人到店自取（每天 8:45–22:00，38B Jalan Berangan）。请先备货；取酒时核对年满 21 岁。')];
+                ? '交付方式：客人到店自取（周二至周四、周日 8:45–21:00，周五、周六 8:45–22:00，周一休息），或付款后用 WhatsApp 要求 Lalamove 配送。配送先报实际运费，收到运费再叫车；每趟货值不得超过 RM500。'
+                : '交付方式：客人到店自取（周二至周四、周日 8:45–21:00，周五、周六 8:45–22:00，周一休息，38B Jalan Berangan）。请先备货；取酒时核对年满 21 岁。')];
         if ($send($team,"新付款 $total · $item × ".$order['qty'],implode("\n",$lines))) $done[] = 'team';
     }
     $guest = !$shop && filter_var($order['email'],FILTER_VALIDATE_EMAIL);
