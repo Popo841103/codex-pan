@@ -74,7 +74,7 @@ function checkout(array $post, array $settings, string $dir, callable $request):
     $order += ['refNo'=>$ref, 'currency'=>'MYR', 'amount'=>number_format($order['cents']/100,2,'.',''),
                'created'=>date('c'), 'status'=>'pending_payment'];
     // The hosted page is all the shopper sees around payment, so it carries the pickup details.
-    $pickup = $order['type'] === 'shop' ? ' · Self-pickup every day 8:45 am – 10:00 pm at CO-HUB, 38B Jalan Berangan, '
+    $pickup = $order['type'] === 'shop' ? ' · Self-pickup Tue–Thu and Sun 8:45 am – 9:00 pm, Fri and Sat 8:45 am – 10:00 pm, closed Monday, at CO-HUB, 38B Jalan Berangan, '
         .'Bukit Bintang, 50200 Kuala Lumpur. Show your payment confirmation. '
         .(isDeliverable($order['product_id']) ? 'Lalamove delivery: WhatsApp +60 17-849 7319, fee paid separately.' : 'Delivery not included.') : '';
     [$code,$link] = $request('POST', '/api/v1/pa/payment_links/create', [

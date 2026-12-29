@@ -31,7 +31,6 @@ const malay = {
 'Coffee, food and craft beer. A place for travellers and neighbours to take a seat and share a moment.':'Kopi, makanan dan bir kraf. Tempat untuk pengembara dan jiran duduk bersama dan menikmati masa santai.',
 'Explore the menu ↗':'Lihat menu ↗',
 '03 / FIND YOUR HUB':'03 / TEMUI KAMI','See you in Kuala Lumpur.':'Jumpa di Kuala Lumpur.',
-'Coffee, food & craft beer · 09:00–23:30 (Malaysia time)':'Kopi, makanan & bir kraf · 09:00–23:30 (waktu Malaysia)',
 'Contact us on WhatsApp ↗':'Hubungi melalui WhatsApp ↗','Get directions ↗':'Dapatkan arah ↗',
 'Mobile check-in is planned. Instructions will be available once accommodation bookings open.':'Daftar masuk melalui telefon dirancang. Panduan akan tersedia apabila tempahan penginapan dibuka.'
 };

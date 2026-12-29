@@ -1,6 +1,6 @@
 # CO-HUB 项目资料（恢复自聊天及线上站点）
 
-品牌CO-HUB，官网定位为吉隆坡 Bukit Bintang 的主题生活社区空间。公司COHUB HOSPITALITY SDN. BHD.，注册号202601036422（1698517-V）。地址38B Jalan Berangan, Bukit Bintang, 50200 Kuala Lumpur, Malaysia。WhatsApp/电话+60 17-849 7319，邮件cohubcom@gmail.com。餐饮09:00–23:30（马来西亚时间）。菜单https://eats.jovianhome.com/menu.html?c=cohubkl，官网不点餐、不支付。
+品牌CO-HUB，官网定位为吉隆坡 Bukit Bintang 的主题生活社区空间。公司COHUB HOSPITALITY SDN. BHD.，注册号202601036422（1698517-V）。地址38B Jalan Berangan, Bukit Bintang, 50200 Kuala Lumpur, Malaysia。WhatsApp/电话+60 17-849 7319，邮件cohubcom@gmail.com。餐饮周二至周四、周日 09:00–21:00 · 周五、周六 09:00–23:00 · 周一休息（马来西亚时间，用户2026-12-29确认；周五、周六收店时间用户说23:00或23:30，暂按23:00）。菜单https://eats.jovianhome.com/menu.html?c=cohubkl，官网不点餐、不支付。
 
 官网https://cohub.jovianhome.com/，Vultr Ubuntu/Caddy，站点目录/var/www/cohub。此前源码未保存在新环境，2026-10-14通过HTTPS恢复了线上HTML/CSS/JS及所有40个页面引用素材。尚未修改线上服务器。
 
@@ -58,7 +58,7 @@ CO-HUB官网通过GitHub Actions40146936228正式更新成功，8项公网文件
 使用用户确认完整地址：38B Jalan Berangan, Bukit Bintang, 50200 Kuala Lumpur。首页与到店指南地址可点击，Google Maps搜索与导航均采用此完整目的地；导航不固定出发地，客人在Google Maps选择出发地或当前位置。Google Maps地址搜索返回HTTP200，但未独立确认CO-HUB商家Place ID／精确入口针点，不声称已核实商家定位，不推定楼层、出口或步行分钟数。
 
 ## 营业状态最新确认（2026-10-25，以此为准）
-用户确认住宿将在2026年圣诞节期间开业，未给确切日期，页面写计划于该期间开业，继续不接受真实预订。餐饮、咖啡与精酿酒吧已经营业，09:00–23:30（马来西亚时间）；移除仅为营业确认而要求先联系到店的旧说明。活动仍兴趣登记。
+用户确认住宿将在2026年圣诞节期间开业，未给确切日期，页面写计划于该期间开业，继续不接受真实预订。餐饮、咖啡与精酿酒吧已经营业，周二至周四、周日 09:00–21:00 · 周五、周六 09:00–23:00 · 周一休息（马来西亚时间，用户2026-12-29确认；周五、周六收店时间用户说23:00或23:30，暂按23:00）；移除仅为营业确认而要求先联系到店的旧说明。活动仍兴趣登记。
 
 ## 首页餐饮图片（2026-10-25）
 用户要求棕色咖啡图块改为有食欲的餐饮照片。采用已提供的assets/coffee/cohub-espresso.jpg咖啡萃取主图，搭配自家公开菜单COHUBKL的dish_46.jpg亚参辣意面和dish_42.jpg可颂炒蛋三明治，原样保存assets/coffee/cohub-cafe-*，无生成或改造产品照片。三语图片说明，点击进入既有餐饮菜单。
