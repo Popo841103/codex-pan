@@ -98,7 +98,9 @@ function sendReceipts(array $order, string $team, callable $send, callable $cont
             '付款时间：'.(new DateTimeImmutable($order['paid_at']))->setTimezone(new DateTimeZone('Asia/Kuala_Lumpur'))->format('Y-m-d H:i').'（吉隆坡）',
             '', '客人：'.($who['name'] ?? '未取到'), '电话：'.($who['phone'] ?? '未取到，请在 Airwallex 按订单号查看'),
             '邮箱：'.($who['email'] ?? '未取到'), '', "订单号：$ref", '',
-            $shop ? '交付方式：客人到店自取（每天 8:45–22:00，38B Jalan Berangan）。请先备货；取酒时核对年满 21 岁。' : '请联系客人安排交付。'];
+            !$shop ? '请联系客人安排交付。' : (isDeliverable($order['product_id'])
+                ? '交付方式：客人到店自取（每天 8:45–22:00），或付款后用 WhatsApp 要求 Lalamove 配送。配送先报实际运费，收到运费再叫车；每趟货值不得超过 RM500。'
+                : '交付方式：客人到店自取（每天 8:45–22:00，38B Jalan Berangan）。请先备货；取酒时核对年满 21 岁。')];
         if ($send($team,"新付款 $total · $item × ".$order['qty'],implode("\n",$lines))) $done[] = 'team';
     }
     $guest = !$shop && filter_var($order['email'],FILTER_VALIDATE_EMAIL);

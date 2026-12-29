@@ -48,8 +48,10 @@
       pickup.hidden = age.hidden = button.hidden;
       ageText.textContent = local('I am 21 or older. This is required to buy alcohol.',
         '我已年满 21 岁（购买酒类须确认）','Saya berumur 21 tahun ke atas. Pengesahan ini diperlukan untuk membeli alkohol.');
-      pickup.textContent = local('Self-pickup, every day 8:45 am – 10:00 pm. See details',
-        '到店自取，每天 8:45–22:00，查看说明','Ambil sendiri, setiap hari 8:45 pagi – 10:00 malam. Lihat butiran');
+      pickup.textContent = beer ? local('Self-pickup, every day 8:45 am – 10:00 pm. See details',
+        '到店自取，每天 8:45–22:00，查看说明','Ambil sendiri, setiap hari 8:45 pagi – 10:00 malam. Lihat butiran')
+        : local('Self-pickup or Lalamove delivery. See details','可自取或用 Lalamove 配送，查看说明',
+          'Ambil sendiri atau penghantaran Lalamove. Lihat butiran');
       if (error.textContent) error.textContent = unavailable();
     }
     qty.required = true;

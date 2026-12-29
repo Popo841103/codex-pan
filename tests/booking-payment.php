@@ -59,6 +59,7 @@ try {
         $link = end($links);
         check($link['amount'] == $total && $link['currency'] === 'MYR' && !$link['reusable'],'Wrong link');
         check(str_starts_with($link['reference'],'COHUB-SHOP-'),'Wrong reference');
+        check(str_contains($link['description'],'Lalamove') === str_starts_with($id,'coffee-'),'Delivery only for coffee');
         check(str_contains($link['description'],'8:45 am') && str_contains($link['description'],'38B Jalan Berangan'),'Pickup details');
     }
     $ref = $link['reference'];
