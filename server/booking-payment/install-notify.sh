@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run as root on the website server, from a checkout of cohub-website.
-# Installs only the payment notification files. Never touches config.php or orders/.
+# Installs the payment notification files and payment.php (pickup details on the hosted page). Never touches config.php or orders/.
 set -euo pipefail
 umask 077
 SRC=$(cd "$(dirname "$0")" && pwd)
@@ -8,14 +8,14 @@ LIVE=${COHUB_BOOKING_DIR:-/var/www/cohub/booking}
 CONF=${COHUB_NOTIFY_CONF:-/etc/cohub/notify.php}
 BACKUPS=${COHUB_BACKUP_DIR:-/var/backups/cohub}
 BASE=fa8112f   # version installed on 2026-12-29
-FILES=(notifications.php webhook.php mailer.php catalogue-names.json)
+FILES=(payment.php notifications.php webhook.php mailer.php catalogue-names.json)
 
 [[ -f $LIVE/config.php && -d $LIVE/orders ]] || { echo "STOP: $LIVE is not the booking backend"; exit 1; }
 php -r 'exit(in_array("smtps",curl_version()["protocols"],true) && function_exists("mb_encode_mimeheader") ? 0 : 1);' ||
   { echo 'STOP: PHP needs the curl (with smtps) and mbstring extensions'; exit 1; }
 for f in "${FILES[@]}"; do [[ $f != *.php ]] || php -l "$SRC/$f" >/dev/null; done
 
-# Stop if someone edited the live files after that version. payment.php is a dependency.
+# Stop if someone edited the live files after that version.
 for f in payment.php notifications.php webhook.php; do
   cmp -s "$LIVE/$f" "$SRC/$f" && continue
   git -C "$SRC" show "$BASE:server/booking-payment/$f" | cmp -s - "$LIVE/$f" ||
@@ -50,9 +50,9 @@ runuser -u "$OWNER" -- php -r '
 
 BACKUP=$BACKUPS/booking-notify-$(date -u +%Y%m%dT%H%M%SZ)
 mkdir -p "$BACKUP"
-for f in notifications.php webhook.php; do cp -p "$LIVE/$f" "$BACKUP/"; done
+for f in payment.php notifications.php webhook.php; do cp -p "$LIVE/$f" "$BACKUP/"; done
 # webhook.php goes last because it needs the others.
-for f in mailer.php catalogue-names.json notifications.php webhook.php; do
+for f in mailer.php catalogue-names.json payment.php notifications.php webhook.php; do
   install -m 644 "$SRC/$f" "$LIVE/.$f.new" && mv "$LIVE/.$f.new" "$LIVE/$f"
 done
 echo "Installed. Backup: $BACKUP"

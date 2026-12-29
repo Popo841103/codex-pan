@@ -53,6 +53,7 @@ try {
         $link = end($links);
         check($link['amount'] == $total && $link['currency'] === 'MYR' && !$link['reusable'],'Wrong link');
         check(str_starts_with($link['reference'],'COHUB-SHOP-'),'Wrong reference');
+        check(str_contains($link['description'],'8:45 am') && str_contains($link['description'],'38B Jalan Berangan'),'Pickup details');
     }
     $ref = $link['reference'];
     $path = "$dir/$ref.json";
@@ -98,7 +99,7 @@ try {
     check($deliver($event) === 503 && $read($ref)['status'] === 'paid' && !isset($read($ref)['notified_at']),'Failed mail must ask for redelivery');
     $down = [];
     check($deliver($event) === 200 && $deliver($event) === 200 && count($mail) === 1,'Retry once, then stop');
-    check(isset($read($ref)['notified_at']) && str_contains($mail[0][1],'老司机IPA') && str_contains($mail[0][2],'+60 1')
+    check(isset($read($ref)['notified_at']) && str_contains($mail[0][1],'老司机IPA') && str_contains($mail[0][2],'到店自取') && str_contains($mail[0][2],'+60 1')
         && str_contains($mail[0][2],$ref),'Team message content');
 
     // Same payment reported only by its intent, with the reference inside the title.
@@ -116,6 +117,7 @@ try {
     // Stay receipts: a guest failure does not repeat the team message.
     $mail = [];
     checkout($stay,$settings+['stayPaymentsOpen'=>true],$dir,$request);
+    check(!str_contains(end($links)['description'],'pickup'),'Stay has no pickup');
     $event = ['reference'=>end($links)['reference'],'id'=>'link-10','currency'=>'MYR','amount'=>1];
     $down = ['test@example.invalid'];
     check($deliver($event) === 503 && count($mail) === 1,'Guest failure');

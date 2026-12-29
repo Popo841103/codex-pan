@@ -65,8 +65,11 @@ function checkout(array $post, array $settings, string $dir, callable $request):
     $ref = $prefix.date('Ymd').'-'.strtoupper(bin2hex(random_bytes(16)));
     $order += ['refNo'=>$ref, 'currency'=>'MYR', 'amount'=>number_format($order['cents']/100,2,'.',''),
                'created'=>date('c'), 'status'=>'pending_payment'];
+    // The hosted page is all the shopper sees around payment, so it carries the pickup details.
+    $pickup = $order['type'] === 'shop' ? ' · Self-pickup every day 8:45 am – 10:00 pm at CO-HUB, 38B Jalan Berangan, '
+        .'Bukit Bintang, 50200 Kuala Lumpur. Show your payment confirmation. Delivery not included.' : '';
     [$code,$link] = $request('POST', '/api/v1/pa/payment_links/create', [
-        'reusable'=>false, 'title'=>'CO-HUB '.$order['type'].' — '.$ref, 'description'=>$order['description'],
+        'reusable'=>false, 'title'=>'CO-HUB '.$order['type'].' — '.$ref, 'description'=>$order['description'].$pickup,
         'amount'=>$order['cents']/100, 'currency'=>'MYR', 'reference'=>$ref,
         'metadata'=>['order_ref'=>$ref, 'order_type'=>$order['type']],
         'expires_at'=>gmdate('Y-m-d\TH:i:s\Z', time()+1800),
