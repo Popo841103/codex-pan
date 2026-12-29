@@ -14,7 +14,7 @@
 ## 页面与交互
 
 - community.html：CO-HUB / Nomads & Builders，七类兴趣卡片，数字游民/AI/Web3优先。
-- guide.html：38B Jalan Nagasari地址、Google Maps地址导航、KLIA Ekspres至KL Sentral的官方信息、从车站出发的地图导航、入口待补及入住须知。
+- guide.html：38B Jalan Berangan地址、Google Maps地址导航、KLIA Ekspres至KL Sentral的官方信息、从车站出发的地图导航、入口待补及入住须知。
 - enquiry.html：未来住宿、活动兴趣、开业通知、企业采购和一般咨询。字段按需求展示，草拟消息后由客人在WhatsApp/邮件确认发送。无自动发送、订房确认、名额锁定或后台订阅确认。通知登记需团队在收到消息后确认。
 - 首页补营业状态、社区和About，FAQ补充筹备与活动问题。
 - 新导航和页脚接入社区、指南、Instagram；保留Supply与住宿同级重要按钮。
