@@ -20,9 +20,15 @@ for (const {id, pricing} of window.COHUB_BEER_PRODUCTS) {
 for (const product of window.COHUB_COFFEE_PRODUCTS) {
   for (const [size, price] of Object.entries(product.prices)) add(product.id, size, price);
 }
-const file = path.join(__dirname, 'catalogue.json');
-const snapshot = JSON.stringify(prices, null, 2) + '\n';
-if (process.argv.includes('--check')) {
-  require('node:assert/strict').equal(fs.readFileSync(file, 'utf8'), snapshot);
-  console.log('Catalogue matches source prices:', Object.values(prices).flatMap(Object.keys).length, 'formats');
-} else fs.writeFileSync(file, snapshot);
+// Staff messages show these names instead of bare product ids.
+const names = {};
+for (const {id, name, originalName} of window.COHUB_BEER_PRODUCTS) if (prices[id]) names[id] = [originalName, name].filter(Boolean).join(' ');
+for (const {id, names: [en, zh]} of window.COHUB_COFFEE_PRODUCTS) if (prices[id]) names[id] = `${zh} (${en})`;
+for (const [name, data] of [['catalogue.json', prices], ['catalogue-names.json', names]]) {
+  const file = path.join(__dirname, name);
+  const snapshot = JSON.stringify(data, null, 2) + '\n';
+  if (process.argv.includes('--check')) {
+    require('node:assert/strict').equal(fs.readFileSync(file, 'utf8'), snapshot);
+    console.log(name, 'matches source:', Object.keys(data).length, 'products');
+  } else fs.writeFileSync(file, snapshot);
+}

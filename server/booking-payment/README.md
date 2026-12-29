@@ -19,7 +19,7 @@ php tests/booking-payment.php
 
 1. 备份现有后端，先在站点层限制直接访问内部文件。只允许公开访问 booking.html、pay.php、webhook.php 和 confirm.php。禁止 HTTP 访问订单目录及锁文件、临时文件、配置、凭据缓存、日志、目录 JSON 和内部 PHP。关闭生产 PHP 错误回显，对支付入口设置请求频率限制。
 2. 在 /var/www/cohub/booking/ 保留原有服务器私有配置和数据。确认 orders/ 存在，仅 PHP 服务账户可写。配置须提供原有 airwallex_request 函数、MYR 币种、通知邮箱、验签密钥及住宿相关数组。不得将配置、订单或日志放入仓库。
-3. 在服务器原有配置中明确设置下列布尔值。以一个版本安装 payment.php、notifications.php、catalogue.json、pay.php、webhook.php、confirm.php，先更新后端再发布对应静态文件。无需安装生成脚本或测试。回滚时先阻断创建链接，保留收款通知与订单，避免恢复到未设住宿开关的入口。
+3. 在服务器原有配置中明确设置下列布尔值。以一个版本安装 payment.php、notifications.php、mailer.php、catalogue.json、catalogue-names.json、pay.php、webhook.php、confirm.php，先更新后端再发布对应静态文件。无需安装生成脚本或测试。回滚时先阻断创建链接，保留收款通知与订单，避免恢复到未设住宿开关的入口。
 
 ```php
 $stayPaymentsOpen = false;
@@ -33,4 +33,27 @@ $shopPaymentsOpen = false;
 
 主事件 payment_link.paid 须有 reference、id、amount 和 currency。payment_intent.succeeded 仅在带有本站 reference 或 metadata.order_ref 时按已存链接查询并核对成功意向 ID。仅有意向 ID 的通知直接忽略，不遍历订单。须确保主事件已订阅并验证实际字段。验签使用毫秒时间戳，允许五分钟时差。无关事件验签后返回 200，不保存正文。
 
-confirm.php 仅读取已核验回调写入的状态，不显示住客资料、旧付款链接，也不主动更改订单。商品订单以 COHUB-SHOP- 开头，团队按订单号在 Airwallex 核对买家联系方式。商品邮件只发团队。住宿兼容旧编号并向住客发送收款回执。重复回调不会重复发信，邮件投递失败须人工对账。
+confirm.php 仅读取已核验回调写入的状态，不显示住客资料、旧付款链接，也不主动更改订单。商品订单以 COHUB-SHOP- 开头，团队按订单号在 Airwallex 核对买家联系方式。商品邮件只发团队。住宿兼容旧编号并向住客发送收款回执。
+
+## 付款通知
+
+付款核验后，webhook.php 用发信邮箱（默认 Gmail，加密 SMTP）给团队发中文邮件，列出商品、数量、金额、时间、订单号，以及从 Airwallex 查到的客人姓名、电话、邮箱。服务器不需要发信程序。
+
+- 先保存已付款状态，再发信。发信失败时回调返回 503，Airwallex 会在约三天内重复投递，成功后写入 notified_at，不再重发。个别情况下（邮箱已收信但回应超时）可能收到两封。
+- 三天内仍未恢复：修好邮箱后，在 Airwallex 的 Settings > Developer > Events 选中该事件点 Re-trigger（限 30 天内）。没有 notified_at 的已付款订单会补发。
+- 查不到客人联系方式时照常发信，并提示到 Airwallex 查看。
+- 错误日志只写错误代码和订单号，不写收件人、正文或密码。
+- 发信邮箱和应用专用密码保存在网站目录以外的 /etc/cohub/notify.php，只有 root 可写、网站账户可读。不要放进 config.php、仓库或聊天。
+
+### 安装
+
+前提：发信 Gmail 已开启两步验证并生成应用专用密码；Airwallex 的回调订阅包含 payment_link.paid（建议同时订阅 payment_intent.succeeded）。在服务器上以 root 执行，须完整克隆，不能用 --depth：
+
+```sh
+WORK=$(mktemp -d)
+git clone -b cohub-website https://github.com/Popo841103/codex-pan.git "$WORK/site"
+bash "$WORK/site/server/booking-payment/install-notify.sh"
+rm -rf "$WORK"
+```
+
+脚本会提示输入邮箱和密码（密码不显示），先发一封测试邮件，成功后才备份并替换文件。线上文件与仓库记录不同，或测试邮件失败，都会停止且不改动线上文件。它不读写订单，也不修改 config.php。

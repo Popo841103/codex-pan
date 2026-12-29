@@ -2,6 +2,7 @@
 // Offline only. No HTTP client, config, existing records or mail transport are loaded.
 declare(strict_types=1);
 require_once __DIR__.'/../server/booking-payment/notifications.php';
+require_once __DIR__.'/../server/booking-payment/mailer.php';
 
 function check(bool $pass, string $message): void {
     if (!$pass) throw new RuntimeException($message);
@@ -9,12 +10,15 @@ function check(bool $pass, string $message): void {
 $dir = sys_get_temp_dir().'/cohub-test-'.bin2hex(random_bytes(8));
 mkdir($dir,0700);
 $links = $notices = [];
-$request = function ($method,$path,$data = null) use (&$links) {
+$intents = $linkState = [];
+$request = function ($method,$path,$data = null) use (&$links,&$intents,&$linkState) {
+    if ($method === 'GET' && str_starts_with($path,'/api/v1/pa/payment_intents/')) return $intents[basename($path)] ?? [404,[]];
+    if ($method === 'GET' && str_starts_with($path,'/api/v1/pa/payment_links/')) return $linkState[basename($path)] ?? [404,[]];
     check($method === 'POST' && $path === '/api/v1/pa/payment_links/create','Unexpected API request');
     $links[] = $data;
     return [201,['id'=>'link-'.count($links),'url'=>'https://checkout.invalid/test']];
 };
-$notify = function ($order) use (&$notices) { $notices[] = $order; };
+$notify = function ($order) use (&$notices) { $notices[] = $order; return [['team'],true]; };
 $secret = bin2hex(random_bytes(16));
 $deliver = function ($data,$type='payment_link.paid',$age=0) use ($secret,$dir,$request,$notify) {
     $body = json_encode(['name'=>$type,'data'=>$data],JSON_THROW_ON_ERROR);
@@ -70,11 +74,58 @@ try {
           json_decode(file_get_contents($path),true)['status'] === 'paid','Duplicate or missing receipt');
     checkout($stay,$settings+['stayPaymentsOpen'=>true],$dir,$request);
     check($deliver(['reference'=>end($links)['reference'],'id'=>'link-7','amount'=>1]+$event) === 200,'Stay');
+    // Real messages, fake transport. Failures must be retried without repeating delivered mail.
+    $mail = $down = [];
+    $transport = function ($to,$subject,$body) use (&$mail,&$down) {
+        if (in_array($to,$down,true)) return false;
+        $mail[] = [$to,$subject,$body];
+        return true;
+    };
+    $notify = fn($order) => sendReceipts($order,'team@example.invalid',$transport,fn($id) => shopperContact($id,$request));
+    $deliver = function ($data,$type='payment_link.paid') use ($secret,$dir,$request,$notify) {
+        $body = json_encode(['name'=>$type,'data'=>$data],JSON_THROW_ON_ERROR);
+        $ts = (string)(time()*1000);
+        return receivePayment($body,$ts,hash_hmac('sha256',$ts.$body,$secret),$secret,$dir,$request,$notify);
+    };
+    $read = fn($ref) => json_decode(file_get_contents("$dir/$ref.json"),true);
+    ini_set('error_log','/dev/null');
+
+    checkout($beer,$shop,$dir,$request);
+    $ref = end($links)['reference'];
+    $intents['int-8'] = [200,['customer'=>['name'=>"Ann\r\nBcc: x@example.invalid",'phone_number'=>'+60 1','email'=>'ann@example.invalid']]];
+    $event = ['reference'=>$ref,'id'=>'link-8','currency'=>'MYR','amount'=>540,'latest_successful_payment_intent_id'=>'int-8'];
+    $down = ['team@example.invalid'];
+    check($deliver($event) === 503 && $read($ref)['status'] === 'paid' && !isset($read($ref)['notified_at']),'Failed mail must ask for redelivery');
+    $down = [];
+    check($deliver($event) === 200 && $deliver($event) === 200 && count($mail) === 1,'Retry once, then stop');
+    check(isset($read($ref)['notified_at']) && str_contains($mail[0][1],'老司机IPA') && str_contains($mail[0][2],'+60 1')
+        && str_contains($mail[0][2],$ref),'Team message content');
+
+    // Same payment reported only by its intent, with the reference inside the title.
+    checkout($beer,$shop,$dir,$request);
+    $ref = end($links)['reference'];
+    $paid = ['id'=>'link-9','reference'=>$ref,'currency'=>'MYR','amount'=>540,'status'=>'UNPAID'];
+    $linkState['link-9'] = [200,$paid];
+    $event = ['id'=>'int-9','payment_link_id'=>'link-9','merchant_order_id'=>end($links)['title']];
+    check($deliver($event,'payment_intent.succeeded') === 503,'Link not settled yet');
+    $linkState['link-9'] = [200,['status'=>'PAID','latest_successful_payment_intent_id'=>'int-9']+$paid];
+    check($deliver(['id'=>'int-x']+$event,'payment_intent.succeeded') === 200 && count($mail) === 1,'Other intent');
+    check($deliver($event,'payment_intent.succeeded') === 200 && count($mail) === 2,'Intent event');
+    check(str_contains($mail[1][2],'请在 Airwallex 按订单号查看'),'Contact lookup failure must not block mail');
+
+    // Stay receipts: a guest failure does not repeat the team message.
     $mail = [];
-    foreach ($notices as $order) sendReceipts($order,'team@example.invalid',
-        function ($to,$subject,$body) use (&$mail) { $mail[] = $body; });
-    check(count($mail) === 3 && str_contains(end($mail),'38B Jalan Berangan'),'Receipt routing');
-    echo "PASS switches, amounts, formats, signatures, unrelated events, duplicates and receipts\n";
+    checkout($stay,$settings+['stayPaymentsOpen'=>true],$dir,$request);
+    $event = ['reference'=>end($links)['reference'],'id'=>'link-10','currency'=>'MYR','amount'=>1];
+    $down = ['test@example.invalid'];
+    check($deliver($event) === 503 && count($mail) === 1,'Guest failure');
+    $down = [];
+    check($deliver($event) === 200 && count($mail) === 2 && str_contains($mail[1][2],'38B Jalan Berangan'),'Receipt routing');
+
+    $raw = mailMessage('a@example.invalid','b@example.invalid',"x\r\nBcc: c@example.invalid","y\r\nBcc: c@example.invalid");
+    check(!str_contains($raw,'Bcc'),'Header injection');
+    check(mailSettings($dir.'/none') === [] && smtpSend([],'b@example.invalid','x','y') === false,'Missing settings');
+    echo "PASS switches, amounts, formats, signatures, unrelated events, duplicates, retries and receipts\n";
 } finally {
     foreach (glob($dir.'/*') as $file) unlink($file);
     rmdir($dir);
