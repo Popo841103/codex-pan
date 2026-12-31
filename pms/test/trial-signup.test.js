@@ -1,5 +1,5 @@
-// Anyone on the internet can open the signup page, create one account and one empty
-// store, and start working in it. The account is an administrator of exactly its own
+// When explicitly enabled, trial signup creates one account and one empty
+// store. The account is an administrator of exactly its own
 // store and nothing else: it cannot create a second store, and a member it invites
 // inherits the same limit. Strangers never reach anything outside their own store.
 import test from 'node:test';
@@ -136,11 +136,60 @@ test('one trial never reads or writes another trial, or a staff store', () => {
   } finally { store.close(); }
 });
 
+test('public signup defaults to closed for both HTML and writes without affecting existing logins', async t => {
+  const store = new Store(':memory:');
+  t.after(() => store.close());
+  store.seedTestProperties();
+  const existing = { username: 'existing-test', password: password() };
+  store.createUser({ ...existing, role: 'operations', propertyIds: ['TEST-KL'] });
+  const counts = () => store.db.prepare('SELECT (SELECT COUNT(*) FROM users) AS accounts, (SELECT COUNT(*) FROM properties) AS properties').get();
+  const before = counts();
+  const pass = password();
+  const fields = { username: 'disabled-test', password: pass, confirm: pass, storeName: 'TEST only', store: 'TEST-SIGNUP' };
+  const prior = process.env.PMS_PUBLIC_SIGNUP_ENABLED;
+  for (const setting of [undefined, 'false', '1', 'TRUE', 'true']) {
+    let server;
+    try {
+      if (setting === undefined) delete process.env.PMS_PUBLIC_SIGNUP_ENABLED;
+      else process.env.PMS_PUBLIC_SIGNUP_ENABLED = setting;
+      server = makeServer(store);
+    } finally {
+      if (prior === undefined) delete process.env.PMS_PUBLIC_SIGNUP_ENABLED;
+      else process.env.PMS_PUBLIC_SIGNUP_ENABLED = prior;
+    }
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const base = `http://127.0.0.1:${server.address().port}`;
+      const page = await fetch(base + '/signup?lang=ms', { redirect: 'manual' });
+      if (setting === 'true') {
+        assert.equal(page.status, 200);
+        continue;
+      }
+      const post = await fetch(base + '/signup', { method: 'POST', redirect: 'manual',
+        headers: { Origin: base }, body: new URLSearchParams(fields) });
+      assert.deepEqual([page.status, post.status], [403, 403]);
+      for (const response of [page, post]) {
+        assert.deepEqual(await response.json(), { error: 'signup_closed' });
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+      }
+      assert.deepEqual(counts(), before);
+      if (setting === undefined) {
+        const login = await fetch(base + '/api/login', { method: 'POST', headers: { Origin: base, 'Content-Type': 'application/json' },
+          body: JSON.stringify(existing) });
+        assert.equal(login.status, 200);
+      }
+    } finally {
+      server.closeAllConnections();
+      await new Promise(r => server.close(r));
+    }
+  }
+});
+
 // The signup page itself is plain HTML with no script, served like the public site,
 // and the POST is rate limited per caller with a honeypot that answers like the limit.
 test('the signup page and route work over real HTTP, and abuse answers without writing', async t => {
   const { store } = install(t);
-  const server = makeServer(store);
+  const server = makeServer(store, { publicSignupEnabled: true });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(async () => { server.closeAllConnections(); await new Promise(r => server.close(r)); });
   const base = `http://127.0.0.1:${server.address().port}`;

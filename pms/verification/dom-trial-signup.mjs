@@ -20,7 +20,7 @@ const store=new Store(':memory:');
 // A fresh installation: only a platform administrator exists, no property does.
 const adminName='test-platform-'+randomUUID().slice(0,8),adminPassword=randomUUID();
 store.createUser({username:adminName,password:adminPassword,role:'admin',propertyIds:[]});
-const server=makeServer(store);await new Promise(done=>server.listen(0,'127.0.0.1',done));
+const server=makeServer(store,{publicSignupEnabled:true});await new Promise(done=>server.listen(0,'127.0.0.1',done));
 const base=`http://127.0.0.1:${server.address().port}`,realFetch=fetch,errors=[];
 let cookie='';
 const plainFetch=async(path,options={})=>realFetch(new URL(path,base),{...options,signal:AbortSignal.timeout(8000),headers:{Origin:base,...options.headers}});

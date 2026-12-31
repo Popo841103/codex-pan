@@ -65,7 +65,7 @@ test('a member holding a custom role may do the ticked actions and nothing else'
     assert.equal(attempt(store,desk,{type:'member_save',username:'desk-one',propertyRoles:{'TEST-KL':null}}),403,
       'handing out roles needs member_save, which this role does not carry');
     // The account row itself stays with account administrators.
-    const keeper=send(store,admin,{type:'role_save',name:'Team lead',actions:['member_save']});
+    const keeper=send(store,admin,{type:'role_save',name:'Team lead',actions:['member_save',...store.actionsFor('viewer')]});
     send(store,admin,{type:'member_save',username:'desk-one',propertyRoles:{'TEST-KL':keeper.id}});
     send(store,admin,{type:'member_save',username:'desk-two',password:'y'.repeat(14),role:'viewer',propertyIds:['TEST-KL']});
     assert.equal(attempt(store,desk,{type:'member_save',username:'desk-two',role:'admin'}),403,
@@ -107,7 +107,7 @@ test('extra permissions ride on top of a role, but never above the giver own acc
     assert.deepEqual(store.permissionsFor(fin,'TEST-KL').sort(),['ar_account_save','ar_adjust','ar_post','ar_report_view','ar_transfer','ar_undo_adjust','ar_undo_post','ar_undo_write_off','ar_write_off','commission_save','payment','payment_reservation','rate_plan_save','settle','settle_bill','settle_reservation','settle_split','settle_undo','settle_unsplit','support_create','support_reply','support_status','transfer_folio_credit','undo_reservation_payment'],
       'the extra grant adds to the role instead of replacing it');
     // An operator holding member_permission_save can only pass on actions it holds itself.
-    const lead=send(store,admin,{type:'role_save',name:'Access lead',actions:['member_permission_save','payment']});
+    const lead=send(store,admin,{type:'role_save',name:'Access lead',actions:['member_save','member_permission_save','payment']});
     send(store,admin,{type:'member_save',username:'lead-one',password:'y'.repeat(14),role:'viewer',propertyIds:['TEST-KL']});
     send(store,admin,{type:'member_save',username:'lead-one',propertyRoles:{'TEST-KL':lead.id}});
     const leadUser=store.db.prepare("SELECT * FROM users WHERE username='lead-one'").get();

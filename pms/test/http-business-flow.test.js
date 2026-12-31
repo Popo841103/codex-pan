@@ -8,7 +8,7 @@ import {accommodationReport,cashflowReport,dailyOperations,parityReport} from '.
 import {occupiesInventory} from '../src/inventory-actions.js';
 
 test('HTTP signup through overnight/hourly checkout reconciles folios, revenue, shift and released rooms',async t=>{
- const store=new Store(':memory:'),server=makeServer(store);
+ const store=new Store(':memory:'),server=makeServer(store,{publicSignupEnabled:true});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));store.close();});
  const base=`http://127.0.0.1:${server.address().port}`,propertyId='FLOW-TRIAL',password=randomUUID();

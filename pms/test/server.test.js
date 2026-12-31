@@ -116,7 +116,7 @@ test('account setup CLI preserves existing data and never emits the password',as
  const check=spawnSync(process.execPath,['server/setup.js','--check'],{cwd:new URL('../',import.meta.url),env:{...process.env,PMS_DB:path},encoding:'utf8'});assert.equal(check.status,0);
 });
 
-test('public ops returns only aggregate status for each property', async t => {
+test('ops returns aggregate status only for the authorized property', async t => {
  const {store,pass}=fixture(t);
  const date='2099-01-15';
  const readBody=store.db.prepare('SELECT body FROM properties WHERE id=?');
@@ -153,13 +153,16 @@ test('public ops returns only aggregate status for each property', async t => {
  saveBody.run(JSON.stringify(pg),'TEST-PG');
 
  const origin='https://pms-fixture.example';
- const server=makeServer(store,{publicOrigin:origin});
+ const server=makeServer(store,{publicOrigin:origin,readonlyOpsToken:'test-kl-ops',readonlyOpsPropertyId:'TEST-KL'});
+ const pgServer=makeServer(store,{publicOrigin:origin,readonlyOpsToken:'test-pg-ops',readonlyOpsPropertyId:'TEST-PG'});
+ await new Promise(resolve=>pgServer.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>{pgServer.closeAllConnections();pgServer.close(resolve);}));
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  t.after(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);}));
  const base=`http://127.0.0.1:${server.address().port}`;
  const host={'Host':'pms-fixture.example'};
- const send=(path,options={})=>new Promise((resolve,reject)=>{
-  const req=request(base+path,{...options,headers:{...host,...options.headers}},res=>{
+ const send=(path,options={},target=server)=>new Promise((resolve,reject)=>{
+  const req=request('http://127.0.0.1:'+target.address().port+path,{...options,headers:{...host,...options.headers}},res=>{
    let data='';
    res.setEncoding('utf8');
    res.on('data',chunk=>{data+=chunk;});
@@ -182,37 +185,49 @@ test('public ops returns only aggregate status for each property', async t => {
  ]};
  const hubOrigin='https://hub.jovianhome.com';
  const hubHeaders={Origin:hubOrigin};
+ const klUrl=path+'?p=TEST-KL',pgUrl=path+'?p=TEST-PG';
+ const klAuth={Authorization:'Bearer test-kl-ops'};
+ const klOnly={...expected,properties:[expected.properties[0]]};
  for(const requestOrigin of [hubOrigin,'https://hub.example',origin,undefined]){
-  const headers=requestOrigin===undefined?{}:{Origin:requestOrigin};
-  const response=await send(path,{headers});
+  const headers=requestOrigin===undefined?klAuth:{...klAuth,Origin:requestOrigin};
+  const response=await send(klUrl,{headers});
   assert.equal(response.status,200);
   assert.equal(response.headers.get('vary'),'Origin');
   assert.equal(response.headers.get('access-control-allow-origin'),requestOrigin===hubOrigin?hubOrigin:null);
   assert.equal(response.headers.get('access-control-allow-credentials'),null);
   assert.equal(response.headers.get('cache-control'),'no-store');
   assert.equal(response.headers.get('set-cookie'),null);
-  assert.deepEqual(await response.json(),expected);
+  assert.deepEqual(await response.json(),klOnly);
  }
 
  // ?p= 只返回一家门店，中枢按门店取数
- const one=await send(path+'?p=TEST-PG',{headers:hubHeaders});
+ const one=await send(pgUrl,{headers:{...hubHeaders,Authorization:'Bearer test-pg-ops'}},pgServer);
  assert.equal(one.status,200);assert.deepEqual(await one.json(),{...expected,properties:[expected.properties[1]]});
- assert.deepEqual((await (await send(path+'?p=NOPE',{headers:hubHeaders})).json()).properties,[]);
- assert.equal((await send(path+'?p=bad%20id',{headers:hubHeaders})).status,400);
+ for(const query of ['','?p=','?p=bad%20id','?p=TEST-KL&p=TEST-KL','?p=TEST-KL&%70=TEST-PG']){
+  assert.equal((await send(path+query,{headers:hubHeaders})).status,400);
+  assert.equal((await send(path+query,{headers:klAuth})).status,400);
+ }
+ for(const headers of [hubHeaders,{Authorization:'Basic test-kl-ops'},{Authorization:'Bearer test-pg-ops'},
+   {Authorization:['Bearer test-kl-ops','Bearer test-pg-ops']},{'X-PMS-Finance-Key':'test-kl-ops'}]){
+  assert.equal((await send(klUrl,{headers})).status,401);
+ }
+ assert.equal((await send(klUrl+'&token=test-kl-ops')).status,401);
+ for(const p of [pgUrl,path+'?p=NOPE'])assert.equal((await send(p,{headers:klAuth})).status,403);
+ assert.throws(()=>store.readonlyOps(),e=>e.status===400);
 
- const preflight={'Access-Control-Request-Method':'GET'};
- let response=await send(path,{method:'OPTIONS',headers:{...preflight,...hubHeaders}});
+ const preflight={'Access-Control-Request-Method':'GET','Access-Control-Request-Headers':'authorization'};
+ let response=await send(klUrl,{method:'OPTIONS',headers:{...preflight,...hubHeaders}});
  assert.equal(response.status,204);
  assert.equal(response.headers.get('vary'),'Origin');
  assert.equal(response.headers.get('access-control-allow-origin'),hubOrigin);
  assert.equal(response.headers.get('access-control-allow-methods'),'GET');
  assert.equal(response.headers.get('allow'),'GET, OPTIONS');
  assert.equal(response.headers.get('access-control-allow-credentials'),null);
- assert.equal(response.headers.get('access-control-allow-headers'),null);
+ assert.equal(response.headers.get('access-control-allow-headers'),'Authorization');
  assert.equal(response.headers.get('set-cookie'),null);
  assert.equal(await response.text(),'');
 
- response=await send(path,{method:'OPTIONS',headers:{...preflight,Origin:'https://hub.example'}});
+ response=await send(klUrl,{method:'OPTIONS',headers:{...preflight,Origin:'https://hub.example'}});
  assert.equal(response.status,403);
  assert.equal(response.headers.get('access-control-allow-origin'),null);
 
@@ -248,7 +263,33 @@ test('public ops returns only aggregate status for each property', async t => {
  response=await send('/api/state',{headers:{Cookie:cookie}});
  assert.equal(response.status,200);
  assert.ok((await response.json()).orders.some(order=>order.id==='SYNTHETIC ORDER'));
- response=await send(path,{headers:{Cookie:cookie}});
+ assert.equal((await send(klUrl,{headers:{Cookie:cookie}})).status,401);
+ assert.equal((await send(path,{headers:{Cookie:cookie}})).status,400);
+ response=await send(klUrl,{headers:{Cookie:cookie,...klAuth}});
  assert.equal(response.status,200);
- assert.deepEqual(await response.json(),expected);
+ assert.deepEqual(await response.json(),klOnly);
+});
+
+test('only p=01 is readable during the ops transition, and setting a token removes anonymous access',async t=>{
+ const queries=[];
+ const source={readonlyOps:p=>{queries.push(p);return {properties:[{id:p}]};}};
+ const endpoint=async readonlyOpsToken=>{
+  const server=makeServer(source,{readonlyOpsToken});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);}));
+  return 'http://127.0.0.1:'+server.address().port+'/api/readonly/v1/ops';
+ };
+ const off=await endpoint(''),on=await endpoint('test-01-ops');
+ const auth={headers:{Authorization:'Bearer test-01-ops'}};
+ for(const base of [off,on]){
+  for(const suffix of ['','?p=','?p=01&p=02','?p=01&p=01'])assert.equal((await fetch(base+suffix)).status,400);
+ }
+ assert.equal((await fetch(off+'?p=02')).status,403);
+ assert.equal((await fetch(off+'?p=02',auth)).status,403);
+ assert.equal((await fetch(on+'?p=01')).status,401);
+ assert.equal((await fetch(on+'?p=02',auth)).status,403);
+ assert.deepEqual(queries,[]);
+ assert.equal((await fetch(off+'?p=01')).status,200);
+ assert.equal((await fetch(on+'?p=01',auth)).status,200);
+ assert.deepEqual(queries,['01','01']);
 });

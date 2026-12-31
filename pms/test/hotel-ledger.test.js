@@ -312,7 +312,7 @@ test('ledger query bounds reject bad input and accept a calendar month', () => {
   }
 });
 
-test('hotel ledger HTTP export is authenticated and is not the public ops route', async t => {
+test('hotel ledger HTTP export requires a separate key for each property and stays distinct from ops', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'jovian-ledger-'));
   const store = new Store(join(dir, 'test.sqlite'));
   store.seedTestProperties();
@@ -331,7 +331,10 @@ test('hotel ledger HTTP export is authenticated and is not the public ops route'
 
   const origin = 'https://pms-fixture.example';
   const disabled = makeServer(store, { publicOrigin: origin, financeApiKey: '' });
-  const enabled = makeServer(store, { publicOrigin: origin, financeApiKey: 'example-finance-key' });
+  const enabled = makeServer(store, {
+    publicOrigin: origin, readonlyOpsToken: 'test-ops', readonlyOpsPropertyId: propertyId,
+    financeApiKeys: JSON.stringify({[propertyId]:'example-finance-key','TEST-PG':'example-pg-key','NO-SUCH':'example-missing-key'}),
+  });
   await Promise.all([disabled, enabled].map(server => new Promise(resolve => server.listen(0, '127.0.0.1', resolve))));
   t.after(() => Promise.all([disabled, enabled].map(server => new Promise(resolve => {
     server.closeAllConnections();
@@ -394,7 +397,27 @@ test('hotel ledger HTTP export is authenticated and is not the public ops route'
   response = await send(enabled, '/api/finance/v1/hotel-ledger?p=NO-SUCH&from=2026-04-01&to=2026-04-01', {
     headers: { 'X-PMS-Finance-Key': 'example-finance-key' },
   });
+  assert.equal(response.status, 401);
+  response = await send(enabled, '/api/finance/v1/hotel-ledger?p=NO-SUCH&from=2026-04-01&to=2026-04-01', {
+    headers: { 'X-PMS-Finance-Key': 'example-missing-key' },
+  });
   assert.equal(response.status, 404);
+  const pgPath = '/api/finance/v1/hotel-ledger?p=TEST-PG&month=2026-04';
+  for (const [requested, key] of [[pgPath,'example-finance-key'],[path,'example-pg-key'],[path,'test-ops']]) {
+    response = await send(enabled, requested, { headers: { Authorization: 'Bearer '+key } });
+    assert.equal(response.status, 401);
+    assert.deepEqual(JSON.parse(response.body),{error:'unauthorized'});
+  }
+  response = await send(enabled, pgPath, { headers: { Authorization: 'Bearer example-pg-key' } });
+  assert.equal(response.status, 200);
+  assert.equal(JSON.parse(response.body).propertyId, 'TEST-PG');
+  assert(!response.body.includes('http-example'));
+  for (const requested of ['/api/finance/v1/hotel-ledger?month=2026-04',path+'&p=TEST-PG',path+'&month=2026-05']) {
+    response = await send(enabled, requested, { headers: { Authorization: 'Bearer example-finance-key' } });
+    assert.equal(response.status, 400);
+  }
+  response = await send(enabled,path,{ headers: {Authorization:['Bearer example-finance-key','Bearer example-pg-key']} });
+  assert.equal(response.status,401);
   response = await send(enabled, '/api/finance/v1/hotel-ledger?p=bad%20id&from=2026-04-01&to=2026-04-01', {
     headers: { Authorization: 'Bearer example-finance-key' },
   });
@@ -415,7 +438,7 @@ test('hotel ledger HTTP export is authenticated and is not the public ops route'
   assert.equal(body.daily[0].commission, 0);
   assert.equal(body.entries.every(entry => entry.ledger === 'hotel' && entry.currency === 'RM'), true);
 
-  response = await send(enabled, '/api/readonly/v1/ops', { headers: hub });
+  response = await send(enabled, '/api/readonly/v1/ops?p='+propertyId, { headers: {...hub,Authorization:'Bearer test-ops'} });
   assert.equal(response.status, 200);
   assert.equal(response.headers['access-control-allow-origin'], 'https://hub.jovianhome.com');
   const ops = JSON.parse(response.body);
@@ -425,4 +448,33 @@ test('hotel ledger HTTP export is authenticated and is not the public ops route'
   assert.equal(JSON.stringify(example).includes('41'), false);
   assert.equal(JSON.stringify(ops).includes('http-example'), false);
   assert.equal(ops.data, 'test-only');
+});
+
+test('hotel ledger rejects unscoped, malformed or shared keys, including keys reused for ops', async t => {
+  const read=[];
+  const source={hotelLedger:id=>{read.push(id);return {id};}};
+  const endpoint=async options=>{
+    const server=makeServer(source,{readonlyOpsToken:'test-ops',...options});
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    t.after(()=>new Promise(resolve=>{server.closeAllConnections();server.close(resolve);}));
+    return 'http://127.0.0.1:'+server.address().port+'/api/finance/v1/hotel-ledger?month=2026-04&p=';
+  };
+  const headers={Authorization:'Bearer test-finance'};
+  for(const options of [
+    {financeApiKey:'test-finance'},
+    {financeApiKeys:'not-json'},
+    {financeApiKeys:'{"01":"test-finance","02":"test-finance"}'},
+    {financeApiKeys:'{"01":"test-ops"}'},
+    {financeApiKeys:'{"01":""}',financeApiKey:'test-finance',financePropertyId:'01'},
+    {financeApiKeys:'{"bad id":"test-finance"}'},
+  ]){
+    const base=await endpoint(options);
+    const res=await fetch(base+'01',{headers});
+    assert.equal(res.status,503);assert.deepEqual(await res.json(),{error:'disabled'});
+  }
+  const base=await endpoint({financeApiKey:'test-finance',financePropertyId:'01'});
+  assert.equal((await fetch(base+'02',{headers})).status,401);
+  assert.deepEqual(read,[]);
+  assert.equal((await fetch(base+'01',{headers})).status,200);
+  assert.deepEqual(read,['01']);
 });

@@ -10,7 +10,7 @@ test('browser form and JSON origins remain strict with same-origin policy', asyn
   const store=new Store(':memory:'); store.seedTestProperties();
   const admin=store.createUser({username:'origin-admin',password:randomUUID(),role:'admin',propertyIds:['TEST-KL']});
   store.command(admin,{key:randomUUID(),expectedRevision:0,command:{type:'site_save',propertyId:'TEST-KL',slug:'origin-site',enabled:true,title:{en:'Synthetic'},roomTypeIds:[],planCodes:[]}});
-  const server=makeServer(store); await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const server=makeServer(store,{publicSignupEnabled:true}); await new Promise(r=>server.listen(0,'127.0.0.1',r));
   t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));store.close();});
   const base=`http://127.0.0.1:${server.address().port}`;
   const state=store.read(admin),roomType=state.roomTypes.find(x=>x.propertyId==='TEST-KL').id;

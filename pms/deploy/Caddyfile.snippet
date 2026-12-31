@@ -2,5 +2,7 @@
 # existing Caddyfile or touch any CO-HUB, restaurant or supply-chain site block.
 pms.jovianhome.com {
     encode zstd gzip
-    reverse_proxy 127.0.0.1:18010
+    reverse_proxy 127.0.0.1:18010 {
+        header_up X-Real-IP {http.request.remote.host}
+    }
 }

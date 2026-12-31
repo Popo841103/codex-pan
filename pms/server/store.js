@@ -5,7 +5,7 @@ import {SelfCheckin,checkinPermissions} from './self-checkin.js';
 import {GuestMessages,guestPermissions} from './guest-messages.js';
 import {SupportDesk,supportPermissions} from './support.js';
 import { DatabaseSync } from 'node:sqlite';
-import { randomBytes, randomUUID, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
+import { randomBytes, randomUUID, scryptSync, timingSafeEqual, createHash, createHmac } from 'node:crypto';
 import { promoQuote, isDate } from '../src/demo-store.js';
 import { MOVEMENTS } from '../src/financial-reports.js';
 import { seed, apply, preview, folio, nightAuditExceptions, severityOf, severityRank, cleanNoticeLevels, cleanNoticeRules, escalateSeverity, reminderForAccount } from '../src/demo-store.js';
@@ -303,6 +303,11 @@ export const allActions = [...new Set([...roleTypes.admin, ...supportPermissions
 const rolePrefix = 'role-';
 export class Store {
   constructor(path,{messagesAdapter,selfCheckin={}}={}) {
+    if(process.env.PMS_ADMIN_TOTP_KEYS){
+      let keys;
+      try{keys=JSON.parse(process.env.PMS_ADMIN_TOTP_KEYS);}catch{keys=null;}
+      this.configureAdminMfa(keys);
+    }
     this.db = new DatabaseSync(path);
     // Persistent triggers reject writes from an older runtime after a code rollback.
     // Registration belongs to this connection; old code cannot accidentally inherit it.
@@ -392,6 +397,8 @@ export class Store {
       CREATE TRIGGER IF NOT EXISTS notice_rules_audit_no_update BEFORE UPDATE ON notice_rules_audit BEGIN SELECT RAISE(ABORT,'notice_rules_audit_append_only'); END;
       CREATE TRIGGER IF NOT EXISTS notice_rules_audit_no_delete BEFORE DELETE ON notice_rules_audit BEGIN SELECT RAISE(ABORT,'notice_rules_audit_append_only'); END;
       CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), csrf TEXT NOT NULL, expires INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS admin_mfa_steps (user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, step INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS admin_mfa_sessions (token_hash TEXT PRIMARY KEY REFERENCES sessions(token_hash) ON DELETE CASCADE, key_id TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS receipts (user_id TEXT NOT NULL REFERENCES users(id), request_key TEXT NOT NULL, fingerprint TEXT NOT NULL,
         response TEXT NOT NULL, PRIMARY KEY(user_id,request_key));
       CREATE TABLE IF NOT EXISTS claims (property_id TEXT NOT NULL REFERENCES properties(id), atom TEXT NOT NULL, night TEXT NOT NULL,
@@ -442,11 +449,10 @@ export class Store {
     try { const value = fn(); this.db.exec('COMMIT'); return value; }
     catch (e) { this.db.exec('ROLLBACK'); throw e; }
   }
-  // 运营中枢只读计数。?p=门店ID 只返回这一家（中枢一格对应一家门店）；不带 p 返回全部。
-  readonlyOps(propertyId = null) {
-    if (propertyId !== null && !/^[A-Za-z0-9_-]{1,40}$/.test(propertyId)) error(400, 'input');
-    const rows = propertyId === null ? this.db.prepare('SELECT body FROM properties ORDER BY id').all()
-      : this.db.prepare('SELECT body FROM properties WHERE id=?').all(propertyId);
+  // One authorised property per request. There is no implicit all-property query.
+  readonlyOps(propertyId) {
+    if (typeof propertyId !== 'string' || !/^[A-Za-z0-9_-]{1,40}$/.test(propertyId)) error(400, 'input');
+    const rows = this.db.prepare('SELECT body FROM properties WHERE id=?').all(propertyId);
     return {
       data: 'test-only',
       timezone: 'Asia/Shanghai',
@@ -478,7 +484,7 @@ export class Store {
     });
   }
   createUser({ username, password, role, propertyIds }) {
-    if (!/^[a-zA-Z0-9._-]{3,64}$/.test(username||'') || typeof password !== 'string' || password.length<6 || password.length>256 ||
+    if (!/^[a-zA-Z0-9._-]{3,64}$/.test(username||'') || typeof password !== 'string' || password.length<10 || password.length>256 ||
       !Object.hasOwn(roleTypes,role) || !Array.isArray(propertyIds) || new Set(propertyIds).size!==propertyIds.length) error(400,'user_input');
     // Every role still needs at least one property, except an administrator setting up a
     // fresh installation: there is no property to grant yet, and they must be able to log
@@ -494,15 +500,72 @@ export class Store {
       return {id,username,role,propertyIds};
     });
   }
-  login(username,password) {
+  #adminKeys;
+  // Provision by immutable user ID, outside the account editor. An invalid or
+  // incomplete configuration never silently falls back to a password for admins.
+  configureAdminMfa(keys){
+    this.#adminKeys=new Map();
+    if(!keys||typeof keys!=='object'||Array.isArray(keys))return;
+    const seen=new Set(),parsed=new Map();
+    for(const [id,encoded] of Object.entries(keys)){
+      if(typeof encoded!=='string'||!/^[A-Z2-7]{32}$/.test(encoded)||seen.has(encoded))return;
+      seen.add(encoded);
+      const secret=Buffer.alloc(20);
+      let bits=0,value=0,index=0;
+      for(const ch of encoded){
+        value=(value<<5)|'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(ch);
+        bits+=5;
+        if(bits>=8){bits-=8;secret[index++]=(value>>>bits)&255;}
+      }
+      parsed.set(id,{secret,keyId:hash(secret)});
+    }
+    this.#adminKeys=parsed;
+  }
+  #mfaFor(user){
+    if(!this.#adminKeys)return null;
+    const key=this.#adminKeys.get(user.id);
+    if(key)return key;
+    if(user.role==='admin'||this.db.prepare("SELECT 1 FROM user_properties WHERE user_id=? AND role='admin'").get(user.id))
+      error(401,'mfa_unavailable');
+    return null;
+  }
+  #verifyOtp(user,key,otp){
+    if(otp===undefined||otp==='')error(401,'mfa_required');
+    if(typeof otp!=='string'||!/^\d{6}$/.test(otp))error(401,'mfa_invalid');
+    // RFC 6238. Reject replay even across workers/restarts. This runs inside
+    // the same IMMEDIATE transaction that creates the authenticated session.
+    const current=Math.floor(Date.now()/30000);
+    let matched=-1;
+    for(const step of [current-1,current,current+1]){
+      if(step<0)continue;
+      const bytes=Buffer.alloc(8);
+      bytes.writeBigUInt64BE(BigInt(step));
+      const digest=createHmac('sha1',key.secret).update(bytes).digest();
+      const n=digest.readUInt32BE(digest[19]&15)&0x7fffffff;
+      const expected=String(n%1000000).padStart(6,'0');
+      if(timingSafeEqual(Buffer.from(expected),Buffer.from(otp)))matched=step;
+    }
+    if(matched<0||!this.db.prepare(`INSERT INTO admin_mfa_steps(user_id,step) VALUES(?,?)
+      ON CONFLICT(user_id) DO UPDATE SET step=excluded.step WHERE excluded.step>admin_mfa_steps.step`).run(user.id,matched).changes)
+      error(401,'mfa_invalid');
+  }
+  login(username,password,otp) {
     if(typeof username!=='string'||typeof password!=='string'||username.length>64||password.length>256)error(401,'credentials');
     const user=this.db.prepare('SELECT * FROM users WHERE username=? AND active=1').get(username);
     const candidate=scryptSync(password,user?.salt||'00000000000000000000000000000000',64);
     if(!user||!timingSafeEqual(candidate,Buffer.from(user.password_hash,'hex')))error(401,'credentials');
-    const token=randomBytes(32).toString('hex'), csrf=randomBytes(32).toString('hex');
-    this.db.prepare('DELETE FROM sessions WHERE expires<?').run(Date.now());
-    this.db.prepare('INSERT INTO sessions VALUES(?,?,?,?)').run(hash(token),user.id,csrf,Date.now()+8*60*60*1000);
-    return { token, csrf, user:this.publicUser(user) };
+    return this.transaction(()=>{
+      // A reset or promotion may have raced the password check in another process.
+      const current=this.db.prepare('SELECT * FROM users WHERE id=? AND active=1').get(user.id);
+      if(!current||current.password_hash!==user.password_hash)error(401,'credentials');
+      const key=this.#mfaFor(current);
+      if(key)this.#verifyOtp(current,key,otp);
+      const token=randomBytes(32).toString('hex'), csrf=randomBytes(32).toString('hex');
+      this.db.prepare('DELETE FROM sessions WHERE expires<?').run(Date.now());
+      this.db.prepare('INSERT INTO sessions VALUES(?,?,?,?)').run(hash(token),current.id,csrf,Date.now()+8*60*60*1000);
+      if(key)this.db.prepare('INSERT INTO admin_mfa_sessions VALUES(?,?)').run(hash(token),key.keyId);
+      return { token, csrf, user:this.publicUser(current) };
+    });
   }
   recoverPassword(config, token, password, now=Date.now()) {
     const denied=()=>error(400,'recovery_invalid');
@@ -512,7 +575,7 @@ export class Store {
       !Number.isSafeInteger(config.issuedAt) || !Number.isSafeInteger(config.expiresAt) ||
       config.expiresAt<=config.issuedAt || config.expiresAt-config.issuedAt>86400000 || now<config.issuedAt || now>=config.expiresAt ||
       !timingSafeEqual(Buffer.from(hash(token),'hex'),Buffer.from(config.tokenHash,'hex')))denied();
-    if(typeof password!=='string'||password.length<6||password.length>256)error(400,'password_length');
+    if(typeof password!=='string'||password.length<10||password.length>256)error(400,'password_length');
     return this.transaction(()=>{
       const user=this.db.prepare("SELECT * FROM users WHERE username=? AND role='admin' AND active=1").get(config.username);
       if(!user || this.db.prepare('SELECT 1 FROM used_recovery_tokens WHERE id=?').get(config.id))denied();
@@ -673,7 +736,7 @@ export class Store {
   static trialStoreCap = 500;
   signup({username,password,propertyId,name}){
     if(typeof username!=='string'||!/^[a-zA-Z0-9._-]{3,64}$/.test(username))error(400,'signup_input');
-    if(typeof password!=='string'||password.length<6||password.length>256)error(400,'password_length');
+    if(typeof password!=='string'||password.length<10||password.length>256)error(400,'password_length');
     if(typeof propertyId!=='string'||!/^[a-zA-Z0-9_-]{2,40}$/.test(propertyId))error(400,'signup_input');
     if(typeof name!=='string'||!name.trim()||name.trim().length>80)error(400,'signup_input');
     const storeId=propertyId.trim(),storeName=name.trim();
@@ -701,18 +764,19 @@ export class Store {
     const username=command.username;
     if(typeof username!=='string'||!/^[a-zA-Z0-9._-]{3,64}$/.test(username))error(400,'member_input');
     if(actor.username===username)error(400,'member_self');
-    const scope=this.db.prepare('SELECT property_id FROM user_properties WHERE user_id=?').all(actor.id).map(p=>p.property_id);
+    const scope=this.manageScope(actor);
     const inScope=id=>scope.includes(id);
     const cleanIds=value=>{
-      if(!Array.isArray(value)||!value.length||new Set(value).size!==value.length||!value.every(id=>typeof id==='string'&&inScope(id)))error(400,'member_scope');
+      if(!Array.isArray(value)||!value.length||new Set(value).size!==value.length||!value.every(id=>typeof id==='string'))error(400,'member_scope');
+      if(!value.every(inScope))error(403,'member_scope');
       return value;
     };
     const cleanRoles=value=>{
       if(value===undefined||value===null)return null;
       if(typeof value!=='object'||Array.isArray(value))error(400,'member_input');
-      const out={};
+      const out=Object.create(null);
       for(const [id,role] of Object.entries(value)){
-        if(!inScope(id))error(400,'member_scope');
+        if(!inScope(id))error(403,'member_scope');
         // A property may hand out one of its own roles, not only the built-in four.
         if(role!==null&&!this.roleExists(id,role))error(400,'member_input');
         out[id]=role;
@@ -720,11 +784,8 @@ export class Store {
       return out;
     };
     const target=this.db.prepare('SELECT * FROM users WHERE username=?').get(username);
-    if(target){
-      const existing=this.db.prepare('SELECT property_id FROM user_properties WHERE user_id=?').all(target.id).map(p=>p.property_id);
-      // An administrator may only reach people who already share a property with them.
-      if(!existing.some(id=>inScope(id)))error(403,'member_scope');
-    }
+    const existing=target?this.db.prepare('SELECT property_id FROM user_properties WHERE user_id=?').all(target.id).map(p=>p.property_id):[];
+    if(target&&!existing.some(inScope))error(403,'member_scope');
     const role=command.role===undefined?null:command.role;
     if(role!==null&&!Object.hasOwn(roleTypes,role))error(400,'member_input');
     const propertyIds=command.propertyIds===undefined?null:cleanIds(command.propertyIds);
@@ -732,12 +793,26 @@ export class Store {
     const active=command.active===undefined?null:command.active;
     if(active!==null&&typeof active!=='boolean')error(400,'member_input');
     const password=command.password===undefined?null:command.password;
-    if(password!==null&&(typeof password!=='string'||password.length<6||password.length>256))error(400,'password_length');
+    if(password!==null&&(typeof password!=='string'||password.length<10||password.length>256))error(400,'password_length');
     // A property-defined role may hold member_save and hand out roles inside this
     // property, but the account row itself (its system role, password, existence) is
     // shared by every property this person touches and stays with account administrators.
-    if(actor.role!=='admin'&&(role!==null||password!==null||active!==null||propertyIds!==null||!target))error(403,'forbidden');
+    const globalChange=role!==null||password!==null||active!==null||propertyIds!==null;
+    if(actor.role!=='admin'&&(globalChange||!target))error(403,'forbidden');
     if(!target&&(password===null||propertyIds===null||role===null))error(400,'member_input');
+    // Account-wide changes affect every membership, even those omitted from the form.
+    const memberships=new Set([...existing,...(propertyIds||[])]);
+    if(globalChange)for(const p of memberships){
+      if(!inScope(p)||this.propertyRole(actor,p)!=='admin')error(403,'member_scope');
+    }
+    for(const [p,override] of Object.entries(propertyRoles||{})){
+      if(!memberships.has(p))error(400,'member_scope');
+      // Clearing an override is itself a grant of the fallback role.
+      const next=override??role??target.role;
+      const mine=this.permissionsFor(actor,p);
+      if(!mine.includes('member_save')||(next==='admin'&&this.propertyRole(actor,p)!=='admin')||
+         this.actionsForRole(next,p).some(action=>!mine.includes(action)))error(403,'forbidden');
+    }
     // Losing the last active administrator would lock the team out of its own access
     // page, so the change is refused rather than applied and discovered afterwards.
     const demoting=(role!==null&&role!=='admin')||(active===false);
@@ -769,10 +844,10 @@ export class Store {
         this.db.prepare('DELETE FROM sessions WHERE user_id=?').run(userId);
       }
       if(active===false)this.db.prepare('DELETE FROM sessions WHERE user_id=?').run(userId);
-      if(propertyIds!==null){
-        const keep=propertyIds.map(()=>'?').join(',');
-        this.db.prepare(`DELETE FROM user_properties WHERE user_id=? AND property_id IN (${keep})`).run(userId,...propertyIds);
-        for(const p of propertyIds)this.db.prepare('INSERT OR REPLACE INTO user_properties (user_id,property_id,role) VALUES(?,?,NULL)').run(userId,p);
+      // Repeating a membership must not silently clear a more restrictive role.
+      for(const p of propertyIds||[])if(!existing.includes(p)){
+        this.db.prepare('DELETE FROM member_permissions WHERE user_id=? AND property_id=?').run(userId,p);
+        this.db.prepare('INSERT INTO user_properties (user_id,property_id) VALUES(?,?)').run(userId,p);
       }
     }
     if(propertyRoles)for(const [p,r] of Object.entries(propertyRoles))
@@ -809,6 +884,9 @@ export class Store {
     const existing=roleId===null?null:this.db.prepare('SELECT * FROM role_definitions WHERE property_id=? AND id=?').get(propertyId,roleId);
     if(roleId!==null&&!existing)error(404,'not_found');
     if(roleId!==null&&Object.hasOwn(roleTypes,roleId))error(400,'role_input');
+    // Editing a role can change every holder's effective grants, including the editor's.
+    const mine=this.permissionsFor(actor,propertyId);
+    if(!mine.includes('member_save')||actions.some(action=>!mine.includes(action)))error(403,'forbidden');
     const sameName=this.db.prepare('SELECT id FROM role_definitions WHERE property_id=? AND name=?').get(propertyId,name);
     if(sameName&&sameName.id!==existing?.id)error(409,'role_name_taken');
     if(!existing&&this.db.prepare('SELECT COUNT(*) n FROM role_definitions WHERE property_id=?').get(propertyId).n>=50)error(403,'role_limit');
@@ -851,7 +929,7 @@ export class Store {
   saveMemberPermissions(actor,command,key,fingerprint){
     const propertyId=command.propertyId;
     const mine=this.permissionsFor(actor,propertyId);
-    if(!mine.includes('member_permission_save'))error(403,'forbidden');
+    if(!mine.includes('member_save')||!mine.includes('member_permission_save'))error(403,'forbidden');
     const target=this.db.prepare('SELECT * FROM users WHERE username=?').get(command.username);
     if(!target||!this.db.prepare('SELECT 1 FROM user_properties WHERE user_id=? AND property_id=?').get(target.id,propertyId))error(404,'not_found');
     if(!Array.isArray(command.actions)||command.actions.length>allActions.length||
@@ -1469,6 +1547,9 @@ export class Store {
     if(typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))error(401,'login_required');
     const row=this.db.prepare(`SELECT u.*,s.csrf FROM sessions s JOIN users u ON u.id=s.user_id WHERE token_hash=? AND expires>? AND u.active=1`).get(hash(token),Date.now());
     if(!row)error(401,'login_required');
+    const key=this.#mfaFor(row);
+    if(key&&!this.db.prepare('SELECT 1 FROM admin_mfa_sessions WHERE token_hash=? AND key_id=?').get(hash(token),key.keyId))
+      error(401,'login_required');
     return {user:this.publicUser(row),csrf:row.csrf};
   }
   logout(token) { this.db.prepare('DELETE FROM sessions WHERE token_hash=?').run(hash(token)); }

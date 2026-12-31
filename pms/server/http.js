@@ -2,7 +2,7 @@ import { distributionDraft, saveDistributionDraft } from './distribution-draft.j
 import {readFileSync} from 'node:fs';
 import {lookup} from 'node:dns/promises';
 import {request as httpsRequest} from 'node:https';
-import {isIP} from 'node:net';
+import {isIP,SocketAddress} from 'node:net';
 import {CheckinError} from './self-checkin.js';
 import {nobedsChannelStatus,nobedsStatus,saveNobedsConfig,runNobedsDryRun,setNobedsMessagesSend} from './nobeds-sync.js';
 import {runNobedsInbox} from './nobeds-inbox.js';
@@ -241,9 +241,9 @@ export function renderPropertySite({ site, availability, language, requested, er
 // public property site. Its text lives here rather than in a new web/ file because the
 // release installer only refreshes files that already exist on the host.
 const signupCopy = {
-  zh:{title:'注册试用 JOVIAN PMS',intro:'注册即创建你自己的空白门店：房型、房号与床位全部由你自己录入，系统不预设任何房间。试用期数据保存在测试服务上，请勿录入真实客人资料。',username:'账号（字母、数字、点、下划线、连字符）',password:'密码（至少 6 位）',confirm:'再输一次密码',storeName:'门店名称',store:'门店代码（英文或数字，将用于系统内标识）',submit:'创建账号与门店',done:'账号已创建，请返回工作台登录：',back:'去登录',errors:{password_mismatch:'两次输入的密码不一致。',password_length:'密码至少需要 6 位。',signup_input:'请检查账号、门店代码或门店名称的格式。',username_taken:'该账号已被使用，请换一个。',property_exists:'该门店代码已存在，请换一个。',signup_closed:'试用名额已满，暂时停止注册。',signup_failed:'注册失败，请稍后重试。'}},
-  en:{title:'Sign up for a JOVIAN PMS trial',intro:'Signing up creates your own empty store: room types, room numbers and beds are all entered by you, and the system presets no count. Trial data lives on a test service; do not enter real guest data.',username:'Username (letters, digits, dot, underscore, hyphen)',password:'Password (at least 6 characters)',confirm:'Type the password again',storeName:'Store name',store:'Store code (letters or digits, used as its identifier)',submit:'Create account and store',done:'Account created. Sign in at the workspace:',back:'Go to sign in',errors:{password_mismatch:'The two passwords do not match.',password_length:'The password needs at least 6 characters.',signup_input:'Check the format of the username, store code or store name.',username_taken:'That username is taken. Choose another.',property_exists:'That store code exists. Choose another.',signup_closed:'The trial quota is full; registration is paused.',signup_failed:'Sign-up failed. Try again later.'}},
-  ms:{title:'Daftar percubaan JOVIAN PMS',intro:'Pendaftaran mencipta kedai kosong anda sendiri: jenis bilik, nombor bilik dan katil dimasukkan oleh anda, dan sistem tidak menetapkan sebarang bilangan. Data percubaan berada pada perkhidmatan ujian; jangan masukkan data tetamu sebenar.',username:'Nama pengguna (huruf, digit, titik, garis bawah, sempang)',password:'Kata laluan (sekurang-kurangnya 6 aksara)',confirm:'Taip kata laluan sekali lagi',storeName:'Nama kedai',store:'Kod kedai (huruf atau digit, menjadi pengecamnya)',submit:'Cipta akaun dan kedai',done:'Akaun dicipta. Log masuk di ruang kerja:',back:'Log masuk',errors:{password_mismatch:'Dua kata laluan tidak sepadan.',password_length:'Kata laluan memerlukan sekurang-kurangnya 6 aksara.',signup_input:'Semak format nama pengguna, kod kedai atau nama kedai.',username_taken:'Nama pengguna itu sudah diambil. Pilih yang lain.',property_exists:'Kod kedai itu sudah wujud. Pilih yang lain.',signup_closed:'Kuota percubaan penuh; pendaftaran dihentikan buat sementara.',signup_failed:'Pendaftaran gagal. Cuba lagi nanti.'}}
+  zh:{title:'注册试用 JOVIAN PMS',intro:'注册即创建你自己的空白门店：房型、房号与床位全部由你自己录入，系统不预设任何房间。试用期数据保存在测试服务上，请勿录入真实客人资料。',username:'账号（字母、数字、点、下划线、连字符）',password:'密码（至少 10 位）',confirm:'再输一次密码',storeName:'门店名称',store:'门店代码（英文或数字，将用于系统内标识）',submit:'创建账号与门店',done:'账号已创建，请返回工作台登录：',back:'去登录',errors:{password_mismatch:'两次输入的密码不一致。',password_length:'密码至少需要 10 位。',signup_input:'请检查账号、门店代码或门店名称的格式。',username_taken:'该账号已被使用，请换一个。',property_exists:'该门店代码已存在，请换一个。',signup_closed:'试用名额已满，暂时停止注册。',signup_failed:'注册失败，请稍后重试。'}},
+  en:{title:'Sign up for a JOVIAN PMS trial',intro:'Signing up creates your own empty store: room types, room numbers and beds are all entered by you, and the system presets no count. Trial data lives on a test service; do not enter real guest data.',username:'Username (letters, digits, dot, underscore, hyphen)',password:'Password (at least 10 characters)',confirm:'Type the password again',storeName:'Store name',store:'Store code (letters or digits, used as its identifier)',submit:'Create account and store',done:'Account created. Sign in at the workspace:',back:'Go to sign in',errors:{password_mismatch:'The two passwords do not match.',password_length:'The password needs at least 10 characters.',signup_input:'Check the format of the username, store code or store name.',username_taken:'That username is taken. Choose another.',property_exists:'That store code exists. Choose another.',signup_closed:'The trial quota is full; registration is paused.',signup_failed:'Sign-up failed. Try again later.'}},
+  ms:{title:'Daftar percubaan JOVIAN PMS',intro:'Pendaftaran mencipta kedai kosong anda sendiri: jenis bilik, nombor bilik dan katil dimasukkan oleh anda, dan sistem tidak menetapkan sebarang bilangan. Data percubaan berada pada perkhidmatan ujian; jangan masukkan data tetamu sebenar.',username:'Nama pengguna (huruf, digit, titik, garis bawah, sempang)',password:'Kata laluan (sekurang-kurangnya 10 aksara)',confirm:'Taip kata laluan sekali lagi',storeName:'Nama kedai',store:'Kod kedai (huruf atau digit, menjadi pengecamnya)',submit:'Cipta akaun dan kedai',done:'Akaun dicipta. Log masuk di ruang kerja:',back:'Log masuk',errors:{password_mismatch:'Dua kata laluan tidak sepadan.',password_length:'Kata laluan memerlukan sekurang-kurangnya 10 aksara.',signup_input:'Semak format nama pengguna, kod kedai atau nama kedai.',username_taken:'Nama pengguna itu sudah diambil. Pilih yang lain.',property_exists:'Kod kedai itu sudah wujud. Pilih yang lain.',signup_closed:'Kuota percubaan penuh; pendaftaran dihentikan buat sementara.',signup_failed:'Pendaftaran gagal. Cuba lagi nanti.'}}
 };
 export function renderSignupPage({language='zh',error=null,done=false,values={}}={}) {
   const lang=siteLanguages.includes(language)?language:'zh';
@@ -267,8 +267,8 @@ export function renderSignupPage({language='zh',error=null,done=false,values={}}
   <section><p>${c.intro}</p>
   <form method="post" action="/signup">
    <label>${escapeHtml(c.username)}<input name="username" required maxlength="64" value="${escapeHtml(values.username||'')}"></label>
-   <label>${escapeHtml(c.password)}<input name="password" type="password" required minlength="6" maxlength="256" autocomplete="new-password"></label>
-   <label>${escapeHtml(c.confirm)}<input name="confirm" type="password" required minlength="6" maxlength="256" autocomplete="new-password"></label>
+   <label>${escapeHtml(c.password)}<input name="password" type="password" required minlength="10" maxlength="256" autocomplete="new-password"></label>
+   <label>${escapeHtml(c.confirm)}<input name="confirm" type="password" required minlength="10" maxlength="256" autocomplete="new-password"></label>
    <label>${escapeHtml(c.storeName)}<input name="storeName" required maxlength="80" value="${escapeHtml(values.name||'')}"></label>
    <label>${escapeHtml(c.store)}<input name="store" required maxlength="40" pattern="[A-Za-z0-9_-]{2,40}" value="${escapeHtml(values.propertyId||'')}"></label>
    <p class="hp" aria-hidden="true"><label>Company<input name="company" tabindex="-1" autocomplete="off"></label></p>
@@ -284,26 +284,73 @@ export function validatePublicOrigin(value) {
     throw new Error('PMS_PUBLIC_ORIGIN must be an HTTPS origin without credentials or a path');
   return parsed.origin;
 }
+const validReadProperty=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{1,40}$/.test(id);
+const validReadKey=key=>financeExportEnabled(key)&&!/[\s,]/.test(key);
+function readProperty(params){
+  const ids=params.getAll('p');
+  if(ids.length!==1||!validReadProperty(ids[0]))throw new ServiceError(400,'input');
+  return ids[0];
+}
+function readBearer(req){
+  const values=req.headersDistinct.authorization;
+  return values?.length===1?/^Bearer ([^\s,]+)$/i.exec(values[0])?.[1]:null;
+}
+function ledgerKeys(options,opsToken){
+  // Explicit test configuration cannot inherit any key or scope from the host.
+  const injected=['financeApiKeys','financeApiKey','financePropertyId'].some(k=>Object.hasOwn(options,k));
+  const raw=injected?options.financeApiKeys:process.env.PMS_FINANCE_API_KEYS;
+  let entries;
+  if(raw!==undefined){
+    let map;
+    try{map=typeof raw==='string'?JSON.parse(raw):raw;}catch{return null;}
+    if(!map||typeof map!=='object'||Array.isArray(map))return null;
+    entries=Object.entries(map);
+  }else{
+    // A legacy key is never a fallback across properties.
+    const id=injected?options.financePropertyId:process.env.PMS_FINANCE_PROPERTY_ID;
+    const key=injected?options.financeApiKey:process.env.PMS_FINANCE_API_KEY;
+    entries=[[id,key]];
+  }
+  if(!entries.length||entries.some(([id,key])=>!validReadProperty(id)||!validReadKey(key)||key===opsToken)||
+     new Set(entries.map(([,key])=>key)).size!==entries.length)return null;
+  return new Map(entries);
+}
 function presentedFinanceKeys(req){
   const keys=[];
   if(Object.hasOwn(req.headers,'x-pms-finance-key')){
-    const value=req.headers['x-pms-finance-key'];
-    if(typeof value!=='string')return null;
-    keys.push(value);
+    const values=req.headersDistinct['x-pms-finance-key'];
+    if(values.length!==1||!validReadKey(values[0]))return null;
+    keys.push(values[0]);
   }
   if(Object.hasOwn(req.headers,'authorization')){
-    const value=req.headers.authorization;
-    const match=typeof value==='string'?/^Bearer (\S+)$/.exec(value):null;
-    if(!match)return null;
-    keys.push(match[1]);
+    const token=readBearer(req);
+    if(!token)return null;
+    keys.push(token);
   }
   return keys;
 }
+// The public HTTPS listener overwrites X-Real-IP with its peer address.
+// Never accept forwarded address lists or trust headers in direct HTTP mode.
+function limitAddress(req,publicOrigin){
+  const peer=req.socket.remoteAddress;
+  if(!publicOrigin||!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(peer))return peer;
+  const values=req.headersDistinct['x-real-ip'];
+  if(values?.length!==1||values[0].includes('%'))return peer;
+  const address=values[0],family=isIP(address);
+  if(family===4)return address;
+  if(family!==6)return peer;
+  // Use one bucket for equivalent IPv6 spellings and IPv4-mapped addresses.
+  const normalized=new SocketAddress({address,family:'ipv6'}).address;
+  return normalized.startsWith('::ffff:')&&isIP(normalized.slice(7))===4?normalized.slice(7):normalized;
+}
 export function makeServer(store, options = {}) {
+  const publicSignupEnabled=Object.hasOwn(options,'publicSignupEnabled')
+    ?options.publicSignupEnabled===true:process.env.PMS_PUBLIC_SIGNUP_ENABLED==='true';
   const { recovery = null, listingReader=readPublicListing, nobedsFetch } = options;
-  // Absent option reads the environment at process start. Tests pass financeApiKey
-  // explicitly, including '' to force the disabled response.
-  const financeApiKey=Object.hasOwn(options,'financeApiKey')?options.financeApiKey:process.env.PMS_FINANCE_API_KEY;
+  const injectedOps=Object.hasOwn(options,'readonlyOpsToken');
+  const opsToken=injectedOps?options.readonlyOpsToken:process.env.READONLY_OPS_TOKEN;
+  const opsPropertyId=(injectedOps?options.readonlyOpsPropertyId:process.env.READONLY_OPS_PROPERTY_ID)??'01';
+  const financeKeys=ledgerKeys(options,opsToken);
   const publicOrigin=validatePublicOrigin(options.publicOrigin);
   const secureCookie=publicOrigin ? '; Secure' : '';
   const attempts=new Map();
@@ -345,37 +392,50 @@ export function makeServer(store, options = {}) {
         const hubOrigin='https://hub.jovianhome.com';
         const fromHub=req.headers.origin===hubOrigin;
         res.setHeader('Vary','Origin');
+        if(!['GET','OPTIONS'].includes(req.method)){
+          res.setHeader('Allow','GET, OPTIONS');
+          throw new ServiceError(405,'method');
+        }
+        const propertyId=readProperty(url.searchParams);
         if(req.method==='OPTIONS'){
           if(!fromHub)throw new ServiceError(403,'origin');
           res.writeHead(204,{
             'Access-Control-Allow-Origin':hubOrigin,
             'Access-Control-Allow-Methods':'GET',
+            'Access-Control-Allow-Headers':'Authorization',
             'Allow':'GET, OPTIONS',
           });
           return res.end();
         }
-        if(req.method!=='GET'){
-          res.setHeader('Allow','GET, OPTIONS');
-          throw new ServiceError(405,'method');
-        }
         if(fromHub)res.setHeader('Access-Control-Allow-Origin',hubOrigin);
-        return json(res,200,store.readonlyOps(url.searchParams.get('p')));
+        if(opsToken===undefined||opsToken===''){
+          // Temporary compatibility for the existing hub, never for other stores.
+          if(propertyId!=='01')throw new ServiceError(403,'forbidden');
+        }else{
+          if(!validReadKey(opsToken)||!validReadProperty(opsPropertyId))throw new ServiceError(503,'disabled');
+          if(!financeKeysEqual(readBearer(req),opsToken))throw new ServiceError(401,'unauthorized');
+          if(propertyId!==opsPropertyId)throw new ServiceError(403,'forbidden');
+        }
+        return json(res,200,store.readonlyOps(propertyId));
       }
-      // Hotel ledger trial export. Not the public ops route: no CORS, and no amounts
-      // are added to /api/readonly/v1/ops. Unset PMS_FINANCE_API_KEY => 503.
+      // No CORS for ledger amounts. Never authorize the ledger via the ops token.
       if(path==='/api/finance/v1/hotel-ledger'){
-        if(!financeExportEnabled(financeApiKey))return json(res,503,{error:'disabled'});
+        if(!financeKeys)return json(res,503,{error:'disabled'});
         if(req.method!=='GET'){res.setHeader('Allow','GET');throw new ServiceError(405,'method');}
+        const propertyId=readProperty(url.searchParams);
+        if(['from','to','month','basis'].some(k=>url.searchParams.getAll(k).length>1))throw new ServiceError(400,'input');
         const presented=presentedFinanceKeys(req);
-        if(!presented?.length||presented.some(key=>!financeKeysEqual(key,financeApiKey)))throw new ServiceError(401,'unauthorized');
-        return json(res,200,store.hotelLedger(url.searchParams.get('p'),{
+        if(!presented?.length||presented.some(key=>!financeKeysEqual(key,financeKeys.get(propertyId))))throw new ServiceError(401,'unauthorized');
+        return json(res,200,store.hotelLedger(propertyId,{
           from:url.searchParams.get('from'),to:url.searchParams.get('to'),
           month:url.searchParams.get('month'),basis:url.searchParams.get('basis'),
         }));
       }
       if(req.method!=='GET'&&(req.headers.origin!==origin||req.headers['sec-fetch-site']==='cross-site'))throw new ServiceError(403,'origin');
       if(path==='/api/mode'&&req.method==='GET')return json(res,200,{mode:'shared-development',version:'0.10.0'});
-      // Open trial signup. The page is served from a template inside this module on
+      // Block the form and its submission before reading any fields or consuming quota.
+      if(path==='/signup'&&!publicSignupEnabled)throw new ServiceError(403,'signup_closed');
+      // The opt-in signup page is served from a template inside this module on
       // purpose: the release installer only refreshes existing files, so a new runtime
       // file would never reach the deployed host. Like the public site, the form posts
       // with no script and no session, answers by redirect, and is rate limited per IP.
@@ -389,7 +449,7 @@ export function makeServer(store, options = {}) {
       if(path==='/signup'&&req.method==='POST'){
         const now=Date.now();
         for(const [key,value] of attempts)if(value.until<=now)attempts.delete(key);
-        const attemptKey='signup|'+req.socket.remoteAddress;
+        const attemptKey='signup|'+limitAddress(req,publicOrigin);
         if(attempts.size>=10000&&!attempts.has(attemptKey))throw new ServiceError(429,'rate_limited');
         const limit=attempts.get(attemptKey)||{count:0,until:now+15*60*1000};
         if(limit.count>=5)throw new ServiceError(429,'rate_limited');
@@ -417,7 +477,7 @@ export function makeServer(store, options = {}) {
         return res.end();
       }
       if(path==='/api/account-recovery'&&req.method==='POST'){
-        const attemptKey='recovery|'+req.socket.remoteAddress,now=Date.now();
+        const attemptKey='recovery|'+limitAddress(req,publicOrigin),now=Date.now();
         for(const [key,value] of attempts)if(value.until<=now)attempts.delete(key);
         if(attempts.size>=10000&&!attempts.has(attemptKey))throw new ServiceError(429,'rate_limited');
         const limit=attempts.get(attemptKey)||{count:0,until:now+15*60*1000};
@@ -429,14 +489,15 @@ export function makeServer(store, options = {}) {
         return json(res,200,result);
       }
       if(path==='/api/login'&&req.method==='POST'){
-        const data=await body(req),now=Date.now(),ip=req.socket.remoteAddress;
-        const attemptKey=ip+'|'+String(data.username||'').slice(0,64);
+        const data=await body(req),now=Date.now();
+        const name=typeof data.username==='string'&&data.username.length<=64?data.username.trim():'';
+        const attemptKey='login|'+limitAddress(req,publicOrigin)+'|'+name;
         for(const [key,value] of attempts)if(value.until<=now)attempts.delete(key);
         if(attempts.size>=10000&&!attempts.has(attemptKey))throw new ServiceError(429,'rate_limited');
         const limit=attempts.get(attemptKey)||{count:0,until:now+15*60*1000};
         if(limit.count>=10)throw new ServiceError(429,'rate_limited');
         limit.count++;attempts.set(attemptKey,limit);
-        const auth=store.login(data.username,data.password);
+        const auth=store.login(data.username,data.password,data.otp);
         attempts.delete(attemptKey);
         res.setHeader('Set-Cookie',`jovian_session=${auth.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=28800${secureCookie}`);
         return json(res,200,{user:auth.user,csrf:auth.csrf});
@@ -457,7 +518,7 @@ export function makeServer(store, options = {}) {
           if(req.method!=='POST')throw new ServiceError(405,'method');
           const now=Date.now();
           for(const [key,value] of attempts)if(value.until<=now)attempts.delete(key);
-          const attemptKey='site-request|'+req.socket.remoteAddress;
+          const attemptKey='site-request|'+limitAddress(req,publicOrigin);
           if(attempts.size>=10000&&!attempts.has(attemptKey))throw new ServiceError(429,'rate_limited');
           const limit=attempts.get(attemptKey)||{count:0,until:now+15*60*1000};
           if(limit.count>=20)throw new ServiceError(429,'rate_limited');
@@ -491,7 +552,7 @@ export function makeServer(store, options = {}) {
           if(req.method!=='POST')throw new ServiceError(405,'method');
           const now=Date.now();
           for(const [key,value] of attempts)if(value.until<=now)attempts.delete(key);
-          const manageKey='site-manage|'+req.socket.remoteAddress;
+          const manageKey='site-manage|'+limitAddress(req,publicOrigin);
           if(attempts.size>=10000&&!attempts.has(manageKey))throw new ServiceError(429,'rate_limited');
           const manageLimit=attempts.get(manageKey)||{count:0,until:now+15*60*1000};
           if(manageLimit.count>=20)throw new ServiceError(429,'rate_limited');
@@ -540,7 +601,7 @@ export function makeServer(store, options = {}) {
           const input=await body(req),now=Date.now();
           for(const [key,value] of attempts)if(value.until<=now)attempts.delete(key);
           const identity='checkin|'+String(input.propertyId||'').slice(0,100)+'|'+String(input.identifier||'').slice(0,100);
-          const attemptKey=createHash('sha256').update(identity).digest('hex'),globalKey='checkin-ip|'+req.socket.remoteAddress;
+          const attemptKey=createHash('sha256').update(identity).digest('hex'),globalKey='checkin-ip|'+limitAddress(req,publicOrigin);
           for(const [key,max] of [[attemptKey,6],[globalKey,120]]){if(attempts.size>=10000&&!attempts.has(key))throw new CheckinError(429,'rate_limited');const limit=attempts.get(key)||{count:0,until:now+15*60*1000};if(limit.count>=max)throw new CheckinError(429,'rate_limited');limit.count++;attempts.set(key,limit);}
           return json(res,200,store.checkin.lookup(input));
         }

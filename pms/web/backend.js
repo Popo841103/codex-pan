@@ -16,7 +16,7 @@ export class Backend {
     try{const auth=await this.request('/api/session');this.user=auth.user;this.csrf=auth.csrf;}
     catch(e){if(e.status!==401)throw e;}
   }
-  async login(username,password){const auth=await this.request('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})});this.user=auth.user;this.csrf=auth.csrf;}
+  async login(username,password,otp){const auth=await this.request('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password,otp})});this.user=auth.user;this.csrf=auth.csrf;}
   async state(){return this.request('/api/state');}
   async auditHistory(query,signal){
     return this.request('/api/audit-history?'+new URLSearchParams(query),{signal,cache:'no-store'});

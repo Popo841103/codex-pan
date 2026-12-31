@@ -81,8 +81,8 @@ test('an administrator cannot reach a member who shares no property with them',(
 test('team changes refuse properties outside the administrator scope',()=>{
   const store=open(),admin=adminUser(store);
   const scoped=store.createUser({username:'kl-admin',password:'z'.repeat(14),role:'admin',propertyIds:['TEST-KL']});
-  assert.equal(attempt(store,scoped,{type:'member_save',username:'staff-one',password:'y'.repeat(14),role:'viewer',propertyIds:['TEST-PG']}),400);
-  assert.equal(attempt(store,admin,{type:'member_save',username:'staff-one',password:'y'.repeat(14),role:'viewer',propertyIds:['TEST-KL','NOWHERE']}),400);
+  assert.equal(attempt(store,scoped,{type:'member_save',username:'staff-one',password:'y'.repeat(14),role:'viewer',propertyIds:['TEST-PG']}),403);
+  assert.equal(attempt(store,admin,{type:'member_save',username:'staff-one',password:'y'.repeat(14),role:'viewer',propertyIds:['TEST-KL','NOWHERE']}),403);
   assert.equal(attempt(store,admin,{type:'member_save',username:'staff-one',password:'y'.repeat(14),role:'ghost',propertyIds:['TEST-KL']}),400);
   assert.equal(attempt(store,admin,{type:'member_save',username:'ab',password:'y'.repeat(14),role:'viewer',propertyIds:['TEST-KL']}),400,'a too-short username is refused');
   assert.equal(attempt(store,admin,{type:'member_save',username:'staff-one',password:'short',role:'viewer',propertyIds:['TEST-KL']}),400,'a short password is refused');

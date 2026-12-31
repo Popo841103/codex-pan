@@ -2405,6 +2405,24 @@ zh:{future_room_move:'在住客请在换房当日办理；未来换房请保留�
 en:{login:'Sign in to JOVIAN',username:'Username',password:'Password',loginButton:'Sign in',logout:'Sign out',refresh:'Refresh shared data',shared:'Shared development mode',sharedFooter:'Test database · No live channels or locks',credentials:'Invalid username or password.',forbidden:'Property or action not permitted.',login_required:'Session expired. Sign in again.',stale_revision:'Another operator updated this property. Refreshed; review and retry.',inventory_conflict:'Inventory constraints cannot be satisfied.',rate_limited:'Too many attempts. Retry in 15 minutes.',csrf:'Session check failed. Sign in again.',connection:'Connection failed. Check the server and retry.',busy:'Saving. Please wait.',emptyAccess:'No assigned property. Contact the administrator.',signupDone:'Signed up. Sign in with your trial account:',signupDoneStore:'Signed up. Sign in; your store code is:',uncertain:'Previous save is uncertain. Retry unchanged or verify records before recording another payment.',date_range:'Use valid dates, up to 366 nights per operation.'},
 ms:{login:'Log masuk JOVIAN',username:'Nama pengguna',password:'Kata laluan',loginButton:'Log masuk',logout:'Log keluar',refresh:'Muat semula data kongsi',shared:'Mod pembangunan berkongsi',sharedFooter:'Pangkalan data ujian · Tiada saluran atau kunci sebenar',credentials:'Nama pengguna atau kata laluan salah.',forbidden:'Hartanah atau tindakan tidak dibenarkan.',login_required:'Sesi tamat. Log masuk semula.',stale_revision:'Data dikemas kini oleh staf lain. Semak dan cuba semula.',inventory_conflict:'Syarat inventori tidak dapat dipenuhi.',rate_limited:'Terlalu banyak cubaan. Cuba selepas 15 minit.',csrf:'Semakan sesi gagal. Log masuk semula.',connection:'Sambungan gagal. Semak pelayan dan cuba semula.',busy:'Sedang menyimpan. Sila tunggu.',emptyAccess:'Tiada hartanah ditetapkan. Hubungi pentadbir.',signupDone:'Berjaya daftar. Log masuk dengan akaun percubaan anda:',signupDoneStore:'Berjaya daftar. Log masuk; kod kedai anda:',uncertain:'Simpanan belum pasti. Cuba semula tanpa ubah atau semak rekod sebelum bayaran lain.',date_range:'Gunakan tarikh sah sehingga 366 malam setiap tindakan.'}
 }))Object.assign(words[language],values);
+Object.assign(words.zh,{oneTimeCode:'一次性验证码',mfa_required:'请输入验证器中的 6 位验证码。',mfa_invalid:'验证码无效，请输入最新的 6 位验证码。',mfa_unavailable:'暂时无法进行两步验证，请联系系统管理员。'});
+Object.assign(words.en,{oneTimeCode:'One-time code',mfa_required:'Enter the 6-digit code from your authenticator app.',mfa_invalid:'Invalid code. Enter the latest 6-digit code.',mfa_unavailable:'Two-step verification is unavailable. Contact your system administrator.'});
+Object.assign(words.ms,{oneTimeCode:'Kod sekali guna',mfa_required:'Masukkan kod 6 digit daripada aplikasi pengesah anda.',mfa_invalid:'Kod tidak sah. Masukkan kod 6 digit terkini.',mfa_unavailable:'Pengesahan dua langkah tidak tersedia. Hubungi pentadbir sistem anda.'});
+const loginFields=$('#login-form').elements;
+let challengedUsername=null;
+function setLoginChallenge(username=null){
+  challengedUsername=username;
+  loginFields.otp.value='';
+  loginFields.otp.disabled=$('#login-mfa').hidden=username===null;
+  loginFields.otp.required=username!==null;
+  delete $('#login-error').dataset.t;
+  $('#login-error').textContent='';
+}
+function checkLoginAccount(){
+  if(challengedUsername!==null&&loginFields.username.value!==challengedUsername)setLoginChallenge();
+}
+loginFields.username.addEventListener('input',checkLoginAccount);
+loginFields.username.addEventListener('change',checkLoginAccount);
 function showLogin(){
   document.body.classList.add('auth-pending');
   for(const el of $('#login-dialog').querySelectorAll('[data-t]'))el.textContent=t(el.dataset.t);
@@ -2413,13 +2431,29 @@ function showLogin(){
 $('#login-language').onchange=e=>{lang=e.target.value;$('#language').value=lang;showLogin();};
 $('#login-dialog').addEventListener('cancel',e=>e.preventDefault());
 $('#login-form').onsubmit=async e=>{
-  e.preventDefault();const button=$('#login-form button');button.disabled=true;
+  e.preventDefault();
+  const button=$('#login-form button');
+  if(button.disabled)return;
+  checkLoginAccount();
+  const {username,password,otp}=loginFields;
+  if(!otp.disabled&&!otp.reportValidity())return;
+  button.disabled=true;
+  username.readOnly=password.readOnly=true;
   try{
-    await backend.login(e.target.elements.username.value,e.target.elements.password.value);
-    e.target.elements.password.value='';
+    const request=backend.login(username.value,password.value,otp.disabled?undefined:otp.value);
+    otp.value='';
+    await request;
+    setLoginChallenge();
+    password.value='';
     await refreshShared();$('#login-dialog').close();document.body.classList.remove('auth-pending');$('#login-error').textContent='';showPropertyPicker();
-  }catch(error){$('#login-error').textContent=t(error.message)||t('connection');}
-  finally{button.disabled=false;}
+  }catch(error){
+    const challenge=error.status===401&&['mfa_required','mfa_invalid'].includes(error.message);
+    setLoginChallenge(challenge?username.value:null);
+    const key=Object.hasOwn(words[lang],error.message)?error.message:'connection';
+    $('#login-error').dataset.t=key;
+    $('#login-error').textContent=t(key);
+    if(challenge)otp.focus();
+  }finally{button.disabled=false;username.readOnly=password.readOnly=false;}
 };
 $('#refresh').onclick=async()=>{
   if(writing||!backend.user)return;
@@ -2432,7 +2466,7 @@ $('#refresh').onclick=async()=>{
     if(e.status===401){backend.user=null;showLogin();}
   }
 };
-$('#logout').onclick=async()=>{if(!leaveDialogs()){$('#message').textContent=t('busy');return;}try{deskRead++;await backend.logout();deskReadFailed=false;boardQuery=null;boardPage=0;resetHk();resetMealDesk();state=seed();memoDrafts.clear();composer.close();$('#detail-dialog').close();$('#order-dialog').close();$('#property-dialog').close();$('#utility-dialog').close();showLogin();}catch(e){$('#message').textContent=errorText(e);}};
+$('#logout').onclick=async()=>{if(!leaveDialogs()){$('#message').textContent=t('busy');return;}try{deskRead++;await backend.logout();setLoginChallenge();loginFields.password.value='';deskReadFailed=false;boardQuery=null;boardPage=0;resetHk();resetMealDesk();state=seed();memoDrafts.clear();composer.close();$('#detail-dialog').close();$('#order-dialog').close();$('#property-dialog').close();$('#utility-dialog').close();showLogin();}catch(e){$('#message').textContent=errorText(e);}};
 for(const [language,values] of Object.entries({
  zh:{'':'使用默认色',all:'全部',tripcom:'Trip.com',previous:'上一段',next:'下一段',singleDay:'单日房态',quickOrder:'快速下单',orderBox:'待分房预订',displaySettings:'显示设置',legend:'图例说明',batchOperations:'批量清洁／开关房',viewStart:'日历开始日期',backToBusiness:'回到营业日期',calendarSearch:'姓名、邮箱、手机、订单号、备注',filters:'筛选',resetFilters:'重置筛选',salesGroup:'销售分组',dailyAvailable:'独立可售（房／床／整套）',sharedOccupied:'共用空间已占',noMatchingResources:'没有符合筛选的房间或床位。',holdExplanation:'未人工分配的订单已占用内部预留容量，以虚线显示；不是额外可售库存。',stayInfo:'住宿信息',nights:'晚',email:'邮箱',phone:'手机号码',country:'国家／地区',guestLanguage:'客人语言',channelOrderId:'渠道订单号（手工参考）',channelNotes:'渠道备注（手工记录）',specialColor:'订单特殊色',peach:'浅橙',blue:'玫瑰粉',green:'浅绿',violet:'浅紫',createdAt:'创建时间',createdBy:'操作员',lockRoom:'锁定房间',unlockRoom:'解锁房间',billInfo:'账单信息',channelInfo:'渠道信息',print:'打印当前标签',billExplanation:'住宿费用、净实收和押金分别核算。这里是测试收付记录，未连接银行或会计总账；取消不自动退款。',auditLimit:'本店此住宿项的可见操作，换房记录不代表按日期分段库存。',channelNotConnected:'尚未接通渠道。来源、渠道号和备注均为本系统记录，不表示已同步或收到OTA款项。',legendExplanation:'以下为JOVIAN当前图例；SmartOrder完整图例尚未验证。订单状态以文字和边框标识，底色可另行指定。',colorExplanation:'订单特殊色只用于标记，不改变入住、付款或库存状态。',windowDays:'显示天数',groupBy:'分组方式',physicalRoom:'物理房间',compactRows:'紧凑行高',bulkExplanation:'仅修改勾选的测试房床，整批成功或整批回退。存在在住客人时拒绝清洁变更及关房，不会挤掉已分配预订。',bulkDateExplanation:'日期区间只用于开关房；结束日期不包含在内。置脏净修改的是当前清洁状态。',markDirty:'置脏',closeRooms:'停用房床',openRooms:'开放所选日期',selectAll:'选择本店全部房床',confirmBulk:'确认执行所选测试操作',bulk_clean:'批量置脏净',bulk_block:'批量停用',bulk_unblock:'批量开放'},
  en:{'':'Default color',all:'All',tripcom:'Trip.com',previous:'Previous',next:'Next',singleDay:'Single day',quickOrder:'Quick reservation',orderBox:'Unassigned reservations',displaySettings:'Display settings',legend:'Legend',batchOperations:'Bulk cleaning / blocks',viewStart:'Calendar starts',backToBusiness:'Business date',calendarSearch:'Name, email, phone, reference or notes',filters:'Filters',resetFilters:'Reset filters',salesGroup:'Sales group',dailyAvailable:'Available individually (rooms / beds / suites)',sharedOccupied:'Shared space occupied',noMatchingResources:'No matching rooms or beds.',holdExplanation:'Unassigned reservations already consume internal capacity. Dashed holds are not extra availability.',stayInfo:'Accommodation',nights:'nights',email:'Email',phone:'Phone',country:'Country / region',guestLanguage:'Guest language',channelOrderId:'Channel reference (manual)',channelNotes:'Channel notes (manual)',specialColor:'Reservation color',peach:'Peach',blue:'Rose',green:'Green',violet:'Violet',createdAt:'Created',createdBy:'Operator',lockRoom:'Lock room',unlockRoom:'Unlock room',billInfo:'Billing',channelInfo:'Channel information',print:'Print current tab',billExplanation:'Accommodation, net payments and deposits are separate. Test records only; no banking or general ledger connection. Cancellation does not refund automatically.',auditLimit:'Visible operations for this stay at this property. Move logs do not represent dated allocation segments.',channelNotConnected:'No channel connection. Source, reference and notes are local records, not proof of synchronization or OTA settlement.',legendExplanation:'Current JOVIAN legend. SmartOrder’s full legend is unverified. Text and borders indicate state; the fill may be customized.',colorExplanation:'Custom color does not change occupancy, payment or inventory state.',windowDays:'Visible days',groupBy:'Group by',physicalRoom:'Physical room',compactRows:'Compact rows',bulkExplanation:'Selected test units only. All changes commit or roll back together. In-house units reject cleaning changes and blocks; fixed reservations are never displaced.',bulkDateExplanation:'Dates apply only to blocks / releases, excluding the end date. Cleaning changes the current state.',markDirty:'Mark dirty',closeRooms:'Block units',openRooms:'Release selected dates',selectAll:'Select all property units',confirmBulk:'Confirm selected test action',bulk_clean:'Bulk cleaning',bulk_block:'Bulk block',bulk_unblock:'Bulk release'},
