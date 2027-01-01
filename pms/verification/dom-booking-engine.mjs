@@ -22,8 +22,22 @@ dom.window.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('o
 dom.window.HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');};
 dom.window.confirm=()=>true;
 global.window=dom.window;global.document=dom.window.document;global.FormData=dom.window.FormData;global.localStorage=dom.window.localStorage;
+const draftRequests=[];
+let failNextDraft, holdDraftPost;
 global.fetch=async(path,options={})=>{
-  const response=await realFetch(new URL(path,base),{...options,signal:AbortSignal.timeout(8000),headers:{Origin:base,Cookie:cookie,...options.headers}});
+  const url=new URL(path,base);
+  assert.equal(url.origin,base);
+  const method=options.method||'GET', draft=url.pathname==='/api/distribution-draft';
+  if(draft){
+    draftRequests.push(method);
+    if(failNextDraft===method){
+      failNextDraft=null;
+      return Response.json({error:'unavailable'},{status:503});
+    }
+    if(method==='POST'&&holdDraftPost)await holdDraftPost.promise;
+  }
+  const response=await realFetch(url,{...options,signal:AbortSignal.timeout(8000),headers:{Origin:base,Cookie:cookie,...options.headers}});
+  if(draft&&method==='POST')draftRequests.push('POST '+response.status);
   if(response.headers.has('set-cookie'))cookie=response.headers.get('set-cookie').split(';')[0];return response;
 };
 const $=selector=>{const node=document.querySelector(selector);assert(node,`Missing DOM control: ${selector}`);return node;};
@@ -32,7 +46,7 @@ const revision=()=>store.read(operator).revisions['TEST-KL'];
 try {
   const send = command => store.command(operator,{key:randomUUID(),expectedRevision:revision(),command:{propertyId:'TEST-KL',...command}});
   const type = store.read(operator).roomTypes.find(row => row.propertyId === 'TEST-KL');
-  send({type:'rate_plan_save',code:'TEST',name:'Synthetic Test Plan',roomTypeIds:[type.id]});
+  for(const code of ['TEST','WK'])send({type:'rate_plan_save',code,name:'Synthetic Test Plan',roomTypeIds:[type.id]});
   const change = (selector, value) => {
     const control = $(selector);
     control.value = value;
@@ -94,6 +108,9 @@ try {
   $('[data-distribution-dialog] [name=price]').value = '129.00';
   await submit('[data-distribution-dialog]');
   assert.match($('.distribution-panel').textContent,/129.00/);
+  const labels=[...document.querySelectorAll('[data-listing]')].map(n=>n.closest('label').textContent);
+  assert.equal(labels.length,2);
+  for(const code of ['TEST','WK'])assert(labels.some(l=>l.includes('Synthetic Test Plan')&&l.includes(code)));
   $('[data-listing]').click();
   click('batchSites');
   $('[data-distribution-dialog] [name=listed]').checked = true;
@@ -162,6 +179,62 @@ try {
   await ready('[data-distribution=site]');
   click('tab','fees');
   assert.match($('.distribution-panel').textContent,/Synthetic fee/);
+
+  // Pause the actual write until after a remount. An early GET would read the old draft.
+  click('tab','siteSetup');
+  click('site','bookingEngineSetup');
+  const site='[data-distribution-site]', form=$(site);
+  assert.equal(form.elements.enabled.checked,true);
+  form.elements.chat.click();
+  draftRequests.length=0;
+  holdDraftPost=Promise.withResolvers();
+  form.requestSubmit();
+  await waitFor(()=>draftRequests.includes('POST'));
+  for(const field of [form.elements.enabled,form.elements.chat,form.querySelector('button')]){
+    assert(field.matches(':disabled'),'Draft controls must be locked during save');
+  }
+  form.elements.chat.click();
+  assert.equal(form.elements.chat.checked,true);
+  $('#collapse-navigation').click();
+  assert.equal($(site),form,'Collapsing navigation must preserve the active form');
+  assert.equal(form.elements.chat.checked,true);
+  change('#language','en');
+  assert.equal(form.isConnected,false);
+  assert.deepEqual(draftRequests,['POST']);
+  holdDraftPost.resolve();
+  holdDraftPost=null;
+  await ready(site);
+  assert.deepEqual(draftRequests,['POST','POST 200','GET']);
+  assert.equal($(site).elements.chat.checked,true);
+
+  draftRequests.length=0;
+  failNextDraft='POST';
+  const retryForm=$(site);
+  retryForm.elements.enabled.click();
+  retryForm.requestSubmit();
+  await waitFor(()=>/Unable to save/.test($('[data-distribution-status]').textContent));
+  assert.equal($(site),retryForm);
+  assert.equal(retryForm.querySelector(':disabled'),null);
+  assert.equal(retryForm.elements.enabled.checked,false);
+  assert.equal(retryForm.elements.chat.checked,true);
+  retryForm.elements.chat.click();
+  assert.equal(retryForm.elements.chat.checked,false);
+  assert.deepEqual(draftRequests,['POST']);
+  retryForm.querySelector('button').click();
+  await waitFor(()=>!retryForm.isConnected);
+  assert.deepEqual(draftRequests,['POST','POST','POST 200']);
+
+  draftRequests.length=0;
+  failNextDraft='GET';
+  change('#language','ms');
+  await ready('[data-distribution=retry]');
+  assert.equal(document.querySelector(site),null);
+  assert.deepEqual(draftRequests,['GET']);
+  $('[data-distribution=retry]').click();
+  await ready(site);
+  assert.deepEqual(draftRequests,['GET','GET']);
+  assert.equal($(site).elements.enabled.checked,false);
+  assert.equal($(site).elements.chat.checked,false);
   assert.equal(errors.length,0);
   console.log('Booking Engine and iCal DOM passed with synthetic fixtures');
 

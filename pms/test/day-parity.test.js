@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {seed,apply,preview} from '../src/demo-store.js';
 import {dailyStayPage,roomTypeSummary} from '../web/workspace-ui.js';
+import {calendarInventory,createDailyAvailabilityReader} from '../src/rate-availability.js';
 
 const propertyId='TEST-KL',date='2027-03-02';
 const draw=(state,options={})=>dailyStayPage({state,propertyId,date,lang:'zh',escape:v=>String(v??'').replaceAll('<','&lt;').replaceAll('>','&gt;'),...options});
@@ -31,6 +32,49 @@ function fixture(){
   return s;
 }
 const rowIds=html=>Array.from(html.matchAll(/data-open-stay="([^"]+)"/g),m=>m[1]);
+const cardIds=html=>Array.from(html.matchAll(/data-daily-unit="([^"]+)"/g),m=>m[1]);
+test('daily Vacant combines empty clean and dirty cards without reopening a hold, pending departure or shared space',()=>{
+  const state=fixture(),options={roomType:'TEST-KL-legacy-room-any'};
+  state.resources.find(r=>r.id==='TEST-KL-R5').cleaning='dirty';
+  const before=structuredClone(state);
+  const vacant=cardIds(draw(state,{...options,roomState:'vacant'}));
+  const separate=['vacantClean','vacantDirty'].flatMap(roomState=>cardIds(draw(state,{...options,roomState})));
+  assert.deepEqual(new Set(vacant),new Set(separate));
+  assert(vacant.includes('TEST-KL-R5'));
+  assert(!vacant.some(id=>['TEST-KL-R1','TEST-KL-R2','TEST-KL-R3','TEST-KL-R4','TEST-KL-R9'].includes(id)));
+  assert.deepEqual(state,before);
+});
+test('daily balance filters match each stay, even when a departure and an arrival share one room',()=>{
+  const state=fixture(),find=id=>state.orders.find(o=>o.propertyId===propertyId&&o.id===id);
+  const pay=amount=>({kind:'payment',amount});
+  find('released').transactions=[pay(17000),{kind:'refund',amount:2000}];
+  find('arrive').transactions=[{kind:'deposit_in',amount:20000}];
+  find('depart').arMoves=[{amount:10000}];
+  find('present').transactions=[pay(18000)];
+  find('present').folioTransfers=[{amount:2000}];
+  for(const id of ['box','cancel'])find(id).transactions=[pay(25000)];
+  const arrival={...find('arrive'),id:'new',resourceId:'TEST-KL-R5',guest:'TEST new',transactions:[pay(10000)]};
+  state.orders.push(arrival);
+  const before=structuredClone(state);
+  for(const [lang,vacant,outstanding,credit] of [['zh','空房','欠费','盈余'],['en','Vacant','Outstanding','Overpaid'],['ms','Kosong','Belum dibayar penuh','Terlebih bayar']]){
+    const unpaid=draw(state,{lang,roomState:'unpaid'}),overpaid=draw(state,{lang,roomState:'overpaid'});
+    for(const label of [vacant,outstanding,credit])assert(unpaid.includes('>'+label+'</option>'));
+    assert.deepEqual(rowIds(unpaid),['arrive','unassigned']);
+    assert.deepEqual(cardIds(unpaid),['TEST-KL-R1']);
+    assert.match(unpaid,/TEST overdue/);
+    assert.doesNotMatch(unpaid,/OUTSIDE PROPERTY|TEST new/);
+    assert.deepEqual(rowIds(overpaid),['released']);
+    assert.deepEqual(cardIds(overpaid),['TEST-KL-R5']);
+    assert.doesNotMatch(overpaid,/TEST new|TEST overdue|TEST box|TEST cancel|OUTSIDE PROPERTY/);
+    assert.deepEqual(cardIds(draw(state,{lang,roomState:'overpaid',source:'booking'})),[]);
+    assert.deepEqual(rowIds(draw(state,{lang,roomState:'unpaid',queue:'unassigned'})),['unassigned']);
+    assert.deepEqual(cardIds(draw(state,{lang,roomState:'unpaid',queue:'unassigned'})),[]);
+  }
+  assert.deepEqual(state,before);
+  arrival.transactions.push({kind:'refund',amount:1});
+  assert.deepEqual(rowIds(draw(state,{roomState:'unpaid',query:'R05'})),['new']);
+  assert.deepEqual(rowIds(draw(state,{roomState:'overpaid',query:'R05'})),['released']);
+});
 test('daily cards never show unprocessed departures or overdue rooms as vacant, including shared suites',()=>{
   let s=fixture();
   s.orders=s.orders.filter(o=>o.id!=='unassigned');
@@ -43,7 +87,7 @@ test('daily cards never show unprocessed departures or overdue rooms as vacant, 
     assert.match(html,/data-daily-unit="TEST-KL-R2" data-daily-flags="clean dueOut"/);
     assert.match(html,/data-daily-unit="TEST-KL-R4" data-daily-flags="dirty overdue"/);
     assert.match(html,/data-daily-unit="combined" data-daily-flags="[^"]*shared/);
-    for(const roomState of ['vacantClean','vacantDirty']){
+    for(const roomState of ['vacant','vacantClean','vacantDirty']){
       assert.doesNotMatch(draw(s,{lang,roomState}),/data-daily-unit="(TEST-KL-R[24]|combined)"/);
     }
     assert.match(draw(s,{lang,roomState:'vacantClean'}),/data-daily-unit="TEST-KL-R5"/);
@@ -51,9 +95,34 @@ test('daily cards never show unprocessed departures or overdue rooms as vacant, 
   assert.doesNotMatch(draw(s),/净房 · 空净|净房 · 在住 · 住净/);
   assert.deepEqual(s,before);
 });
+test('the type summary and calendar include a missed checkout and move provisional demand off overdue rooms',()=>{
+  const state=fixture();
+  state.businessDates={[propertyId]:date,'TEST-PG':'2027-02-28'};
+  const before=structuredClone(state);
+  const plan=calendarInventory(state,propertyId,date,'2027-03-04','2027-02-28');
+  const late=plan.filter(p=>p.overdue&&p.start===date);
+  assert.deepEqual(late.flatMap(p=>p.atoms).sort(),['TEST-KL-R2','TEST-KL-R4']);
+  assert(!late.some(p=>p.demandId||p.guest||p.resourceId));
+  const provisional=plan.find(p=>p.demandId==='unassigned');
+  assert(!late.some(p=>p.atoms.some(a=>provisional.atoms.includes(a))));
+  const type=propertyId+'-legacy-room-any';
+  const free=createDailyAvailabilityReader(state,propertyId,'2027-02-28')(type,date);
+  assert.equal(free,4);
+  for(const lang of ['zh','en','ms']){
+    const html=roomTypeSummary({state,propertyId,date,plan,lang,t:k=>k,escape:String});
+    const row=html.match(/data-summary-type="TEST-KL-legacy-room-any">(.+?)<\/tr>/)[1];
+    assert.deepEqual(Array.from(row.matchAll(/<td>(\d+)<\/td>/g),m=>+m[1]),[10,free,3,1,2,0,0,1,9,1]);
+  }
+  assert.deepEqual(state,before);
+});
+
 test('type summary separates unassigned occupancy from departures and linked units; cleaning filters are scoped',()=>{
  const state=fixture(),before=structuredClone(state);
- const html=roomTypeSummary({state,propertyId,date,plan:preview(state,propertyId),lang:'zh',t:k=>k,escape:String});
+ // With the property clock before both departures the original counts
+ // still apply, even when viewing a later day.
+ const earlier={...state,businessDates:{[propertyId]:'2027-02-28'}};
+ const plan=calendarInventory(earlier,propertyId,date,'2027-03-03',date);
+ const html=roomTypeSummary({state:earlier,propertyId,date,plan,lang:'zh',t:k=>k,escape:String});
  const row=html.match(/data-summary-type="TEST-KL-legacy-room-any">(.+?)<\/tr>/)[1];
  assert.deepEqual(Array.from(row.matchAll(/<td>(\d+)<\/td>/g),m=>+m[1]),[10,6,2,1,2,0,0,1,9,1]);
  assert.doesNotMatch(html,/TEST-PG|TEST box|OUTSIDE PROPERTY/);

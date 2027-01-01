@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { Store } from '../server/store.js';
+import { folio } from '../src/demo-store.js';
+import { roomChargeDetail } from '../src/financial-reports.js';
 
 const password=()=>randomBytes(20).toString('hex');
 function fixture(t){
@@ -62,6 +64,52 @@ test('operations may run an audit but cannot override an audited night',t=>{
   start:'2027-01-09',end:'2027-01-13',nightly:10000,source:'direct',auditOverride:true},7);
  assert.equal(overridden.revision,8);
  assert.equal(store.read(admin).orders.find(o=>o.id===order.id).end,'2027-01-13');
+});
+
+test('a forced audit past departure cannot reopen billed nights through a backdated early checkout',t=>{
+ const {store,admin,ops}=fixture(t);
+ const propertyId='TEST-KL',start='2028-02-28',early='2028-02-29',end='2028-03-01';
+ const read=()=>store.read(admin);
+ const send=(type,data={},user=admin)=>execute(store,user,{propertyId,date:start,type,...data},read().revisions[propertyId]);
+ const roomTypeId=read().resources.find(r=>r.id===propertyId+'-R1').roomTypeId;
+ send('business_date_init');
+ send('rate_plan_save',{code:'STD',name:'Standard',roomTypeIds:[roomTypeId]});
+ const price=amount=>send('rates_bulk_update',{planCode:'STD',roomTypeIds:[roomTypeId],amount,
+   ranges:[{from:start,to:early}],weekdays:[1,2,3,4,5,6,7]});
+ price(10000);
+ // Each attempted early checkout would balance at its new price, so a balance
+ // error must not mask a missing audit guard. All four stays keep their own bill.
+ const choices=[['recompute',10000],['half',15000],['day',20000],['keep',20000]];
+ const attempts=choices.map(([earlyChoice,amount],index)=>{
+   const resourceId=propertyId+'-R'+(index+1);
+   send('create_reservation',{guest:'TEST',bookingKind:'individual',source:'direct',mode:'reserve',autoAssign:false,
+     stays:[{ratePlanCode:'STD',roomTypeId,resourceId,productId:'room',gender:'any',start,end,
+       occupants:[{name:'TEST',gender:'any'}]}]});
+   const orderId=read().orders.find(o=>o.resourceId===resourceId).id;
+   send('checkin',{orderId});
+   send('payment',{orderId,method:'cash',kind:'payment',amount});
+   return {orderId,date:early,confirmed:true,earlyChoice};
+ });
+ const full=attempts.at(-1).orderId;
+ send('payment',{orderId:full,method:'cash',kind:'deposit_in',amount:3000});
+ price(17000);
+ send('night_audit');
+ send('night_audit',{date:early});
+ assert.throws(()=>send('checkout',attempts[0],ops),/audited/);
+ send('night_audit',{date:end,force:true,reason:'TEST overdue departure'});
+ send('payment',{orderId:full,method:'cash',kind:'deposit_out',amount:3000},ops);
+ const before=read();
+ const rows=state=>roomChargeDetail(state,{propertyId,from:start,to:early}).rows.map(r=>[r.date,r.amount]);
+ assert.deepEqual(rows(before),[start,early].flatMap(date=>choices.map(()=>[date,10000])));
+ assert.throws(()=>send('checkout',{...attempts[0],auditOverride:true},ops),forbidden);
+ for(const fields of attempts)assert.throws(()=>send('checkout',fields,ops),/audited/,fields.earlyChoice);
+ assert.deepEqual(read(),before,'no change to nightly prices, payments, deposits, occupancy or audit');
+ // Completing a paid stay on the current day does not change the audited dates.
+ send('checkout',{orderId:full,date:before.businessDates[propertyId]},ops);
+ const after=read(),paid=after.orders.find(o=>o.id===full);
+ assert.equal(paid.status,'checked_out');
+ assert.deepEqual(folio(paid),{nights:2,charge:20000,paid:20000,due:0,deposit:0});
+ assert.deepEqual(rows(after),rows(before));
 });
 
 test('shift configuration is administrator-only while handover is available to operations',t=>{

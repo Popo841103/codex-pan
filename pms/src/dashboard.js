@@ -1,5 +1,5 @@
 import { isBoxed, occupiesInventory, excludesCapacity } from './inventory-actions.js';
-import { preview, folio, frontDeskRules } from './demo-store.js';
+import { preview, folio, frontDeskRules, unitOn } from './demo-store.js';
 import { saleResources, typeName } from './catalog.js';
 export const addDays=(d,n)=>new Date(Date.parse(d+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
 export function localDay(value) {
@@ -70,7 +70,7 @@ export function overviewQueues(state,propertyId,date,{tab='arrivals',lang='en',t
     if(!keys.length)continue;
     // Never show the provisional inventory assignment as a real room number.
     const segments=order.roomSegments;
-    const segment=segments?.find(s=>s.start<=date&&date<s.end)??(date===order.end?segments?.at(-1):null);
+    const segment=segments?.find(s=>s.start<=date&&date<s.end)??(date===order.end&&!order.earlyDeparture?segments?.at(-1):null);
     const unit=order.resourceId?units.get(segment?.resourceId||order.resourceId):null;
     const typeId=unit?.roomTypeId||order.roomTypeId;
     if(roomType&&roomType!==typeId)continue;
@@ -89,22 +89,29 @@ export function overviewQueues(state,propertyId,date,{tab='arrivals',lang='en',t
 }
 export function dashboard(state,propertyId,date) {
   const orders=state.orders.filter(o=>o.propertyId===propertyId),valid=orders.filter(o=>o.status!=='cancelled'&&!isBoxed(o));
-  const resources=state.resources.filter(r=>r.propertyId===propertyId),sales=saleResources(state,propertyId);
-  const allocations=new Map(preview(state,propertyId).map(p=>[p.demandId,p.resourceId]));
+  const resources=new Map(state.resources.filter(r=>r.propertyId===propertyId).map(r=>[r.id,r]));
+  const sales=saleResources(state,propertyId),plan=preview(state,propertyId);
   const base=sales.filter(r=>r.productId!=='suite');
   const shares=(a,b)=>a.atoms.some(atom=>b.atoms.includes(atom));
   const rules=frontDeskRules(state,propertyId);
   const daily=day=>{
-    const current=valid.filter(o=>o.start<=day&&o.end>day),sold=rules.hourlyAsNight?current:current.filter(o=>!o.hourly),blocked=state.blocks.filter(b=>b.propertyId===propertyId&&b.start<=day&&b.end>day);
+    const onDay=row=>row.start<=day&&day<row.end;
+    const allocations=new Map(plan.filter(onDay).map(p=>[p.demandId,p.resourceId]));
+    // Count and price the same night's unit, even after checkout removes it from the plan.
+    // Unassigned stays use only their provisional allocation, never old room segments.
+    const current=valid.filter(onDay).map(order=>({
+      order,resource:resources.get(order.resourceId?unitOn(order,day):allocations.get(order.id))
+    }));
+    const sold=rules.hourlyAsNight?current:current.filter(({order})=>!order.hourly);
+    const blocked=state.blocks.filter(b=>b.propertyId===propertyId&&onDay(b));
     const units=Object.fromEntries(['room','bed'].map(product=>[product,base.filter(r=>r.productId===product)]));
     const result={date:day,roomFee:0,room:{available:0,sold:0,fee:0},bed:{available:0,sold:0,fee:0}};
     for(const product of ['room','bed']) {
       result[product].available=units[product].filter(r=>rules.closedInMetrics||!blocked.some(b=>excludesCapacity(b)&&shares(r,b))).length;
-      result[product].sold=units[product].filter(r=>sold.some(o=>{const assigned=resources.find(r=>r.id===(o.resourceId||allocations.get(o.id)));return assigned&&shares(assigned,r);})).length;
+      result[product].sold=units[product].filter(r=>sold.some(({resource})=>resource&&shares(resource,r))).length;
     }
-    for(const order of current){
+    for(const {order,resource} of current){
       const fee=order.nightlyRates?.find(r=>r.date===day)?.amount??order.nightly??0;result.roomFee+=fee;
-      const resource=resources.find(r=>r.id===(order.resourceId||allocations.get(order.id)));
       const kinds=['room','bed'].filter(kind=>units[kind].some(unit=>resource&&shares(unit,resource)));
       if(kinds.length===1&&result[kinds[0]].fee!==null)result[kinds[0]].fee+=fee;
       else if(kinds.length>1){result.room.fee=null;result.bed.fee=null;}

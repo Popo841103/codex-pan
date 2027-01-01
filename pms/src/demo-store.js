@@ -1,6 +1,7 @@
 import {previewIcal} from './financial-reports.js';
-import {localDay} from './dashboard.js';
-import {changeRates} from './rates.js';
+import {inventoryAt,inventoryBusinessDate,withOverdueHolds} from './rate-availability.js';
+import {localDay, departureDate} from './dashboard.js';
+import {changeRates,planMealSnapshot} from './rates.js';
 import { isBoxed, occupiesInventory, operationalBlock, changeOrderBox, roomStatusRows } from './inventory-actions.js';
 // Trustworthy business day: one persisted date per property, advanced only by night audit.
 // The browser never supplies the business date; a free-form date input is a work/view date, not the audited date.
@@ -72,14 +73,16 @@ export function nightAuditExceptions(state, businessDate, isBoxed) {
   const exceptions = [];
   for (const order of orders) {
     if (order.status === 'cancelled' || mirrored(order)) continue;
+    // Hourly inventory ends at the next midnight, but its departure belongs to the usage day.
+    const departure = departureDate(order);
     if (order.status === 'confirmed' && !boxed(order, isBoxed) && order.start <= businessDate)
       exceptions.push({ kind: 'no_show', severity: 'required', orderId: order.id, guest: order.guest || '', date: order.start });
-    else if (order.status === 'checked_in' && (order.hourly?order.start:order.end) <= businessDate)
-      exceptions.push({ kind: 'overdue_checkout', severity: 'required', orderId: order.id, guest: order.guest || '', date: order.end });
+    else if (order.status === 'checked_in' && departure <= businessDate)
+      exceptions.push({ kind: 'overdue_checkout', severity: 'required', orderId: order.id, guest: order.guest || '', date: departure });
     else if (order.status === 'confirmed' && boxed(order, isBoxed) && order.start <= businessDate)
       exceptions.push({ kind: 'box_expiring', severity: 'advisory', orderId: order.id, guest: order.guest || '', date: order.start });
-    else if (order.status === 'checked_out' && order.folioClosed !== true && order.end <= businessDate)
-      exceptions.push({ kind: 'unsettled_history', severity: 'advisory', orderId: order.id, guest: order.guest || '', date: order.end });
+    else if (order.status === 'checked_out' && order.folioClosed !== true && departure <= businessDate)
+      exceptions.push({ kind: 'unsettled_history', severity: 'advisory', orderId: order.id, guest: order.guest || '', date: departure });
   }
   const rank = { required: 0, advisory: 1 };
   return exceptions.sort((a, b) => rank[a.severity] - rank[b.severity] || a.date.localeCompare(b.date) || a.orderId.localeCompare(b.orderId));
@@ -284,7 +287,7 @@ export function wholeDeskAction(type){
 }
 import { planInventory, InventoryConflict } from './inventory.js';
 import { upgradeCatalog, configureCatalog, saleResources, overlapsAtoms, isClean, setCleaning } from './catalog.js';
-import { createReservation, stayDays, prepareStay } from './reservations.js';
+import { createReservation, stayDays, prepareStay, reservationTimes, checkedChannelReference, channelSourcesOverlap, orderReferences, referenceSource, recordedChannelLabel, validContactEmail } from './reservations.js';
 export class DemoError extends Error {}
 const reject = code => { throw new DemoError(code); };
 // How much a notice matters. Kept here rather than in the server alone so the desk
@@ -356,7 +359,7 @@ export function seed() {
 export function preview(state, propertyId) {
   return planCurrentInventory(upgradeCatalog(state),propertyId);
 }
-function planCurrentInventory(state,propertyId){
+function planCurrentInventory(state,propertyId,eligible){
   const owners=new Map();
   const demands = state.orders.filter(o => o.propertyId === propertyId && occupiesInventory(o)).flatMap(o => {
     // Legacy unassigned restorations can retain obsolete room segments.
@@ -368,6 +371,9 @@ function planCurrentInventory(state,propertyId){
       const {roomTypeId = o.roomTypeId} = part;
       owners.set(id, o.id);
       return {id,propertyId,productId:o.productId,roomTypeId,gender:o.gender,start:part.start,end:part.end,
+        // Only the two outer edges of the stay have a recorded clock time.
+        arrivalTime:!o.hourly && part.start===o.start ? o.arrivalTime : undefined,
+        departureTime:!o.hourly && part.end===o.end ? o.departureTime : undefined,
         fixedResourceId:part.resourceId||undefined,hourly:o.hourly,sameRoomGroup:o.group||undefined};
     });
   });
@@ -375,9 +381,11 @@ function planCurrentInventory(state,propertyId){
   // Read-only occupation of shared atoms by other room types carries no
   // stay reference. Reserve it in the planner and shade it on the calendar.
   const shared=(state.sharedOccupancy||[]).filter(row=>row.propertyId===propertyId);
-  const blocks=state.blocks.filter(b=>b.propertyId===propertyId).concat(shared);
+  // Unresolved alternatives are warnings. They may overlap an existing
+  // fixed stay, so treating them as a closure would break the entire view.
+  const blocks=state.blocks.filter(b=>b.propertyId===propertyId).concat(shared.filter(row=>!row.allocationConflict));
   const plan=planInventory({propertyId,resources:state.resources.filter(r=>r.propertyId===propertyId)
-    .map(r=>({...r,archived:!available.has(r.id)})),demands,blocks});
+    .map(r=>({...r,archived:!available.has(r.id)})),demands,blocks,eligible});
   return plan.map(p=>({...p,demandId:owners.get(p.demandId)})).concat(shared);
 }
 // Reuse the exact segment cut in both the picker and the command. Never attach
@@ -390,10 +398,18 @@ function placeFrom(order,id,from){
   }else delete order.roomSegments;
   order.resourceId=id;
 }
-function unitOn(order,day){
+export function unitOn(order,day){
+  // The last billed night can belong to the old room on an early move-out.
+  if(order.earlyDeparture&&day>=order.end&&order.resourceId)return order.resourceId;
   const parts=order.roomSegments;
   return parts?.find(p=>p.start<=day&&p.end>day)?.resourceId||
     (parts?.at(-1)?.end<=day?parts.at(-1).resourceId:parts?.[0]?.resourceId)||order.resourceId;
+}
+// Treat unchanged nights as existing occupancy. Do not turn inventory
+// pressure into a restriction on editing a guest note or reducing a stay.
+function guardedChange(state,propertyId,prior,stay,day){
+  if(!occupiesInventory(stay))return state;
+  return withOverdueHolds(state,propertyId,[stay],day,undefined,prior);
 }
 export function assignmentChoices(state,propertyId,orderId,from,day){
   const here=r=>r.propertyId===propertyId;
@@ -405,14 +421,17 @@ export function assignmentChoices(state,propertyId,orderId,from,day){
     !isDate(from)||!isDate(day)||from<o.start||from>=o.end||(!o.resourceId||o.hourly)&&from!==o.start?'date':
     audited&&from<=audited?'audited':inHouse&&from>day?'future_room_move':o.group&&from!==o.start?'segmented_stay':'';
   const rooms=state.resources.filter(here),byId=new Map(rooms.map(r=>[r.id,r]));
-  const occupied=inHouse?orders.filter(x=>x!==o&&x.status==='checked_in').map(x=>byId.get(unitOn(x,day))).filter(Boolean):[];
+  const clock=inventoryBusinessDate(state,propertyId,day);
+  const occupied=inHouse?orders.filter(x=>x!==o&&x.status==='checked_in')
+    .flatMap(x=>[unitOn(x,day),unitOn(x,clock)]).map(id=>byId.get(id)).filter(Boolean):[];
   const reserved=orders.filter(x=>x!==o&&occupiesInventory(x));
-  const shared=(state.sharedOccupancy||[]).filter(here);
+  const shared=(inventoryAt(state,propertyId,clock).sharedOccupancy||[]).filter(here);
+  const late=reserved.some(p=>p.status==='checked_in'&&p.end<=clock&&p.end<o.end)||
+    shared.some(p=>p.inHouse&&p.end<=clock&&p.end<o.end);
   const blocks=state.blocks.filter(here);
   const release=new Set(reserved.filter(x=>!x.resourceId).map(x=>x.id));
   const scoped={resources:rooms,orders:[...reserved,o],blocks,sharedOccupancy:shared,roomTypes:state.roomTypes.filter(here)};
-  // Fast path for a free target. Only rerun allocation when a provisional
-  // placement may yield, or a same-room group constrains the choice.
+  // Keep the fast path for free targets without a timed handoff.
   let plan=[],failed=false;
   if(!issue){
     try{plan=planCurrentInventory(scoped,propertyId).filter(p=>p.demandId&&p.demandId!==o.id);}
@@ -420,6 +439,18 @@ export function assignmentChoices(state,propertyId,orderId,from,day){
   }
   const overlaps=p=>p.start<o.end&&from<p.end&&!(o.hourly?.inventoryPolicy==='hour_slots'&&p.hourly?.inventoryPolicy==='hour_slots'&&
     (o.hourly.endTime<=p.hourly.startTime||p.hourly.endTime<=o.hourly.startTime));
+  // Preview rows omit ordinary stay clocks. For touching dates let the same
+  // planner used by assign check actual times, segment edges and movable stays.
+  const arrival=from===o.start&&(o.hourly?.startTime||o.arrivalTime);
+  const departure=!o.hourly&&o.departureTime;
+  const handoffAtoms=new Set();
+  if(!issue&&!failed&&(arrival||departure)){
+    for(const p of [...plan,...shared,...blocks]){
+      if((arrival&&p.end===from)||(departure&&p.start===o.end)){
+        for(const atom of p.atoms)handoffAtoms.add(atom);
+      }
+    }
+  }
   function reason(r,clean){
     if(r.id===o.resourceId)return 'current';
     if(issue)return issue;
@@ -431,10 +462,11 @@ export function assignmentChoices(state,propertyId,orderId,from,day){
     if(shared.some(p=>overlaps(p)&&touches(p)))return 'occupied';
     const hits=plan.filter(p=>overlaps(p)&&touches(p));
     if(hits.some(p=>!release.has(p.demandId)))return 'occupied';
-    if(hits.length||o.group){
+    if(late||hits.length||o.group||r.atoms.some(a=>handoffAtoms.has(a))){
       const trial={...o};
       placeFrom(trial,r.id,from);
-      try{planCurrentInventory({...scoped,orders:[...reserved,trial]},propertyId);}
+      const proposed={...scoped,orders:[...reserved,trial]};
+      try{planCurrentInventory(guardedChange(proposed,propertyId,o,trial,clock),propertyId);}
       catch(e){return e.message==='No continuous allocation satisfies inventory constraints'?'occupied':'review';}
     }
     return '';
@@ -505,7 +537,158 @@ function applySmartLock(state,c){
  property.smartLock=config;
 }
 
+// One checkout action may contain several tenders. Only the outer command controls
+// the folio, identity and posting time. This is distinct from a multi-stay batch.
+export const cashierLineLimit = 100;
+const tenderFields=['kind','method','amount','methodId','corporateId','currency','foreignAmount'];
+function postCashier(next,order,command){
+  if(command.lines===undefined){
+    postTender(next,order,command);
+    return;
+  }
+  const {lines,id,at,actor,note,reference,billId}=command;
+  if(!Array.isArray(lines)||lines.length<2||lines.length>cashierLineLimit||
+     typeof id!=='string'||!id||tenderFields.some(key=>Object.hasOwn(command,key)))reject('input');
+  // apply() owns a private copy. A later line sees earlier balances, but throwing
+  // discards the whole copy before either storage adapter can persist a receipt.
+  for(const [i,line] of lines.entries()){
+    if(!line||typeof line!=='object'||Array.isArray(line)||Object.keys(line).some(k=>!tenderFields.includes(k)))reject('input');
+    postTender(next,order,{...line,id:id+':'+i,at,actor,note,reference,billId},id);
+  }
+}
+function postTender(next,order,command,batchId){
+  const {propertyId}=order;
+  const amount = money(command.amount);
+  if (!amount || !['payment','refund','deposit_in','deposit_out'].includes(command.kind)) reject('amount');
+  if (!['cash','bank','card','ota','corporate'].includes(command.method)) reject('input');
+  // 企业储值抵扣: paying from a corporate client's stored value. The balance must cover
+  // the payment; a refund with this method returns the money to that stored value.
+  // 多币种收银: a cash or card payment taken in a configured foreign currency. The folio is
+  // kept in MYR at the rate in force now; the original currency and amount are kept with it.
+  let foreign=null;
+  if(command.currency!==undefined&&command.currency!=='MYR'){
+    const cur=directoryEntries(next,propertyId,'cashierCurrency').find(r=>r.name===command.currency&&r.active);
+    if(!cur||!['cash','card'].includes(command.method)||!['payment','refund'].includes(command.kind)||!Number.isSafeInteger(command.foreignAmount)||command.foreignAmount<1||command.foreignAmount>100000000000)reject('input');
+    const converted=Math.round(command.foreignAmount*cur.rateMicro/1000000);
+    if(converted!==amount)reject('amount');
+    foreign={currency:cur.name,foreignAmount:command.foreignAmount,rateMicro:cur.rateMicro};
+  }
+  if (command.method==='corporate'){
+    const corp=directoryEntries(next,propertyId,'corporate').find(r=>r.entryId===command.corporateId);
+    if(!corp||!['payment','refund'].includes(command.kind))reject('input');
+    if(command.kind==='payment'&&amount>corporateBalance(next,propertyId,corp.entryId))reject('corporate_balance');
+  } else if (command.corporateId) reject('input');
+  let named=null;
+  if(command.methodId!==undefined){
+    named=directoryEntries(next,propertyId,'paymentMethod').find(r=>r.entryId===command.methodId&&r.active);
+    if(!named||named.base!==command.method)reject('input');
+  }
+  const balance = folio(order);
+  if (command.kind === 'refund' && amount > balance.paid+Math.min(balance.folioCredit||0,0)) reject('refund');
+  if (command.kind === 'deposit_out' && amount > balance.deposit) reject('refund');
+  let bill;
+  if (command.kind === 'payment' || command.kind === 'refund') {
+    if (order.splitBills) {
+      bill = order.splitBills.find(b => b.id === command.billId);
+      if (!bill || bill.closedBy) reject('bill_state');
+      if (command.kind === 'refund' && amount > bill.paid) reject('refund');
+      bill.paid += command.kind === 'payment' ? amount : -amount;
+    } else if (command.billId) reject('bill_state');
+  }
+  order.transactions.push({ ...(batchId?{cashierBatchId:batchId}:{}), ...(bill ? {billId:bill.id} : {}), ...(command.method==='corporate'?{corporateId:command.corporateId}:{}), ...(foreign||{}), id:command.id, actor:command.actor||'local', kind:command.kind, businessDate:next.businessDate||null, amount, method:command.method, ...(named?{methodId:named.entryId,methodName:named.name}:{}), reference:text(command.reference||'',100),note:text(command.note||'',500), at:command.at });
+}
+
+// A partial cancellation is one desk action, but each selected stay needs its
+// own history, balance and room-type visibility, including after audit paging.
+function cancelSelection(state,order,command,snapshot){
+  const {propertyId,orderIds,at}=command;
+  let stays=[order];
+  if(orderIds!==undefined){
+    if(!Array.isArray(orderIds)||orderIds.length<2||orderIds[0]!==order.id||
+       orderIds.some(id=>typeof id!=='string'||!id)||new Set(orderIds).size!==orderIds.length)reject('input');
+    const parent=state.reservations?.find(r=>r.propertyId===propertyId&&r.id===order.reservationId);
+    if(!parent||!order.reservationId||orderIds.length>parent.stayIds.length)reject('scope');
+    const members=new Set(parent.stayIds);
+    const siblings=new Map(state.orders.filter(o=>o.propertyId===propertyId&&o.reservationId===parent.id).map(o=>[o.id,o]));
+    stays=orderIds.map(id=>members.has(id)&&siblings.get(id));
+    if(stays.some(o=>!o))reject('scope');
+  }
+  for(const stay of stays){
+    if(mirrored(stay))reject('external_locked');
+    if(stay.folioClosed)reject('folio_closed');
+    if(command.auditOverride!==true&&(isAudited(state,stay.start)||isAudited(state,stay.end)))reject('audited');
+    if(stay.splitBills)reject('bill_state');
+    if(stay.status!=='confirmed')reject('state');
+  }
+  if(typeof command.reason!=='string'||!command.reason.trim())reject('state');
+  const reason=text(command.reason,500),fee=money(command.finalCharge);
+  const postingBusinessDate=state.businessDate||null,actor=command.actor||'local';
+  const actionId=command.id||`${at}-${state.audit.length}`;
+  const events=stays.map((stay,index)=>{
+    const before=snapshot(stay);
+    stay.finalCharge=index===0?fee:0;
+    if(postingBusinessDate)stay.cancelBusinessDate=postingBusinessDate;
+    stay.cancelledAt=at;
+    stay.status='cancelled';
+    stay.cancelReason=reason;
+    const record={id:index===0?actionId:actionId+':'+index,propertyId,type:'cancel',at,actor,
+      postingBusinessDate,orderId:stay.id,...(orderIds?{cancelBatchId:actionId}:{})};
+    (state.receptionHistory??=[]).push({...record,reservationId:null});
+    return {...record,resourceId:null,stayChange:{before,after:snapshot(stay),reason:reason.trim()}};
+  });
+  state.audit.unshift(...events);
+}
+
+// The browser can preview this exact rule, but the reducer always repeats it
+// against the current property snapshot before changing any order or parent.
+export function testOrderCleanup(state,propertyId,value){
+  const prefix=(typeof value==='string'&&value.trim()||'TEST').slice(0,20);
+  const here=row=>row.propertyId===propertyId;
+  const matches=row=>String(row.guest||'').toUpperCase().startsWith(prefix.toUpperCase());
+  const orders=(state.orders||[]).filter(here),candidates=orders.filter(matches);
+  const byId=new Map(candidates.map(o=>[o.id,o]));
+  const linked=row=>here(row)&&byId.has(row.orderId);
+  const parentIds=new Set(candidates.map(o=>o.reservationId).filter(Boolean));
+  const external=o=>o.external||o.channelOrderId||o.collection==='channel'||(o.source&&!['direct','walkin'].includes(o.source));
+  const result=reason=>({prefix,candidates,parentIds,reason,removeCount:reason?0:candidates.length,keepCount:orders.length-(reason?0:candidates.length)});
+  if(!candidates.length)return result('nothing_to_purge');
+
+  // Preserve the original ledger error codes. A zero net balance does not erase history.
+  if(candidates.some(o=>o.folioTransfers?.length))return result('bill_state');
+  if(candidates.some(o=>o.arMoves?.length||o.arItemId)||(state.arItems||[]).some(linked)||(state.arEvents||[]).some(linked))return result('ar_state');
+  if(candidates.some(o=>o.commission&&isCommissionClosed(state,propertyId,commissionPeriod(o.commission)))||
+    (state.commissionPeriods||[]).some(p=>here(p)&&p.entries?.some(e=>byId.has(e.orderId))))return result('commission_period');
+  if(candidates.some(o=>o.transactions?.length))return result('purge_transactions');
+  if(candidates.some(o=>o.folioClosed||o.splitBills||o.folioEvents?.length))return result('purge_folio');
+  if((state.operationsHistory||[]).some(r=>linked(r)&&['invoice_issue','invoice_void'].includes(r.type)))return result('purge_invoice');
+  if(candidates.some(o=>o.extraCharges?.length||o.finalCharge||o.commission||o.commissionCorrections?.length)||
+    (state.completionHistory||[]).some(r=>linked(r)&&['item_charge','quick_entry'].includes(r.type))||
+    (state.operationsHistory||[]).some(r=>linked(r)&&r.type==='meal_grant'))return result('purge_charges');
+  if(candidates.some(external))return result('purge_external');
+  if(candidates.some(o=>!['confirmed','cancelled'].includes(o.status)||o.completedAt)||
+    (state.receptionHistory||[]).some(r=>linked(r)&&['checkin','checkout','undo_checkin','undo_checkout'].includes(r.type)))return result('purge_stay');
+
+  // Validate both directions. Never drop only the matching sibling, remove an
+  // unrelated empty parent, or leave a reservation pointing at a missing stay.
+  const parents=new Map();
+  for(const parent of state.reservations||[]){
+    if(!here(parent))continue;
+    const ids=parent.stayIds||[];
+    if(!parentIds.has(parent.id)&&!ids.some(id=>byId.has(id)))continue;
+    if(external(parent))return result('purge_external');
+    if(parent.partialScope||parent.guest&&!matches(parent)||!ids.length||parents.has(parent.id)||
+      ids.some(id=>byId.get(id)?.reservationId!==parent.id))return result('purge_group');
+    parents.set(parent.id,new Set(ids));
+  }
+  if(orders.some(o=>parentIds.has(o.reservationId)&&(!byId.has(o.id)||!parents.get(o.reservationId)?.has(o.id))))return result('purge_group');
+  return result(null);
+}
+
 export function apply(state, command) {
+  return applyStep(state,command,false);
+}
+
+function applyStep(state,command,walkInAssignment){
   if (command.type === 'import_batch' || command.type === 'import_rollback') return applyImport(state, command);
   if (command.type === 'external_sync') return applyExternalSync(state, command);
   if (command.type === 'external_release') return applyExternalRelease(state, command);
@@ -515,6 +698,10 @@ export function apply(state, command) {
   for (const o of next.orders) { o.nightly ??= 0; o.transactions ??= []; o.notes ??= ''; o.source ??= 'direct'; o.locked ??= false; }
   const { type, propertyId } = command;
   const lastClosed=lastAudit(next)?.businessDate;
+  // Shared previews combine several hotels, while each stored command sees
+  // just one. Unscoped audit records from older stores still protect the date.
+  const blocksBackdating=day=>command.auditOverride!==true&&isAudited(next,day)&&
+    next.nightAudits.some(record=>!record.propertyId||record.propertyId===propertyId);
   const reversal=['undo_checkin','undo_checkout','restore_cancel'].includes(type);
   let settledStayIds, handledAuditOrders;
   if (['checkin','checkout'].includes(type) && (typeof command.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(command.date))) reject('date');
@@ -531,7 +718,7 @@ export function apply(state, command) {
     order.localRoom = true;
   }
   for (const id of [...(Array.isArray(command.orderIds)?command.orderIds:[]),...(Array.isArray(command.stayIds)?command.stayIds:[])])
-    if (next.orders.some(o => o.id === id && mirrored(o)) && !externalEditable.includes(type)) reject('external_locked');
+    if (next.orders.some(o => o.propertyId === propertyId && o.id === id && mirrored(o)) && !externalEditable.includes(type)) reject('external_locked');
   let resource = next.resources.find(r => r.id === command.resourceId && r.propertyId === propertyId);
   if(['create','create_reservation','edit'].includes(type)){
    const source=command.source||'direct';
@@ -542,34 +729,37 @@ export function apply(state, command) {
   // before/after story as the shared backend's durable audit.
   const commissionBefore = type === 'commission_save' ? (order?.commission || null) : null;
   const operationDay=command.date||localDay(command.at);
+  const inventoryDay=inventoryBusinessDate(next,propertyId,operationDay);
   const occupiedUnit=o=>unitOn(o,operationDay);
-  const inHouse = target => next.orders.some(o => o.propertyId === propertyId && o.status === 'checked_in' &&
-    (!['assign','checkin','undo_checkout'].includes(type) || o.id !== order?.id) && overlapsAtoms(next.resources.find(r => r.id === occupiedUnit(o)), target));
+  const localUnit=id=>next.resources.find(r=>r.propertyId===propertyId&&r.id===id);
+  const occupiedAt = (target,day) => next.orders.some(o => {
+    if(o.propertyId!==propertyId||o.status!=='checked_in'||
+       (['assign','checkin','undo_checkout'].includes(type)&&o.id===order?.id))return false;
+    // A legacy arrival without a room needs review, not an invented location.
+    const current=o.resourceId&&localUnit(unitOn(o,day));
+    return current&&overlapsAtoms(current,target);
+  });
+  // A historical work date cannot displace a guest who moved since then.
+  // Retain the operation-day checks and use the property's actual room on
+  // its inventory day. Night audit has its own explicit local-day rule.
+  const inHouse=(target,current=target)=>occupiedAt(target,operationDay)||
+    (inventoryDay!==operationDay&&current&&occupiedAt(current,inventoryDay));
+  const checkinIssue = (target,current=target) => inHouse(target,current) ? 'occupied' :
+    frontDeskRules(next,propertyId).blockDirtyCheckin && target.cleaning==='dirty' ? 'dirty_room' : '';
   const staySnapshot = o => o ? { start:o.start, end:o.end, nightly:o.nightly, resourceId:o.resourceId,
     status:o.status, roomSegments:o.roomSegments||null, productId:o.productId, finalCharge:o.finalCharge ?? null, charge:folio(o).charge } : null;
-  const stayBefore = reversal || ['edit','assign','checkin','checkout','cancel','lock'].includes(type) ? staySnapshot(order) : null;
+  const stayBefore = reversal || ['edit','assign','checkin','checkout','lock'].includes(type) ? staySnapshot(order) : null;
   const catalogActions = ['room_type_save','physical_room_save','suite_save','resource_update','resource_archive'];
   const needsOrder = ['ar_post','settle_split','settle_bill','settle_undo','settle_unsplit','settle','reopen_folio','assign','checkin','checkout','edit','payment','cancel','lock','commission_save','tourism_tax_set'].includes(type);
   if ((needsOrder||reversal) && !order) reject('scope');
   if(order?.hourly&&type==='edit')reject('hourly_state');
-  if(order?.folioClosed&&['edit','payment','cancel'].includes(type))reject('folio_closed');
-  // Clearing test bookings removes them outright rather than cancelling them, so a
-  // property can be emptied of seeded or rehearsal data without leaving it in the
-  // ledger as cancelled revenue. It only ever touches stays whose guest name begins
-  // with the prefix it was given, so a real booking cannot be caught by accident,
-  // and it refuses to run when nothing matches rather than reporting a false success.
+  if(order?.folioClosed&&['edit','payment'].includes(type))reject('folio_closed');
   if (type === 'purge_test_orders') {
-    const prefix = (typeof command.prefix === 'string' && command.prefix.trim() ? command.prefix.trim() : 'TEST').slice(0,20);
-    const match = prefix.toUpperCase();
-    const doomed = next.orders.filter(o => o.propertyId === propertyId && String(o.guest||'').toUpperCase().startsWith(match));
-    if (!doomed.length) reject('nothing_to_purge');
-    if (doomed.some(o=>o.folioTransfers?.length)) reject('bill_state');
-    if (doomed.some(o=>o.arMoves?.length)) reject('ar_state');
-    if (doomed.some(o=>o.commission&&isCommissionClosed(next,propertyId,commissionPeriod(o.commission))))reject('commission_period');
-    const gone = new Set(doomed.map(o => o.id));
-    next.orders = next.orders.filter(o => !gone.has(o.id));
-    // A booking record exists only to hold its stays, so one left with none goes too.
-    next.reservations = (next.reservations||[]).filter(r => r.propertyId !== propertyId || r.stayIds.some(id => !gone.has(id)));
+    const {candidates,parentIds,reason}=testOrderCleanup(next,propertyId,command.prefix);
+    if(reason)reject(reason);
+    const gone=new Set(candidates);
+    next.orders=next.orders.filter(o=>!gone.has(o));
+    next.reservations=(next.reservations||[]).filter(r=>r.propertyId!==propertyId||!parentIds.has(r.id));
   }
   // Locally both notice settings live in the state itself. Both modes use the same
   // validation, so a value the shared backend would refuse is refused here too. The
@@ -598,23 +788,18 @@ export function apply(state, command) {
       {propertyId, rules, updatedAt: command.at, updatedBy: command.actor || 'local'}];
     noticeRecalc(next, propertyId);
   }
-  // Nights already closed by a night audit cannot be rewritten without an explicit override.
-  // Authorization for that override is enforced by the shared service, never by the browser.
-  // A closed night freezes the revenue it earned: rewriting or cancelling a stay can
-  // change history, so both need an administrator override. Taking money does not change
-  // what was earned, so a receipt is never blocked by a night that is already closed.
-  if (order && type==='cancel' && command.auditOverride !== true &&
-      (isAudited(next, order.start) || isAudited(next, order.end))) reject('audited');
   if (order && isBoxed(order) && ['assign','checkin','checkout','lock'].includes(type)) reject('box_state');
   const changesBoxedCharges=o=>isAudited(next,o.start)||(o.extraCharges||[]).some(row=>isAudited(next,row.businessDate));
+  const previewBox=(draft,pid,restored)=>preview(
+    restored.length?withOverdueHolds(draft,pid,restored,inventoryDay):draft,pid);
   const restoreForSettlement=stays=>{
     const boxedStays=stays.filter(isBoxed);
     if(!boxedStays.length)return;
     if(boxedStays.some(changesBoxedCharges))reject('audited');
-    changeOrderBox(next,{...command,type:'restore_stays',orderIds:boxedStays.map(o=>o.id),autoAssign:false,reason:'Folio settlement'},preview);
+    changeOrderBox(next,{...command,type:'restore_stays',orderIds:boxedStays.map(o=>o.id),autoAssign:false,reason:'Folio settlement'},previewBox);
   };
   if(order&&['settle','ar_post'].includes(type)&&order.status==='confirmed')restoreForSettlement([order]);
-  if(order?.splitBills && ['settle','reopen_folio','edit','cancel'].includes(type)) reject('bill_state');
+  if(order?.splitBills && ['settle','reopen_folio','edit'].includes(type)) reject('bill_state');
   if(deskActions.includes(type)){changeDesk(next,command);}
   else if(completionActions.includes(type)){changeCompletion(next,command);}
   else if(operationsActions.includes(type)){changeOperations(next,command);}
@@ -626,35 +811,41 @@ export function apply(state, command) {
     const instant=Date.parse(command.at);
     if(!Number.isFinite(instant))reject('date');
     const naturalDay=new Date(instant+8*3600000).toISOString().slice(0,10);
-    const pending=nightAuditExceptions({orders:next.orders.filter(o=>o.propertyId===propertyId)},next.businessDate,isBoxed)
+    const localStays=next.orders.filter(o=>o.propertyId===propertyId);
+    const byId=new Map(localStays.map(o=>[o.id,o]));
+    const pending=nightAuditExceptions({orders:localStays},next.businessDate,isBoxed)
       .filter(row=>row.severity==='required');
     handledAuditOrders=[];
-    const record=(stay,status)=>{
-      handledAuditOrders.push({orderId:stay.id,before:stay.status,after:status,resourceId:stay.resourceId});
+    const record=(stay,status,resourceId=stay.resourceId)=>{
+      handledAuditOrders.push({orderId:stay.id,before:stay.status,after:status,resourceId});
       stay.status=status;
     };
     for(const row of pending.filter(row=>row.kind==='overdue_checkout')){
-      const stay=next.orders.find(o=>o.id===row.orderId);
+      const stay=byId.get(row.orderId);
       record(stay,'checked_out');
-      if(stay.resourceId)setCleaning(next,next.resources.find(r=>r.id===stay.resourceId),'dirty');
+      if(stay.resourceId)setCleaning(next,localUnit(stay.resourceId),'dirty');
     }
     for(const row of pending.filter(row=>row.kind==='no_show')){
-      const stay=next.orders.find(o=>o.id===row.orderId);
-      let assignment=stay.resourceId;
+      const stay=byId.get(row.orderId);
+      // The audit day selects exceptions. Actual occupancy follows the KL
+      // calendar day, including a room change planned for a future night.
+      let assignment=stay.resourceId&&unitOn(stay,naturalDay);
       if(!assignment){
         try{assignment=preview(next,propertyId).find(p=>p.demandId===stay.id)?.resourceId;}
         catch(error){if(!(error instanceof InventoryConflict))throw error;}
       }
-      const resource=next.resources.find(r=>r.id===assignment&&r.propertyId===propertyId);
-      const status=stay.end<naturalDay?'checked_out':'checked_in';
-      if(!resource||status==='checked_in'&&inHouse(resource)){
+      const resource=localUnit(assignment);
+      const status=departureDate(stay)<naturalDay?'checked_out':'checked_in';
+      if(!resource||status==='checked_in'&&occupiedAt(resource,naturalDay)){
         handledAuditOrders.push({orderId:stay.id,skipped:'inventory'});
         continue;
       }
       // Do not revive historical segments when an unassigned stay acquires a new room.
-      if(!stay.resourceId)delete stay.roomSegments;
-      stay.resourceId=assignment;
-      record(stay,status);
+      if(!stay.resourceId){
+        delete stay.roomSegments;
+        stay.resourceId=assignment;
+      }
+      record(stay,status,assignment);
     }
   } else if (type==='commission_close_month') {
     closeCommissionMonth(next,command);
@@ -680,9 +871,38 @@ export function apply(state, command) {
   else if(['rate_plan_save','rate_plan_update','rate_plan_archive','rates_bulk_update'].includes(type)){changeRates(next,command);}
   else if (['box_stays','restore_stays'].includes(type)) {
     if(next.orders.some(o=>o.propertyId===propertyId&&Array.isArray(command.orderIds)&&command.orderIds.includes(o.id)&&changesBoxedCharges(o)))reject('audited');
-    changeOrderBox(next,command,preview);
+    changeOrderBox(next,command,previewBox);
   } else if(type==='create_reservation') {
-    next=createReservation(next,command,apply,preview);
+    // Direct check-in has its own joint allocation below. Its internal
+    // assignments must not treat the same siblings as new future sales.
+    // This flag is local to the reducer and cannot come from a desk command.
+    const step=(s,c)=>applyStep(s,c,command.mode==='checkin'&&c.type==='assign');
+    next=createReservation(next,command,step,(draft,site,arrivals,stayIds)=>{
+      if(command.mode==='reserve'){
+        const proposed=draft.orders.filter(o=>o.propertyId===site&&stayIds.has(o.id));
+        const guarded=withOverdueHolds(draft,site,proposed,inventoryBusinessDate(draft,site,command.date));
+        // Unassigned reservations also require a feasible continuous stay.
+        if(guarded===draft&&!command.autoAssign)return [];
+        return preview(guarded,site);
+      }
+      const plan=preview(draft,site);
+      if(!arrivals?.size)return plan;
+      // A scheduled departure does not guarantee a vacant room. Constrain only
+      // this walk-in's automatic choices, keeping future bookings and fixed
+      // rooms intact. The normal check-in still validates every assigned unit.
+      const issues=new Map();
+      const issueFor=id=>{
+        if(!issues.has(id))issues.set(id,checkinIssue(localUnit(id)));
+        return issues.get(id);
+      };
+      const blocked=plan.find(p=>arrivals.has(p.demandId)&&issueFor(p.resourceId));
+      if(!blocked)return plan;
+      try{return planCurrentInventory(draft,site,(d,r)=>!arrivals.has(d.id)||!issueFor(r.id));}
+      catch(error){
+        if(error instanceof InventoryConflict&&error.message==='No continuous allocation satisfies inventory constraints')reject(issueFor(blocked.resourceId));
+        throw error;
+      }
+    });
   } else if(type==='display_preferences_save') {
     saveDisplayPreferences(next, command);
   } else if(type==='memo_save') {
@@ -692,7 +912,7 @@ export function apply(state, command) {
   } else if (catalogActions.includes(type)) {
     configureCatalog(next, command);
   } else if (type === 'create') {
-    if(next.nightAudits.length&&isAudited(next,command.start)&&command.auditOverride!==true)reject('audited');
+    if(blocksBackdating(command.start))reject('audited');
     if (!command.id || next.orders.some(o => o.id === command.id)) reject('duplicate');
     if (typeof command.guest !== 'string' || !command.guest.trim() || command.guest.length > 100) reject('guest');
     if (!['room','bed','suite'].includes(command.productId) || !['female','male','any'].includes(command.gender)) reject('input');
@@ -706,7 +926,11 @@ export function apply(state, command) {
       if(!Array.isArray(command.nightlyRates)||command.nightlyRates.length!==days.length||command.nightlyRates.some((r,i)=>!r||r.date!==days[i]||!Number.isSafeInteger(r.amount)||r.amount<0||r.amount>100000000))reject('input');
       nightlyRates=command.nightlyRates.map(r=>({date:r.date,amount:r.amount}));
     }
-    next.orders.push({ id: command.id, propertyId, guest: command.guest.trim(), productId: command.productId, roomTypeId:roomType?.id || null, gender: command.gender, start: command.start, end: command.end, group: command.group || '', status: 'confirmed', resourceId: command.resourceId || null, history: [], nightly: money(command.nightly ?? 0), source: validSource(command.source || 'direct'), notes: text(command.notes || '',2048), transactions: [], locked:false, ...guestFields(command), createdAt:command.at, createdBy:command.actor||'local', ...(nightlyRates?{nightlyRates}:{}) });
+    const fields=guestFields(command);
+    fields.channelOrderId=checkedChannelReference(next,command);
+    next.orders.push({ id: command.id, propertyId, guest: command.guest.trim(), productId: command.productId, roomTypeId:roomType?.id || null, gender: command.gender, start: command.start, end: command.end, group: command.group || '', status: 'confirmed', resourceId: command.resourceId || null, history: [], nightly: money(command.nightly ?? 0), source: validSource(command.source || 'direct'), notes: text(command.notes || '',2048), transactions: [], locked:false, ...fields,
+      ...(command.arrivalTime!==undefined||command.departureTime!==undefined?reservationTimes(command):{}),
+      createdAt:command.at, createdBy:command.actor||'local', ...(nightlyRates?{nightlyRates}:{}) });
   } else if (type === 'assign') {
     if (!resource || ['checked_out','cancelled'].includes(order.status)) reject('state');
     if (order.locked) reject('locked');
@@ -727,26 +951,36 @@ export function apply(state, command) {
     if (order.status === 'checked_in' && inHouse(resource)) reject('occupied');
     if (order.resourceId === resource.id) reject('state');
     if(from>order.start&&order.group)reject('segmented_stay');
-    const previous = order.resourceId;
+    // Capture the actual departure room before placeFrom replaces later segments.
+    // Keeping today's unit can change a future assignment without vacating a room.
+    const current=order.status==='checked_in'&&from<=operationDay?occupiedUnit(order):null;
+    const vacated=current&&current!==resource.id?localUnit(current):null;
+    if(current&&current!==resource.id&&!vacated)reject('scope');
+    if(vacated&&current!==order.resourceId)stayBefore.occupiedResourceId=current;
+    const previous=vacated?.id||order.resourceId;
     placeFrom(order,resource.id,from);
-    order.history.push({ from: previous, to: resource.id, fromDate:command.fromDate||order.start, reason:command.reason||'', at: command.at });
-    if (previous && order.status === 'checked_in'&&from<=operationDay) setCleaning(next, next.resources.find(r => r.id === previous), 'dirty');
+    order.history.push({ from: previous, to: resource.id, fromDate:from, reason:command.reason||'', at: command.at });
+    if(vacated)setCleaning(next,vacated,'dirty');
   } else if (type === 'edit') {
-    if (['checked_out','cancelled'].includes(order.status)) reject('state');
-    if (order.status === 'checked_in' && command.start !== order.start) reject('state');
-    if(order.roomSegments&&(command.start!==order.start||command.end!==order.end))reject('segmented_stay');
     if (typeof command.guest !== 'string' || !command.guest.trim()) reject('guest');
+    const fields=guestFields(command,order);
+    fields.channelOrderId=checkedChannelReference(next,command,order);
+    amendStayPrice(next,order,command);
     order.guest = text(command.guest.trim(),100);
-    if(lastClosed&&command.auditOverride!==true&&(
-      (command.start!==order.start||command.arrivalTime!==undefined&&command.arrivalTime!==order.arrivalTime)&&command.start<lastClosed||
-      (command.end!==order.end||command.departureTime!==undefined&&command.departureTime!==order.departureTime)&&command.end<=lastClosed))reject('audited');
-    amendNightlyRates(next,order,command);
-    order.start = command.start; order.end = command.end;
-    order.nightly = money(command.nightly);
     order.notes = text(command.notes || '',2048);
+    if (order.source !== command.source) {
+      delete order.importedChannel;
+      // Do not rewrite a released mirror, or revive its label on a later edit.
+      if (order.external?.released && recordedChannelLabel({ source:'other', external:order.external })) order.recordedChannelCleared = true;
+    }
     order.source = validSource(command.source);
-    Object.assign(order,guestFields(command,order));
-    if(command.occupants!==undefined&&order.reservationId)Object.assign(order,prepareStay(next,propertyId,{...order,occupants:command.occupants,arrivalTime:command.arrivalTime??order.arrivalTime,departureTime:command.departureTime??order.departureTime}));
+    Object.assign(order,fields);
+    if(command.occupants!==undefined&&order.reservationId){
+      const {occupants,arrivalTime,departureTime}=prepareStay(next,propertyId,{...order,
+        occupants:command.occupants,arrivalTime:command.arrivalTime??order.arrivalTime,
+        departureTime:command.departureTime??order.departureTime},{posted:true});
+      Object.assign(order,{occupants,arrivalTime,departureTime});
+    }
   } else if (type === 'lock') {
     if (!order.resourceId || ['checked_out','cancelled'].includes(order.status)) reject('state');
     if(command.locked!==undefined&&typeof command.locked!=='boolean')reject('input');
@@ -832,44 +1066,7 @@ export function apply(state, command) {
     }
     if(allocated!==total)reject('amount');
   } else if (type === 'payment') {
-    const amount = money(command.amount);
-    if (!amount || !['payment','refund','deposit_in','deposit_out'].includes(command.kind)) reject('amount');
-    if (!['cash','bank','card','ota','corporate'].includes(command.method)) reject('input');
-    // 企业储值抵扣: paying from a corporate client's stored value. The balance must cover
-    // the payment; a refund with this method returns the money to that stored value.
-    // 多币种收银: a cash or card payment taken in a configured foreign currency. The folio is
-    // kept in MYR at the rate in force now; the original currency and amount are kept with it.
-    let foreign=null;
-    if(command.currency!==undefined&&command.currency!=='MYR'){
-      const cur=directoryEntries(next,propertyId,'cashierCurrency').find(r=>r.name===command.currency&&r.active);
-      if(!cur||!['cash','card'].includes(command.method)||!['payment','refund'].includes(command.kind)||!Number.isSafeInteger(command.foreignAmount)||command.foreignAmount<1||command.foreignAmount>100000000000)reject('input');
-      const converted=Math.round(command.foreignAmount*cur.rateMicro/1000000);
-      if(converted!==amount)reject('amount');
-      foreign={currency:cur.name,foreignAmount:command.foreignAmount,rateMicro:cur.rateMicro};
-    }
-    if (command.method==='corporate'){
-      const corp=directoryEntries(next,propertyId,'corporate').find(r=>r.entryId===command.corporateId);
-      if(!corp||!['payment','refund'].includes(command.kind))reject('input');
-      if(command.kind==='payment'&&amount>corporateBalance(next,propertyId,corp.entryId))reject('corporate_balance');
-    } else if (command.corporateId) reject('input');
-    let named=null;
-    if(command.methodId!==undefined){
-      named=directoryEntries(next,propertyId,'paymentMethod').find(r=>r.entryId===command.methodId&&r.active);
-      if(!named||named.base!==command.method)reject('input');
-    }
-    const balance = folio(order);
-    if (command.kind === 'refund' && amount > balance.paid+Math.min(balance.folioCredit||0,0)) reject('refund');
-    if (command.kind === 'deposit_out' && amount > balance.deposit) reject('refund');
-    let bill;
-    if (command.kind === 'payment' || command.kind === 'refund') {
-      if (order.splitBills) {
-        bill = order.splitBills.find(b => b.id === command.billId);
-        if (!bill || bill.closedBy) reject('bill_state');
-        if (command.kind === 'refund' && amount > bill.paid) reject('refund');
-        bill.paid += command.kind === 'payment' ? amount : -amount;
-      } else if (command.billId) reject('bill_state');
-    }
-    order.transactions.push({ ...(bill ? {billId:bill.id} : {}), ...(command.method==='corporate'?{corporateId:command.corporateId}:{}), ...(foreign||{}), id:command.id, actor:command.actor||'local', kind:command.kind, businessDate:next.businessDate||null, amount, method:command.method, ...(named?{methodId:named.entryId,methodName:named.name}:{}), reference:text(command.reference||'',100),note:text(command.note||'',500), at:command.at });
+    postCashier(next,order,command);
   } else if (type === 'commission_save') {
     // A channel commission is the amount the channel actually billed, entered by
     // finance from that invoice. No rate is configured and none is ever inferred.
@@ -895,40 +1092,42 @@ export function apply(state, command) {
       settledAt: command.settled ? command.at : null, settledBy: command.settled ? (command.actor || 'local') : null};
     }
   } else if (type === 'cancel') {
-    if (order.status !== 'confirmed' || !command.reason?.trim()) reject('state');
-    order.finalCharge = money(command.finalCharge);
-    // The penalty belongs to the night the cancellation happened. Without a trusted
-    // business date it is left undated and reports must show it as unallocated.
-    const postingDate = upgradeBusinessDay(next).businessDate;
-    if (postingDate) order.cancelBusinessDate = postingDate;
-    order.cancelledAt = command.at;
-    order.status = 'cancelled'; order.cancelReason = text(command.reason,500);
+    cancelSelection(next,order,command,staySnapshot);
   } else if (reversal) {
     const expected={undo_checkin:'checked_in',undo_checkout:'checked_out',restore_cancel:'cancelled'}[type];
     if(order.status!==expected)reject('state');
     if(lastClosed&&command.auditOverride!==true){
       // The reference boundary uses the cancellation operation's local calendar day.
       const stamp=type==='restore_cancel'?(order.cancelledAt||next.audit.find(row=>row.type==='cancel'&&row.orderId===order.id)?.at):null;
-      const boundary=type==='restore_cancel'?(stamp&&Number.isFinite(Date.parse(stamp))?new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kuala_Lumpur'}).format(new Date(stamp)):null):type==='undo_checkout'?order.end:order.start;
+      const boundary=type==='restore_cancel'?(stamp&&Number.isFinite(Date.parse(stamp))?new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kuala_Lumpur'}).format(new Date(stamp)):null):type==='undo_checkout'?departureDate(order):order.start;
       if(!isDate(boundary)||boundary<=lastClosed)reject('audited');
     }
     if(order.folioClosed||order.splitBills||order.arMoves?.length||order.folioTransfers?.length)reject('bill_state');
     if(type==='restore_cancel'){
       // A posted penalty needs a separate accounting correction; this is a status-only action.
       if(order.finalCharge)reject('bill_state');
+      // Reinstating the existing nightly and extra lines must not change a closed night.
+      if(lastClosed&&command.auditOverride!==true&&changesBoxedCharges(order))reject('audited');
+      // Zero was the cancellation fee, not a new rate. The original cancellation
+      // and its fee remain in history. Receipts and deposits stay on the folio.
+      delete order.finalCharge;
       order.status='confirmed';
     }else{
       if(isBoxed(order))reject('box_state');
       if(type==='undo_checkout'){
         const assigned=saleResources(next,propertyId).find(r=>r.id===order.resourceId);
-        if(!assigned)reject('state');
-        if(inHouse(assigned))reject('occupied');
+        // The exit room can differ from the active segment on either date.
+        const selected=localUnit(unitOn(order,operationDay));
+        const current=localUnit(unitOn(order,inventoryDay));
+        if(!assigned||!selected||!current)reject('state');
+        if(inHouse(assigned)||inHouse(selected,current))reject('occupied');
       }
       order.status=type==='undo_checkout'?'checked_in':'confirmed';if(type==='undo_checkout')order.completedAt=null;
     }
   } else if (type === 'tourism_tax_set') {
     // Front desk correction: exempt a stay (e.g. MyPR holder) with a reason, or re-apply.
     if (order.folioClosed || !['confirmed','checked_in'].includes(order.status)) reject('state');
+    if (order.splitBills || order.arItemId || order.arMoves?.length) reject('bill_state');
     if (typeof command.exempt!=='boolean') reject('input');
     if (command.exempt) {
       const reason=typeof command.reason==='string'?command.reason.trim():'';if(!reason||reason.length>200)reject('reason');
@@ -939,32 +1138,50 @@ export function apply(state, command) {
       if (order.status==='checked_in') postTourismTax(next,order,command);
     }
   } else if (type === 'checkin') {
-    if(next.nightAudits.length&&isAudited(next,command.date)&&command.auditOverride!==true)reject('audited');
+    if(blocksBackdating(command.date))reject('audited');
     if (order.status !== 'confirmed' || !order.resourceId) reject('state');
-    if(order.occupants){prepareStay(next,propertyId,order);if(order.occupants.some(p=>!p.name))reject('occupant_names');}
-    resource = next.resources.find(r => r.id === order.resourceId);
+    if(order.occupants){prepareStay(next,propertyId,order,{posted:true});if(order.occupants.some(p=>!p.name))reject('occupant_names');}
     // Explicit simulated business date; do not use browser UTC date as property date.
     if (command.date < order.start || command.date >= order.end) reject('date');
-    if (inHouse(resource)) reject('occupied');
-    if (frontDeskRules(next,propertyId).blockDirtyCheckin && resource.cleaning==='dirty') reject('dirty_room');
+    // A prearranged move leaves resourceId pointing to the last room of the stay.
+    resource = localUnit(occupiedUnit(order));
+    if (!resource) reject('scope');
+    const issue=checkinIssue(resource,localUnit(unitOn(order,inventoryDay)));
+    if(issue)reject(issue);
     if (tourismTaxStatus(next,order)==='unknown') reject('tourism_country');
     order.status = 'checked_in';
     postTourismTax(next,order,command);
-    // 价格计划含餐: grant the plan's included meals for every night of the stay at check-in.
-    const plan=order.ratePlanCode&&(next.ratePlans||[]).find(p=>p.propertyId===propertyId&&p.code===order.ratePlanCode);
-    if(plan?.inclusions?.length&&!(next.operationsHistory||[]).some(r=>r.type==='meal_grant'&&r.orderId===order.id&&r.planIncluded)){
+    if(order.ratePlanCode){
+      // Check-in grants every line for a night atomically. Count issued dates
+      // even after redemption, undo or a move away and back to the same night.
+      const issued=new Set((next.operationsHistory||[]).filter(r=>r.propertyId===propertyId&&
+        r.type==='meal_grant'&&r.orderId===order.id&&r.planIncluded).map(r=>r.usageDate));
+      // Only a legacy first issue may consult the current plan. Its terms may
+      // have changed since a previous issue, and an empty snapshot means no meals.
+      const booked=order.planInclusions??(issued.size?[]:
+        (next.ratePlans||[]).find(p=>p.propertyId===propertyId&&p.code===order.ratePlanCode)?.inclusions);
+      const missing=booked?.length?stayDays(order.start,order.end).filter(date=>!issued.has(date)):[];
+      const inclusions=missing.length?planMealSnapshot(next,propertyId,booked):[];
       const guests=Math.max(1,(order.adults||0)+(order.children||0));let n=0;
-      for(let d=order.start;d<order.end;d=nextDay(d))for(const inc of plan.inclusions){
+      for(const d of missing)for(const inc of inclusions){
         changeOperations(next,{type:'meal_grant',propertyId,id:`${command.id}-meal-${++n}`,at:command.at,actor:command.actor,orderId:order.id,mealId:inc.mealId,usageDate:d,quantity:inc.quantity*(inc.per==='guest'?guests:1)});
-        next.operationsHistory.at(-1).planIncluded=true;
+        const grant=next.operationsHistory.at(-1);
+        grant.planIncluded=true;
+        grant.name=order.planMealNames?.[inc.mealId]||grant.name;
       }
     }
   } else if (type === 'checkout') {
     if (order.status !== 'checked_in' || command.date < order.start || order.hourly && command.date!==order.start) reject('date');
+    // Resolve before releasing unused nights. A move effective today can be
+    // trimmed from the billed segments without changing the actual exit room.
+    const departureUnit=localUnit(occupiedUnit(order));
+    if(!departureUnit)reject('state');
     if(!order.hourly&&command.date<order.end){
       if(command.confirmed!==true||!['keep','recompute','half','day'].includes(command.earlyChoice))reject('early_checkout');
       if(order.folioClosed||order.splitBills||order.arMoves?.length||order.folioTransfers?.length)reject('bill_state');
-      if(lastClosed&&order.end>lastClosed&&order.start<=lastClosed)reject('audited');
+      // A forced audit can pass the scheduled departure while the stay remains
+      // in house. Those closed nights must still be protected from repricing.
+      if(lastClosed&&order.start<=lastClosed)reject('audited');
       const rates=order.nightlyRates||stayDays(order.start,order.end).map(date=>({date,amount:order.nightly||0}));
       const effectiveEnd=command.date===order.start?nextDay(order.start):command.date;
       const retained=rates.filter(r=>r.date<effectiveEnd),removed=rates.filter(r=>r.date>=effectiveEnd).reduce((n,r)=>n+r.amount,0);
@@ -980,27 +1197,31 @@ export function apply(state, command) {
     if (balance.due !== 0 || balance.deposit !== 0 || order.splitBills?.some(b=>b.charge!==b.paid+(b.arAmount||0))) reject('balance');
     order.status = 'checked_out';order.completedAt=command.at;
     const late=lateCheckoutMinutes(next,propertyId,order,command.at,command.date);if(late)order.lateCheckout={minutes:late,at:command.at};
-    if(order.roomSegments)order.resourceId=order.roomSegments.at(-1).resourceId;
-    setCleaning(next, next.resources.find(r => r.id === order.resourceId), 'dirty');
+    order.resourceId=departureUnit.id;
+    setCleaning(next,departureUnit,'dirty');
   } else if (['bulk_clean','bulk_block','bulk_unblock'].includes(type)) {
     if (!Array.isArray(command.resourceIds) || !command.resourceIds.length || command.resourceIds.length>100 || new Set(command.resourceIds).size!==command.resourceIds.length) reject('input');
     const selected=command.resourceIds.map(id=>next.resources.find(r=>r.id===id&&r.propertyId===propertyId));
     if(selected.some(r=>!r))reject('scope');
     if(type==='bulk_clean'){
       if(!['clean','dirty'].includes(command.cleaning))reject('input');
-      if(selected.some(inHouse))reject('occupied');
+      // Array.some also passes its index. Use the operation day for every room.
+      if(selected.some(target=>inHouse(target)))reject('occupied');
       // 脏 / 净房备注: kept on the room with the change; required when the front-desk switch is on.
       const note=typeof command.note==='string'?command.note.trim():'';if(note.length>200)reject('input');
       if(frontDeskRules(next,propertyId).cleaningNote&&!note)reject('cleaning_note');
       selected.forEach(r=>{setCleaning(next,r,command.cleaning);if(note){r.cleaningNote=note;r.cleaningNoteAt=command.at;}});
     }else{
-      validRange(command.start,command.end);
+      const periods=blockPeriods(command);
       const atoms=[...new Set(selected.flatMap(r=>r.atoms))];
       if(type==='bulk_block'){
         const detail=operationalBlock(command);
         // Never displace an in-house guest, including when their planned departure is overdue.
-        if(next.orders.some(o=>o.status==='checked_in'&&next.resources.find(r=>r.id===occupiedUnit(o))?.atoms.some(a=>atoms.includes(a))))reject('occupied');
-        next.blocks.push({id:command.id,propertyId,atoms,start:command.start,end:command.end,...detail});
+        if(inHouse({atoms}))reject('occupied');
+        for(const [index,period] of periods.entries()){
+          const id=index===0?command.id:command.id+'-period-'+index;
+          next.blocks.push({id,propertyId,atoms,...period,...detail});
+        }
       }else{
         // Release only selected atoms during the requested range. Preserve other dates/atoms.
         const blockIds=command.blockIds;
@@ -1026,7 +1247,7 @@ export function apply(state, command) {
   } else if (type === 'block') {
     if (!resource) reject('scope');
     validRange(command.start,command.end);
-    if(next.orders.some(o=>o.status==='checked_in'&&next.resources.find(r=>r.id===occupiedUnit(o))?.atoms.some(a=>resource.atoms.includes(a))))reject('occupied');
+    if(inHouse(resource))reject('occupied');
     next.blocks.push({ id: command.id, propertyId, atoms: resource.atoms, start: command.start, end: command.end, ...operationalBlock(command) });
   } else if (type === 'unblock') {
     const block = next.blocks.find(b => b.id === command.blockId && b.propertyId === propertyId);
@@ -1034,10 +1255,22 @@ export function apply(state, command) {
     if(block.icalImportId)reject('input'); // Imported holds require reasoned whole-import revocation.
     next.blocks = next.blocks.filter(b => b !== block);
   } else if (![...smartLockActions,'purge_test_orders','notice_severity_save','notice_rule_save'].includes(type)) reject('input');
-  preview(next, propertyId);
+  // The front desk may still be posting to yesterday. In addition to
+  // both desk dates, protect the physical room used now in Kuala Lumpur.
+  // This does not advance the business day or move a charge to another day.
+  if(order?.status==='checked_in'&&['checkin','undo_checkout','assign'].includes(type)){
+    const today=localDay(command.at);
+    if(today>=order.start&&today!==operationDay&&today!==inventoryDay&&
+       inHouseConflicts(next,propertyId,today).has(order.id))reject('occupied');
+  }
+  const changing=type==='assign'&&!walkInAssignment||type==='restore_cancel'||
+    type==='edit'&&(order.start!==stayBefore.start||order.end!==stayBefore.end);
+  const prior=changing&&state.orders.find(o=>o.propertyId===propertyId&&o.id===order.id);
+  preview(changing?guardedChange(next,propertyId,prior,order,inventoryDay):next,propertyId);
+  if(type==='cancel')return next; // per-stay reception and audit records already added
   const statusRows=roomStatusRows(state,next,command);
-  const movedTo = next.orders.find(o => o.id === (order?.id || command.id)) || null;
-  if(['create','create_reservation','create_hourly','checkin','checkout','cancel','undo_checkin','undo_checkout','restore_cancel'].includes(type)){
+  const movedTo = next.orders.find(o => o.propertyId === propertyId && o.id === (order?.id || command.id)) || null;
+  if(['create','create_reservation','create_hourly','checkin','checkout','undo_checkin','undo_checkout','restore_cancel'].includes(type)){
     const record={id:command.id,propertyId,type,at:command.at,actor:command.actor||'local',postingBusinessDate:next.businessDate||null,orderId:order?.id||(['create','create_hourly'].includes(type)?command.id:null),reservationId:type==='create_reservation'?command.id:null};
     (next.receptionHistory??=[]).push(record);
   }
@@ -1053,6 +1286,8 @@ export function apply(state, command) {
     ...(type==='memo_save'?{memoChange:next.memoHistory.at(-1)}:{}),
     ...(type==='transfer_folio_credit'?{reservationId:command.reservationId,fromId:command.fromId,toId:command.toId,amount:next.orders.find(o=>o.id===command.toId)?.folioTransfers?.at(-1)?.amount,reverses:command.reverses,reason:command.reason.trim()}:{}),
     ...(type==='undo_reservation_payment'?{reservationId:command.reservationId,reversesBatchId:command.batchId,reason:command.reason.trim()}:{}),
+    ...(type==='payment'&&command.lines?{cashierBatchId:command.id,
+      lines:order.transactions.slice(-command.lines.length).map(({id,kind,method,amount,billId})=>({id,kind,method,amount,...(billId?{billId}:{})}))}:{}),
     ...(type==='payment_reservation'?{reservationId:command.reservationId,amount:command.amount,method:command.method,allocations:command.allocations.map(({orderId,amount})=>({orderId,amount}))}:{}),
     ...(handledAuditOrders?{handledAuditOrders}:{}),
     ...(statusRows.length?{roomStatusRows:statusRows}:{}),
@@ -1065,7 +1300,7 @@ export function apply(state, command) {
 
 const text = (value, max) => { if(typeof value !== 'string' || value.length > max) reject('input'); return value; };
 const money = value => { if (!Number.isSafeInteger(value) || value < 0 || value > 100000000) reject('amount'); return value; };
-const validSource = value => { if (!['direct','walkin','booking','airbnb','agoda','tripcom','expedia','traveloka','tiket','bookingengine','chinesesite','rednote','neppan','hostelworld','tujia','vrbo','xiaozhu','temairazu','rakuten','klook','other'].includes(value)) reject('input'); return value; };
+export const validSource = value => { if (!['direct','walkin','booking','airbnb','agoda','tripcom','expedia','traveloka','tiket','bookingengine','chinesesite','rednote','neppan','hostelworld','tujia','vrbo','xiaozhu','temairazu','rakuten','klook','other'].includes(value)) reject('input'); return value; };
 function saveDisplayPreferences(state, {propertyId, preferences}) {
   const property = state.properties.find(row => row.id === propertyId);
   const fields = ['groups','roomTypeOrder','roomOrder','groupOrder','payments','channels','advanceCard','frontDeskRules','taxes','printing','invoicing'];
@@ -1171,12 +1406,23 @@ export function nextInvoiceNumber(state,propertyId,date){
 function applyImport(state, c) {
   const propertyId = c.propertyId;
   if (!state.properties?.some(p => p.id === propertyId)) reject('scope');
+  const entry = (state.imports || []).find(r => r.id === c.importId);
   if (c.type === 'import_rollback') {
     const undo = state.importUndo;
-    if (!undo || undo.importId !== c.importId || undo.propertyId !== propertyId) reject('import_undo_unavailable');
+    if (!undo || undo.importId !== c.importId || undo.propertyId !== propertyId ||
+        !entry || entry.rolledBack || entry.propertyId !== propertyId || entry.partsDone !== undo.part)
+      reject('import_undo_unavailable');
     const reason = typeof c.reason === 'string' ? c.reason.trim() : '';
     if (!reason || reason.length > 500) reject('reason');
-    const restored = JSON.parse(undo.snapshot);
+    let restored;
+    try { restored = JSON.parse(undo.snapshot); } catch { reject('import_undo_unavailable'); }
+    if (!Array.isArray(restored?.properties) || !restored.properties.some(p => p?.id === propertyId) ||
+        !Array.isArray(restored.orders) || !Array.isArray(restored.resources)) reject('import_undo_unavailable');
+    // An older release could leave its preceding import marker in storage.
+    // Only a snapshot already containing those released orders may be used.
+    const released = new Set(restored.orders.filter(o => o?.propertyId === propertyId && o.external?.released).map(o => o.id));
+    if (state.orders.some(o => o.propertyId === propertyId && o.external?.released && !released.has(o.id)))
+      reject('import_undo_unavailable');
     restored.imports = (state.imports || []).map(r => r.id === c.importId ? { ...r, rolledBack: { at: c.at, actor: c.actor || 'local', reason } } : r);
     restored.audit = [{ id: c.id, propertyId, type: c.type, importId: c.importId, actor: c.actor || 'local', at: c.at, reason }, ...(state.audit || [])];
     delete restored.importUndo;
@@ -1186,21 +1432,45 @@ function applyImport(state, c) {
   if (!Number.isInteger(c.part) || !Number.isInteger(c.parts) || c.part < 1 || c.part > c.parts || c.parts > 200) reject('input');
   if (typeof c.fileName !== 'string' || c.fileName.length > 120 || !Array.isArray(c.rows) || !c.rows.length || c.rows.length > 500) reject('input');
   const prior = state.importUndo && state.importUndo.importId === c.importId ? state.importUndo : null;
-  if (c.part > 1 && (!prior || prior.part !== c.part - 1)) reject('import_sequence');
-  if (c.part === 1 && (state.imports || []).some(r => r.id === c.importId)) reject('duplicate');
+  if (c.part === 1 && (prior || entry)) reject('duplicate');
+  // The undo marker carries the position, the first part owns the file and
+  // operator. Older local imports did not always supply an actor.
+  if (c.part > 1 && (!prior || prior.propertyId !== propertyId || prior.part !== c.part - 1 ||
+      !entry || entry.rolledBack || entry.propertyId !== propertyId || entry.partsDone !== prior.part ||
+      entry.parts !== c.parts || entry.kind !== c.kind || entry.fileName !== c.fileName ||
+      (entry.actor || 'local') !== (c.actor || 'local'))) reject('import_sequence');
   const clean = { ...state }; delete clean.importUndo;
   const snapshot = prior ? prior.snapshot : JSON.stringify(clean);
+  // Merged desk previews have a date per property. A stored property holds
+  // its own scalar date. Never take an initialized date from the CSV client.
+  const businessDay=Object.hasOwn(state.businessDates||{},propertyId)?state.businessDates[propertyId]:state.businessDate;
   let cur = clean, commands = 0;
   for (const item of c.rows) {
     if (!item || typeof item !== 'object' || !Number.isInteger(item.row) || !Array.isArray(item.commands) || !item.commands.length || item.commands.length > 5) reject('input');
     for (const sub of item.commands) {
-      if (!sub || !importSubTypeList.includes(sub.type) || sub.auditOverride !== undefined || typeof sub.id !== 'string' || !sub.id.startsWith(c.importId)) reject('input');
-      try { cur = apply(cur, { ...sub, propertyId, at: c.at, actor: c.actor || 'local' }); }
+      if (!sub || !importSubTypeList.includes(sub.type) || sub.auditOverride !== undefined || (sub.type === 'payment' && Object.hasOwn(sub,'lines')) || typeof sub.id !== 'string' || !sub.id.startsWith(c.importId)) reject('input');
+      try {
+        // CSV rows are independent stays. Each create checks its reference
+        // against the property including earlier rows before posting payments.
+        const tagged = Object.hasOwn(sub,'importedChannel');
+        if (tagged && (c.kind !== 'bookings' || sub.type !== 'create' || sub.source !== 'other' || sub.importedChannel !== 'Hotels.com')) reject('input');
+        if(sub.type==='checkin'&&businessDay!=null){
+          const stay=cur.orders.find(o=>o.propertyId===propertyId&&o.id===sub.orderId);
+          if(!stay)reject('scope');
+          if(!isDate(businessDay)||sub.date!==businessDay||stay.start>businessDay||stay.end<=businessDay)reject('in_house_date');
+        }
+        cur = apply(cur, { ...sub, propertyId, at: c.at, actor: c.actor || 'local' });
+        if (tagged) {
+          const created = cur.orders.find(o => o.propertyId === propertyId && o.id === sub.id);
+          if (created?.source !== 'other') reject('input');
+          created.importedChannel = 'Hotels.com';
+        }
+      }
       catch (e) { const err = new Error(`import_row:${item.row}:${e.message || 'input'}`); err.code = 'import_row'; throw err; }
       commands++;
     }
   }
-  const next = { ...cur }, entry = (state.imports || []).find(r => r.id === c.importId);
+  const next = { ...cur };
   const row = entry ? { ...entry, partsDone: c.part, rows: entry.rows + c.rows.length, commands: entry.commands + commands } : { id: c.importId, propertyId, kind: c.kind, fileName: c.fileName, at: c.at, actor: c.actor || 'local', parts: c.parts, partsDone: c.part, rows: c.rows.length, commands };
   next.imports = [...(state.imports || []).filter(r => r.id !== c.importId), row];
   next.importUndo = { importId: c.importId, propertyId, part: c.part, snapshot };
@@ -1229,8 +1499,96 @@ function applyExternalRelease(state, c) {
     return { ...o, locked: false, external: { ...o.external, released: true, releasedAt: c.at } };
   });
   if (!released) reject('external_unchanged');
+  // Restoring a pre-release CSV snapshot would turn local orders back into mirrors.
+  delete next.importUndo;
   next.externalSyncs = [{ id: c.id, provider: 'smartorder', propertyId, at: c.at, actor: c.actor || 'local', released }, ...(next.externalSyncs || [])].slice(0, 200);
+  next.audit = [{ id:c.id, propertyId, type:c.type, provider:c.provider, at:c.at, actor:c.actor||'local', released }, ...(next.audit||[])];
   return next;
+}
+// A local dated move is authoritative for room assignment. Only the final
+// boundary can be extended without guessing how earlier rooms were occupied.
+function mergeMirrorSegments(order, merged) {
+  const parts = order.roomSegments;
+  if (order.start !== merged.start || order.roomTypeId !== merged.roomTypeId ||
+      order.productId !== merged.productId || order.gender !== merged.gender ||
+      !order.resourceId || order.resourceId !== merged.resourceId ||
+      !Array.isArray(parts) || parts.at(-1)?.resourceId !== order.resourceId) reject('segmented_stay');
+  let cursor = order.start;
+  for (const part of parts) {
+    if (!part?.resourceId || part.start !== cursor || !isDate(part.end) || part.end <= cursor ||
+        (part.roomTypeId && part.roomTypeId !== merged.roomTypeId)) reject('segmented_stay');
+    cursor = part.end;
+  }
+  const kept = parts.filter(p => p.start < merged.end);
+  if (!kept.length || (merged.status === 'checked_in' && kept.length !== parts.length)) reject('segmented_stay');
+  kept[kept.length - 1] = { ...kept.at(-1), end: merged.end };
+  merged.roomSegments = kept;
+  merged.resourceId = kept.at(-1).resourceId;
+}
+// A provider may supply multiple references for a reservation without identifying
+// its individual rooms. Only use those numbers to prevent duplicate claims.
+// Recheck here as well as in the translator, before applying any room or receipt.
+function incomingReferences(state,c,incoming){
+  const raw=c.parentReferences??[];
+  const fail=()=>reject('channel_reference_conflict');
+  if(!Array.isArray(raw)||raw.length&&c.provider!=='smartorder')fail();
+  const clean=value=>{
+    if(typeof value!=='string'||value.trim().length>100||/[\u0000-\u001f\u007f]/.test(value))fail();
+    return value.trim();
+  };
+  const refs=new Set(raw.map(clean)),known=new Set(),local=new Map();
+  if(refs.has(''))fail();
+  const prior=[];
+  for(const o of state.orders){
+    if(o.propertyId!==c.propertyId)continue;
+    const external=o.external;
+    if(external&&(external.provider||'smartorder')===c.provider&&external.orderNum===c.orderNum){
+      local.set(external.id,o);
+      for(const ref of orderReferences(o))known.add(ref);
+    }else prior.push(o);
+  }
+  let source,added=false;
+  for(const s of incoming.values()){
+    if(!s)reject('input');
+    const current=local.get(s.externalId);
+    if(current?.external.released)continue;
+    const id=clean(s.channelOrderId??'');
+    const channel=referenceSource(s,c.provider);
+    if(source&&source!==channel)fail();
+    source=channel;
+    if(!current)added=true;
+    if(current?.channelOrderId?.trim()&&current.channelOrderId.trim()!==id)fail();
+    if(raw.length&&(!id||!refs.has(id)))fail();
+    if(id)refs.add(id);
+  }
+  // Keep previously observed alternate numbers after a partial source refresh.
+  // Their disappearance does not establish that it is safe to sell twice.
+  for(const ref of known)refs.add(ref);
+  if(refs.size&&source){
+    for(const o of prior){
+      if(!channelSourcesOverlap(source,referenceSource(o)))continue;
+      for(const ref of orderReferences(o))if(refs.has(ref)&&(added||!known.has(ref)))fail();
+    }
+  }
+  return refs.size>1?[...refs].sort():undefined;
+}
+// Scheduled turnover and real departure are separate. Check the room actually
+// occupied on this KL date, including shared beds and the current move segment.
+export function inHouseConflicts(state,propertyId,day) {
+  const units=new Map(state.resources.filter(r=>r.propertyId===propertyId).map(r=>[r.id,r]));
+  const conflicts=new Set(),owners=new Map();
+  for(const order of state.orders){
+    if(order.propertyId!==propertyId||order.status!=='checked_in')continue;
+    const current=order.resourceId&&!isBoxed(order)&&units.get(unitOn(order,day));
+    if(!current?.atoms?.length){conflicts.add(order.id);continue;}
+    for(const atom of current.atoms){
+      if(owners.has(atom)){
+        conflicts.add(owners.get(atom));
+        conflicts.add(order.id);
+      }else owners.set(atom,order.id);
+    }
+  }
+  return conflicts;
 }
 function applyExternalSync(state, c) {
   const next = upgradeBusinessDay(upgradeCatalog(state));
@@ -1241,7 +1599,24 @@ function applyExternalSync(state, c) {
   if (!['smartorder', 'nobeds'].includes(c.provider) || typeof c.orderNum !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(c.orderNum)) reject('input');
   const P = c.provider, label = P === 'nobeds' ? 'Nobeds' : 'SmartOrder', prefix = P === 'nobeds' ? 'nb-' : 'so-';
   if (!Array.isArray(c.stays) || !c.stays.length || c.stays.length > 50) reject('input');
+  const incoming = new Map(c.stays.map(row => [row?.externalId, row]));
+  if (incoming.size !== c.stays.length) reject('duplicate_stay');
+  const parentReferences=incomingReferences(next,c,incoming);
+  // The source reports one paid total. Losing even a checked-out sibling
+  // would allocate the same payment to the remaining rooms a second time.
+  const cancelledInHouse = new Set();
+  for (const stay of next.orders) {
+    const ref = stay.external;
+    if (stay.propertyId !== propertyId || !ref || (ref.provider || 'smartorder') !== P ||
+        ref.released || ref.orderNum !== c.orderNum) continue;
+    const replacement = incoming.get(ref.id);
+    if (!replacement) reject('external_missing_stay');
+    if (replacement.status === 'cancelled' && ['checked_in','checked_out'].includes(stay.status))
+      cancelledInHouse.add(ref.id);
+  }
   const result = { created: [], updated: [], unchanged: [] };
+  const arrivals = [];
+  let checkSegments = false;
   for (const s of c.stays) {
     if (!s || typeof s.externalId !== 'string' || !s.externalId.startsWith(c.orderNum + ':') || s.externalId.length > 100) reject('input');
     validRange(s.start, s.end);
@@ -1253,16 +1628,31 @@ function applyExternalSync(state, c) {
     if (!Array.isArray(s.nightlyRates) || s.nightlyRates.length !== days.length || s.nightlyRates.some((r, i) => !r || r.date !== days[i])) reject('input');
     const nightlyRates = s.nightlyRates.map(r => ({ date: r.date, amount: money(r.amount) }));
     const paid = money(s.paid || 0);
+    const clocks={};
+    if(P==='smartorder')for(const key of ['arrivalTime','departureTime']){
+      if(s[key]==null)continue;
+      if(typeof s[key]!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(s[key]))reject('input');
+      clocks[key]=s[key];
+    }
     const fields = {
       guest: text(s.guest, 100).trim() || label + ' guest', email: text(s.email || '', 254), phone: text(s.phone || '', 40),
       start: s.start, end: s.end, status: s.status, resourceId: s.resourceId, roomTypeId: roomType.id, productId: s.productId, gender: s.gender,
-      nightly: money(s.nightly || 0), nightlyRates, source: validSource(s.source || 'other'), channelOrderId: text(s.channelOrderId || '', 100),
+      ...clocks, nightly: money(s.nightly || 0), nightlyRates, source: validSource(s.source || 'other'), channelOrderId: text(s.channelOrderId || '', 100),
       collection: s.collection === 'channel' ? 'channel' : 'hotel', notes: text(s.notes || '', 2048),
     };
-    const external = { provider: P, id: s.externalId, orderNum: c.orderNum, channel: text(s.externalChannel || '', 60), room: text(s.externalRoom || '', 40), syncedAt: c.at };
+    const external = { provider: P, id: s.externalId, orderNum: c.orderNum, ...(parentReferences?{parentReferences}:{}), channel: text(s.externalChannel || '', 60), room: text(s.externalRoom || '', 40), syncedAt: c.at };
     const payment = paid ? [{ id: `${P === 'nobeds' ? 'nb-' : ''}${s.externalId}-paid`, kind: 'payment', amount: paid, method: P, methodName: label, at: c.at, actor: c.actor || 'local', businessDate: next.businessDate || null, external: true }] : [];
     let order = next.orders.find(o => o.propertyId === propertyId && o.external?.id === s.externalId && (o.external.provider || 'smartorder') === P);
     if (order?.external?.released) { result.unchanged.push(order.id); continue; } // 已转为本地订单，不再跟 SmartOrder
+    // A cancellation conflict freezes the whole parent allocation. Record
+    // just the warning, including when the upstream totals have gone to zero.
+    if (cancelledInHouse.size) {
+      if (cancelledInHouse.has(s.externalId) && order.external.conflict !== 'cancelled_after_checkin') {
+        order.external.conflict = 'cancelled_after_checkin';
+        result.updated.push(order.id);
+      } else if (order) result.unchanged.push(order.id);
+      continue;
+    }
     if (!order) {
       const id = `${prefix}${s.externalId.replace(/[^A-Za-z0-9_-]/g, '-')}`;
       if (next.orders.some(o => o.id === id)) reject('duplicate');
@@ -1270,6 +1660,9 @@ function applyExternalSync(state, c) {
         ? { inventoryStatus: 'boxed', resourceId: null, inventoryHistory: [{ action: 'boxed', fromResourceId: fields.resourceId, toResourceId: null, at: c.at, actor: c.actor || 'local', reason: label + ' 同步：房间已满，自动放入订单盒子' }] } : {};
       next.orders.push({ id, propertyId, group: '', history: [], locked: false, color: '', country: '', guestLanguage: '', channelNotes: '', ...fields, ...box, transactions: payment, external, createdAt: c.at, createdBy: c.actor || 'local', ...(fields.status === 'cancelled' ? { cancelReason: label + ' 已取消' } : {}) });
       result.created.push(id);
+      // NOBEDS supplies a room type only. Its unassigned rows still
+      // go through the existing inventory planner, never a guessed room.
+      if(fields.status==='checked_in'&&(P==='smartorder'||fields.resourceId))arrivals.push(id);
       continue;
     }
     const before = JSON.stringify([externalMirror(order), (order.transactions || []).filter(t => t.external).map(t => t.amount)]);
@@ -1278,12 +1671,46 @@ function applyExternalSync(state, c) {
     let conflict = null;
     if (order.localRoom && order.roomTypeId === fields.roomTypeId && order.resourceId) merged.resourceId = order.resourceId;
     if (order.inventoryStatus === 'boxed') merged.resourceId = null; // 盒子里的单不占房，同步不把它排回房间
+    // A mirror refresh cannot move an occupied room. A front-desk move is
+    // explicit and uses the normal assignment rules and audit trail.
+    if (order.status === 'checked_in' &&
+        (merged.start !== order.start || (merged.arrivalTime && order.arrivalTime && merged.arrivalTime !== order.arrivalTime) ||
+         merged.roomTypeId !== order.roomTypeId || (order.resourceId && merged.resourceId !== order.resourceId)))
+      reject('external_in_house');
     if (fields.status === 'cancelled') {
       if (order.status === 'checked_in' || order.status === 'checked_out') { merged.status = order.status; conflict = 'cancelled_after_checkin'; }
     } else if (order.status !== 'cancelled' && (externalRank[order.status] ?? 0) > (externalRank[fields.status] ?? 0)) merged.status = order.status;
+    if (order.roomSegments?.length && !isBoxed(order) && ['confirmed','checked_in'].includes(merged.status)) {
+      mergeMirrorSegments(order, merged);
+      checkSegments = true;
+    }
+    const priorPayments = (order.transactions || []).filter(t => t.external);
+    const samePayment = priorPayments.length === payment.length && payment.every((t,i) =>
+      priorPayments[i].id === t.id && priorPayments[i].amount === t.amount);
+    // The local front desk owns the same protected folio and closed nights
+    // irrespective of which channel supplied the reservation.
+    {
+      const protectedBill = order.folioClosed || order.splitBills || order.arItemId ||
+        order.arMoves?.length || order.folioTransfers?.length;
+      const cancelled = (merged.status === 'cancelled') !== (order.status === 'cancelled');
+      const changedTerms = ['start','end','nightly','source','collection','roomTypeId','productId'].some(k => merged[k] !== order[k]);
+      if (protectedBill && (!samePayment || cancelled || changedTerms ||
+          JSON.stringify(order.nightlyRates) !== JSON.stringify(merged.nightlyRates))) reject('external_bill_state');
+      if (next.nightAudits.some(record => !record.undone && (!record.propertyId || record.propertyId === propertyId))) {
+        const frozen = rates => rates.filter(r => r.date < next.businessDate).map(r => [r.date,r.amount]);
+        const prior = frozen(order.nightlyRates || []);
+        if (JSON.stringify(prior) !== JSON.stringify(frozen(merged.nightlyRates)) ||
+            (prior.length && (cancelled || merged.source !== order.source))) reject('audited');
+      }
+    }
+    if(merged.status==='checked_in'&&(P==='smartorder'||merged.resourceId)&&
+       (order.status!=='checked_in'||order.resourceId!==merged.resourceId))arrivals.push(order.id);
     Object.assign(order, merged, { external: { ...order.external, ...external, conflict } });
     if (!conflict) delete order.external.conflict;
-    order.transactions = [...(order.transactions || []).filter(t => !t.external), ...payment.map(t => ({ ...t, at: (order.transactions || []).find(x => x.id === t.id && x.amount === t.amount)?.at || t.at }))];
+    // A metadata-only refresh must preserve the original business date,
+    // operator, transaction order and receipt, even after a night audit.
+    if (!samePayment)
+      order.transactions = [...(order.transactions || []).filter(t => !t.external), ...payment.map(t => ({ ...t, at: (order.transactions || []).find(x => x.id === t.id && x.amount === t.amount)?.at || t.at }))];
     if (order.status === 'cancelled') order.cancelReason ??= label + ' 已取消'; else delete order.cancelReason;
     if (order.status === 'checked_out') order.completedAt ??= c.at;
     const after = JSON.stringify([externalMirror(order), payment.map(t => t.amount)]);
@@ -1292,11 +1719,20 @@ function applyExternalSync(state, c) {
   const changed = result.created.length + result.updated.length;
   // 没有任何变化就不推进版本、不写审计：定时同步大多数时候应当是"无事发生"。
   if (!changed) reject('external_unchanged');
+  // Validate the final sibling set atomically. Existing unrelated anomalies
+  // remain visible for review without invalidating a safe arrival elsewhere.
+  if(arrivals.length){
+    const conflicts=inHouseConflicts(next,propertyId,localDay(c.at)||c.date);
+    if(arrivals.some(id=>conflicts.has(id)))reject('external_in_house');
+  }
+  // Check all siblings together, including any newly occupied nights, before
+  // returning a candidate state to either the offline or shared caller.
+  if (checkSegments) planCurrentInventory(next, propertyId);
   next.externalSyncs = [{ id: c.id, propertyId, provider: P, orderNum: c.orderNum, runId: typeof c.runId === 'string' ? c.runId.slice(0, 64) : null, at: c.at, created: result.created.length, updated: result.updated.length, unchanged: result.unchanged.length }, ...(next.externalSyncs || [])].slice(0, 200);
   next.audit = [{ id: c.id, propertyId, type: c.type, provider: P, orderNum: c.orderNum, created: result.created, updated: result.updated, changed, actor: c.actor || 'local', at: c.at }, ...(next.audit || [])];
   return next;
 }
-const externalMirror = o => ({ guest: o.guest, email: o.email, phone: o.phone, start: o.start, end: o.end, status: o.status, resourceId: o.resourceId, roomTypeId: o.roomTypeId, productId: o.productId, gender: o.gender, nightly: o.nightly, nightlyRates: o.nightlyRates, source: o.source, channelOrderId: o.channelOrderId, collection: o.collection, notes: o.notes });
+const externalMirror = o => ({ conflict:o.external?.conflict, parentReferences:o.external?.parentReferences, guest: o.guest, email: o.email, phone: o.phone, arrivalTime:o.arrivalTime, departureTime:o.departureTime, start: o.start, end: o.end, status: o.status, resourceId: o.resourceId, roomSegments: o.roomSegments, roomTypeId: o.roomTypeId, productId: o.productId, gender: o.gender, nightly: o.nightly, nightlyRates: o.nightlyRates, source: o.source, channelOrderId: o.channelOrderId, collection: o.collection, notes: o.notes });
 export function externalSyncLog(state, propertyId) { return (state.externalSyncs || []).filter(r => r.propertyId === propertyId); }
 const importKindList = ['roomTypes', 'rooms', 'customers', 'corporates', 'bookings'];
 const importSubTypeList = ['room_type_save', 'physical_room_save', 'directory_entry_save', 'create', 'payment', 'checkin'];
@@ -1304,17 +1740,43 @@ export function importLog(state, propertyId) { return (state.imports || []).filt
 export function taxSettings(state,propertyId){const t=state.properties?.find(p=>p.id===propertyId)?.displayPreferences?.taxes||{};return {sst:{enabled:false,rateBp:800,mode:'added',registrationNo:'',...(t.sst||{})},tourism:{enabled:false,amount:1000,exemptCountries:['MY'],platformCollected:[],...(t.tourism||{})}};}
 // Who owes Malaysia tourism tax on a stay: 'hotel' (we collect), 'platform' (the booking
 // channel already collected it), 'exempt' (Malaysian / PR or exempted with a reason), or null when off.
+// Contact records can contain the directory code or its displayed name.
+// Compare exactly within the configured exemption list. Never rewrite contacts.
+const countryDirectoryLabels=new Map();
+function matchesExemption(value,codes){
+  const lookup=value.toUpperCase();
+  return codes.some(code=>{
+    if(code===lookup)return true;
+    if(!/^[A-Z]{2}$/.test(code)||typeof Intl.DisplayNames!=='function')return false;
+    if(!countryDirectoryLabels.has(code)){
+      countryDirectoryLabels.set(code,['zh','en','ms'].map(locale=>
+        new Intl.DisplayNames([locale],{type:'region',fallback:'none'}).of(code)?.toUpperCase()));
+    }
+    return countryDirectoryLabels.get(code).includes(lookup);
+  });
+}
 export function tourismTaxStatus(state,order){
  const t=taxSettings(state,order.propertyId).tourism;if(!t.enabled||order.hourly)return null;
  if(order.tourismTaxExempt)return 'exempt';
- if(!order.country||t.exemptCountries.includes(order.country))return order.country?'exempt':'unknown';
- const source=state.reservations?.find(r=>r.stayIds?.includes(order.id))?.source||order.source||'direct';
+ const country=String(order.country||'').trim();
+ if(!country||matchesExemption(country,t.exemptCountries))return country?'exempt':'unknown';
+ const source=(order.id&&state.reservations?.find(r=>r.propertyId===order.propertyId&&r.stayIds?.includes(order.id))?.source)||order.source||'direct';
  return t.platformCollected.includes(source)?'platform':'hotel';
 }
+export function arrivalTaxQuote(state,order){
+ const status=tourismTaxStatus(state,order);
+ if(status!=='hotel'||order.extraCharges?.some(x=>x.taxType==='tourism'))return {status,amount:0};
+ const nights=Math.round((Date.parse(order.end)-Date.parse(order.start))/86400000);
+ const unitAmount=taxSettings(state,order.propertyId).tourism.amount;
+ return {status,nights,unitAmount,amount:nights*unitAmount};
+}
 function postTourismTax(state,order,command){
- if(tourismTaxStatus(state,order)!=='hotel'||(order.extraCharges||[]).some(x=>x.taxType==='tourism'))return;
- const nights=Math.round((Date.parse(order.end)-Date.parse(order.start))/86400000),amount=taxSettings(state,order.propertyId).tourism.amount;
- if(!nights||!amount)return;
+ const {amount:total,nights,unitAmount:amount}=arrivalTaxQuote(state,order);
+ if(!total)return;
+ // Check the resulting charge, not check-in itself. An exempt arrival, or
+ // one that already has its tax, does not alter the original settlement.
+ if(order.folioClosed)reject('folio_closed');
+ if(order.splitBills||order.arItemId||order.arMoves?.length)reject('bill_state');
  (order.extraCharges??=[]).push({id:`${command.id}-ttx`,kind:'charge',name:'旅游税 Tourism tax',quantity:nights,unitAmount:amount,businessDate:state.businessDate,at:command.at,actor:command.actor||'local',taxType:'tourism',note:'RM'+(amount/100)+' × '+nights});
 }
 export function frontDeskRules(state,propertyId){const r=state.properties?.find(p=>p.id===propertyId)?.displayPreferences?.frontDeskRules||{};return {blockDirtyCheckin:r.blockDirtyCheckin===true,stayoverDirty:r.stayoverDirty===true,channelOrderNo:r.channelOrderNo!==false,cleaningNote:r.cleaningNote===true,closedInMetrics:r.closedInMetrics===true,hourlyAsNight:r.hourlyAsNight!==false,lateCheckoutMinutes:Number.isInteger(r.lateCheckoutMinutes)?r.lateCheckoutMinutes:0};}
@@ -1336,6 +1798,33 @@ function settleFolio(order, command, batchId) {
     type:'settle',at:command.at,actor:command.actor||'local',
     charge:totals.charge,paid:totals.paid,deposit:totals.deposit,...(batchId?{batchId}:{})
   });
+}
+// Reuse the exact amendment rules on a shallow copy. The calculation only
+// replaces dates, the base price and (when changed) the nightly array.
+export function previewStayAmendment(state,order,command){
+  if(order.hourly)reject('hourly_state');
+  if(order.folioClosed)reject('folio_closed');
+  if(order.splitBills)reject('bill_state');
+  const copy={...order};
+  amendStayPrice(state,copy,command);
+  if(occupiesInventory(copy)&&(copy.start!==order.start||copy.end!==order.end)){
+    const pid=order.propertyId;
+    const draft={...state,orders:state.orders.map(o=>o.propertyId===pid&&o.id===order.id?copy:o)};
+    preview(guardedChange(draft,pid,order,copy,inventoryBusinessDate(state,pid,command.date)),pid);
+  }
+  return folio(copy);
+}
+function amendStayPrice(state,order,command){
+  const lastClosed=lastAudit(state)?.businessDate;
+  if (['checked_out','cancelled'].includes(order.status)) reject('state');
+  if (order.status === 'checked_in' && command.start !== order.start) reject('state');
+  if(order.roomSegments&&(command.start!==order.start||command.end!==order.end))reject('segmented_stay');
+  if(lastClosed&&command.auditOverride!==true&&(
+    (command.start!==order.start||command.arrivalTime!==undefined&&command.arrivalTime!==order.arrivalTime)&&command.start<lastClosed||
+    (command.end!==order.end||command.departureTime!==undefined&&command.departureTime!==order.departureTime)&&command.end<=lastClosed))reject('audited');
+  amendNightlyRates(state,order,command);
+  order.start = command.start; order.end = command.end;
+  order.nightly = money(command.nightly);
 }
 function amendNightlyRates(state,order,command) {
   validRange(command.start,command.end);
@@ -1387,6 +1876,37 @@ export function folioSplitLines(order) {
     lines.reduce((sum,line)=>sum+line.amount,0)===totals.charge ? lines : [];
 }
 
+// A closure ends on the first open day. Use the same period list for
+// review and commit. Never silently widen a filtered request into a range.
+export function blockPeriods(command){
+  if(command.ranges===undefined&&command.weekdays===undefined){
+    validRange(command.start,command.end);
+    return [{start:command.start,end:command.end}];
+  }
+  const {ranges,weekdays}=command;
+  if(command.type!=='bulk_block'||command.start!==undefined||command.end!==undefined||
+     !Array.isArray(ranges)||!ranges.length||ranges.length>20||
+     !Array.isArray(weekdays)||!weekdays.length||weekdays.length>7||
+     weekdays.some(n=>!Number.isInteger(n)||n<1||n>7))reject('date_range');
+  const selected=new Set(weekdays),nights=new Set();
+  for(const range of ranges){
+    validRange(range?.start,range?.end);
+    for(let time=Date.parse(range.start);time<Date.parse(range.end);time+=86400000){
+      if(selected.has(new Date(time).getUTCDay()||7))nights.add(time);
+      if(nights.size>366)reject('date_range');
+    }
+  }
+  if(!nights.size)reject('date_range');
+  const periods=[];
+  for(const time of [...nights].sort((a,b)=>a-b)){
+    const start=new Date(time).toISOString().slice(0,10);
+    const end=new Date(time+86400000).toISOString().slice(0,10);
+    const prior=periods.at(-1);
+    if(prior?.end===start)prior.end=end;
+    else periods.push({start,end});
+  }
+  return periods;
+}
 function validRange(start,end){
   const valid=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
   if(!valid(start)||!valid(end)||end<=start||(Date.parse(end)-Date.parse(start))/86400000>366)reject('date_range');
@@ -1394,6 +1914,7 @@ function validRange(start,end){
 function guestFields(command,prior={}){
   const fields={};
   for(const [name,max] of Object.entries({email:254,phone:40,country:80,guestLanguage:40,channelOrderId:100,channelNotes:2000}))fields[name]=text(command[name]??prior[name]??'',max);
+  if(fields.email&&fields.email!==prior.email&&!validContactEmail(fields.email))reject('invalid_email');
   fields.color=command.color??prior.color??'';
   if(!['','peach','blue','green','violet'].includes(fields.color))reject('input');
   // Who collects the guest's money: the hotel itself or the channel (OTA prepaid / virtual card).
@@ -1953,6 +2474,7 @@ function changeOperations(state,c){
  }else if(c.type==='meal_redeem'){
  const e=mealEntitlements(state,c.propertyId).find(e=>e.id===c.entitlementId),o=state.orders.find(o=>o.id===e?.orderId&&o.propertyId===c.propertyId);
  if(!e||!o||o.status==='cancelled'||isBoxed(o))reject('scope');
+ if(e.planIncluded&&(e.usageDate<o.start||e.usageDate>=o.end))reject('input');
  if(e.usageDate!==localDay(c.at)||!Number.isSafeInteger(c.quantity)||c.quantity<1||c.quantity>e.remaining)reject('input');
  Object.assign(row,{entitlementId:e.id,orderId:e.orderId,usageDate:e.usageDate,quantity:c.quantity});
  }else if(c.type==='meal_reverse'){
@@ -2007,6 +2529,26 @@ function changeOperations(state,c){
  if(before&&['done','cancelled'].includes(before.status)||!before&&c.status!=='open')reject('state');
  // 保洁任务类型 (退房清洁 / 续住清洁 / 其他) and 易耗品 used, recorded when the task is done.
  const taskType=c.taskType??before?.taskType??'other';if(!['checkout','stayover','other'].includes(taskType))reject('input');
+ // Manual and historic work orders remain independent. Generated work
+ // follows a room/day/type, not a guest. An obsolete task can be retired
+ // explicitly, but never re-labelled, reassigned or completed in place.
+ if(c.scheduleSource!==undefined&&(!['arrival','calendar'].includes(c.scheduleSource)||
+    before&&before.scheduleSource!==c.scheduleSource))reject('input');
+ const source=before?.scheduleSource??c.scheduleSource;
+ if(source){
+   if(before){
+     if(before.date!==c.date||before.resourceId!==c.resourceId||before.taskType!==taskType||
+        before.scheduleReview&&(c.status!=='cancelled'||c.note!==before.note||
+          c.assignee!==''&&c.assignee!==before.assignee))reject('state');
+   }else{
+     const slot=housekeepingSlots(state,c.propertyId,c.date).get(c.resourceId);
+     if(!matchesCleaningSlot(slot,{taskType,scheduleSource:source})||
+        housekeepingTasks(state,c.propertyId).some(t=>t.resourceId===c.resourceId&&t.date===c.date&&t.status!=='cancelled'))reject('state');
+   }
+   row.scheduleSource=source;
+ }
+ // Only completion can record items. A cancellation is not stock usage.
+ if(c.consumables!==undefined&&c.status!=='done')reject('state');
  let consumables=before?.consumables||[];
  if(c.consumables!==undefined){if(!Array.isArray(c.consumables)||c.consumables.length>50)reject('input');const items=directoryEntries(state,c.propertyId,'consumable');consumables=c.consumables.map(x=>{if(!items.some(i=>i.entryId===x.itemId)||!Number.isSafeInteger(x.quantity)||x.quantity<1||x.quantity>1000)reject('input');return {itemId:x.itemId,name:items.find(i=>i.entryId===x.itemId).name,quantity:x.quantity};});}
  Object.assign(row,{taskId:before?.taskId||c.id,resourceId:c.resourceId,date:c.date,status:c.status,note:c.note,assignee:c.assignee,taskType,consumables});
@@ -2022,7 +2564,21 @@ function changeOperations(state,c){
  (state.operationsHistory??=[]).push(row);
 }
 
-export function housekeepingTasks(state,propertyId){const tasks=new Map();for(const r of state.operationsHistory||[])if(r.propertyId===propertyId&&r.type==='housekeeping_task')tasks.set(r.taskId,r);return [...tasks.values()];}
+export function housekeepingTasks(state,propertyId){
+  const tasks=new Map(),days=new Map();
+  for(const row of state.operationsHistory||[]){
+    if(row.propertyId===propertyId&&row.type==='housekeeping_task')tasks.set(row.taskId,row);
+  }
+  return [...tasks.values()].map(task=>{
+    if(!task.scheduleSource||!['open','in_progress'].includes(task.status))return task;
+    // A scoped desk may not see an entire split stay. Use the server's check
+    // for that room only, never infer its other rooms or copy a guest onto a task.
+    if(state.roomScopeLimited?.includes(propertyId)&&typeof task.scheduleReview==='boolean')return task;
+    if(!days.has(task.date))days.set(task.date,housekeepingSlots(state,propertyId,task.date));
+    const slot=days.get(task.date).get(task.resourceId);
+    return {...task,scheduleReview:!matchesCleaningSlot(slot,task)};
+  });
+}
 
 // Projections for the housekeeping desk. Never transfer a stay's identity or
 // notes to task history. The last room is used on departure (end is exclusive).
@@ -2036,22 +2592,30 @@ export function housekeepingStays(state,propertyId,date){
     const start=order.hourly?.usageDate||order.start,end=order.hourly?start:order.end;
     if(date<start||date>end)continue;
     const segments=order.roomSegments;
-    const room=segments?.length?(date===end?segments.at(-1):segments.find(s=>s.start<=date&&date<s.end))?.resourceId:order.resourceId;
+    const room=date===end?unitOn(order,date):segments?.length?segments.find(s=>s.start<=date&&date<s.end)?.resourceId:order.resourceId;
     if(!allowed.has(room))continue;
     result.push({resourceId:room,start,end,hourly:Boolean(order.hourly),status:order.status});
   }
   return result;
 }
-export function housekeepingSchedule(state,propertyId,date){
-  const existing=new Set(housekeepingTasks(state,propertyId)
-    .filter(t=>t.date===date&&t.status!=='cancelled').map(t=>t.resourceId));
+function housekeepingSlots(state,propertyId,date){
   const jobs=new Map();
   for(const {resourceId,start,end,hourly,status} of housekeepingStays(state,propertyId,date)){
-    if(hourly||existing.has(resourceId))continue;
-    if(end===date)jobs.set(resourceId,'checkout');
-    else if(start<date&&status!=='checked_out'&&!jobs.has(resourceId))jobs.set(resourceId,'stayover');
+    if(hourly)continue;
+    if(end===date)jobs.set(resourceId,{taskType:'checkout',arrived:status!=='confirmed'||!!jobs.get(resourceId)?.arrived});
+    else if(start<date&&status!=='checked_out'&&!jobs.has(resourceId))jobs.set(resourceId,{taskType:'stayover'});
   }
-  return [...jobs].map(([resourceId,taskType])=>({resourceId,taskType}));
+  return jobs;
+}
+function matchesCleaningSlot(slot,task){
+  return slot?.taskType===task.taskType&&(task.scheduleSource!=='arrival'||slot.arrived===true);
+}
+export function housekeepingSchedule(state,propertyId,date){
+  const jobs=housekeepingSlots(state,propertyId,date);
+  for(const task of housekeepingTasks(state,propertyId)){
+    if(task.date===date&&task.status!=='cancelled')jobs.delete(task.resourceId);
+  }
+  return [...jobs].map(([resourceId,{taskType}])=>({resourceId,taskType}));
 }
 
 // Completion batch: explicit identity links and attributed financial shortcuts.
@@ -2061,10 +2625,16 @@ function changeCompletion(state,c){
  if(c.type==='create_hourly'){
   const plan=directoryEntries(state,c.propertyId,'hourly').find(r=>r.entryId===c.hourlyId),resource=state.resources.find(r=>r.id===c.resourceId&&r.propertyId===c.propertyId&&!r.archived);
   if(!plan||!resource||resource.roomTypeId!==plan.roomTypeId)reject('scope');
-  if(state.orders.some(o=>o.propertyId===c.propertyId&&o.status==='checked_in'&&(o.hourly?o.start:o.end)<=state.businessDate&&state.resources.find(r=>r.id===o.resourceId)?.atoms.some(a=>resource.atoms.includes(a))))reject('occupied');
+  if(state.orders.some(o=>o.propertyId===c.propertyId&&o.status==='checked_in'&&departureDate(o)<=state.businessDate&&state.resources.find(r=>r.id===o.resourceId)?.atoms.some(a=>resource.atoms.includes(a))))reject('occupied');
   if(!isDate(c.usageDate)||typeof c.startTime!=='string'||!/^([01]\d|2[0-3]):00$/.test(c.startTime)||!Number.isSafeInteger(c.hours)||c.hours<plan.minHours||c.hours>plan.maxHours||Number(c.startTime.slice(0,2))+c.hours>24)reject('input');
   const amount=money(plan.baseAmount+Math.ceil((c.hours-plan.minHours)/plan.unitHours)*plan.unitAmount),end=new Date(Date.parse(c.usageDate+'T00:00:00Z')+86400000).toISOString().slice(0,10);
   if(state.orders.some(o=>o.id===c.id))reject('duplicate');
+  // Hourly stays are direct. Check all slots before filtering out other
+  // hourly orders for the separate, time-specific inventory validation.
+  if (text(c.channelOrderId??'',100).trim()){
+    if(c.source&&c.source!=='direct')reject('input');
+    checkedChannelReference(state,c);
+  }
   const result=apply({...state,orders:state.orders.filter(o=>!o.hourly)},{...c,type:'create',start:c.usageDate,end,nightly:amount,roomTypeId:resource.roomTypeId,productId:resource.productId,gender:resource.gender||'any',source:'direct'});
   const order=result.orders.find(o=>o.id===c.id);order.hourly={planId:plan.entryId,name:plan.name,minHours:plan.minHours,unitHours:plan.unitHours,baseAmount:plan.baseAmount,unitAmount:plan.unitAmount,hours:c.hours,startTime:c.startTime,endTime:String(Number(c.startTime.slice(0,2))+c.hours).padStart(2,'0')+':00',usageDate:c.usageDate,inventoryPolicy:'hour_slots'};
   state.orders=[...state.orders,order];(state.completionHistory??=[]).push({id:c.id,propertyId:c.propertyId,type:c.type,orderId:c.id,at:c.at,actor:c.actor||'local',businessDate:state.businessDate||null,amount,...order.hourly});return;
@@ -2126,7 +2696,7 @@ function changeDesk(state,c){
   for(const k of ['checkinTime','checkoutTime'])if(row.values[k]&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(row.values[k]))reject('input');
  }else if(c.type==='ical_import'){
   const resource=state.resources.find(r=>r.id===c.resourceId&&r.propertyId===c.propertyId&&!r.archived);if(!resource)reject('scope');
-  if(state.orders.some(o=>o.propertyId===c.propertyId&&o.status==='checked_in'&&(o.hourly?o.start:o.end)<=state.businessDate&&state.resources.find(r=>r.id===o.resourceId)?.atoms.some(a=>resource.atoms.includes(a))))reject('occupied');
+  if(state.orders.some(o=>o.propertyId===c.propertyId&&o.status==='checked_in'&&departureDate(o)<=state.businessDate&&state.resources.find(r=>r.id===o.resourceId)?.atoms.some(a=>resource.atoms.includes(a))))reject('occupied');
   const intervals=previewIcal(c.ics);if(!intervals.length)reject('input');
   row.reason=text(c.reason,200);if(!row.reason)reject('input');row.resourceId=resource.id;row.intervals=intervals;row.blockIds=[];
   for(const [i,r] of intervals.entries()){
@@ -2160,8 +2730,15 @@ export function hourlyInventory(state,propertyId,usageDate,resourceId){
  if(!isDate(usageDate))reject('date');
  const resource=saleResources(state,propertyId).find(r=>r.id===resourceId);if(!resource)reject('scope');
  const touches=atoms=>atoms.some(a=>resource.atoms.includes(a));
- const plans=preview(state,propertyId).filter(p=>touches(p.atoms)&&p.start<=usageDate&&usageDate<p.end);
+ const sameUnit=preview(state,propertyId).filter(p=>touches(p.atoms));
+ const plans=sameUnit.filter(p=>p.start<=usageDate&&usageDate<p.end);
+ // A timed departure can overlap a morning slot on the next inventory date.
+ // Internal room moves have no departure clock. Anonymous shared occupancy
+ // only carries the clock of the actual final segment.
+ const ends=new Map(state.orders.filter(o=>o.propertyId===propertyId&&o.end===usageDate&&!o.hourly).map(o=>[o.id,o.departureTime]));
+ const leaving=sameUnit.filter(p=>p.end===usageDate&&!p.hourly).map(p=>p.demandId?ends.get(p.demandId):p.departureTime)
+   .filter(time=>typeof time==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(time));
  const blocked=state.blocks.some(b=>b.propertyId===propertyId&&b.start<=usageDate&&usageDate<b.end&&touches(b.atoms));
- const inHouse=state.orders.some(o=>o.propertyId===propertyId&&o.status==='checked_in'&&(o.hourly?o.start:o.end)<=usageDate&&touches(state.resources.find(r=>r.id===o.resourceId)?.atoms||[]));
- return Array.from({length:24},(_,hour)=>{const startTime=String(hour).padStart(2,'0')+':00',endTime=String(hour+1).padStart(2,'0')+':00';return {usageDate,resourceId,startTime,endTime,status:inHouse?'occupied':blocked?'blocked':plans.some(p=>p.hourly?.inventoryPolicy!=='hour_slots'||p.hourly.startTime<endTime&&startTime<p.hourly.endTime)?'reserved':'available',cleaning:resource.cleaning||'unknown'};});
+ const inHouse=state.orders.some(o=>o.propertyId===propertyId&&o.status==='checked_in'&&departureDate(o)<=usageDate&&touches(state.resources.find(r=>r.id===o.resourceId)?.atoms||[]));
+ return Array.from({length:24},(_,hour)=>{const startTime=String(hour).padStart(2,'0')+':00',endTime=String(hour+1).padStart(2,'0')+':00';return {usageDate,resourceId,startTime,endTime,status:inHouse?'occupied':blocked?'blocked':leaving.some(time=>startTime<time)||plans.some(p=>p.hourly?.inventoryPolicy!=='hour_slots'||p.hourly.startTime<endTime&&startTime<p.hourly.endTime)?'reserved':'available',cleaning:resource.cleaning||'unknown'};});
 }

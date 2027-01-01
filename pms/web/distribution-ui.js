@@ -18,6 +18,8 @@ const copy = {
   configure: ['配置', 'Configure', 'Konfigurasi'],
   serverDraft: ['测试草稿按账号和门店保存在服务器。请仅使用模拟数据。', 'Test drafts are saved on the server for your account and property. Use synthetic data only.', 'Draf ujian disimpan pada pelayan mengikut akaun dan premis anda. Gunakan data rekaan sahaja.'],
   loadFailed: ['无法载入测试草稿。', 'Unable to load the test draft.', 'Draf ujian tidak dapat dimuatkan.'],
+  retry: ['重新载入草稿', 'Reload draft', 'Muat semula draf'],
+  saving: ['正在保存草稿…', 'Saving draft…', 'Draf sedang disimpan…'],
   loading: ['正在载入测试草稿…', 'Loading test draft…', 'Draf ujian sedang dimuatkan…'],
   conflict: ['草稿已在其他页面更新。请重新打开此页面后再编辑。', 'The draft changed in another session. Reopen this workspace before editing again.', 'Draf telah berubah dalam sesi lain. Buka semula ruang kerja ini sebelum mengedit.'],
   draftOnly: ['测试草稿仅保存在此浏览器，不会发布或改变实际销售。', 'Test drafts are saved in this browser. They have no effect on publishing or live sales.', 'Draf ujian disimpan dalam pelayar ini. Draf tidak menjejaskan penerbitan atau jualan langsung.'],
@@ -116,15 +118,22 @@ export const emptyDistributionDraft = () => ({sites:{}, prices:{}, listings:{}, 
 
 export function readDistributionDraft(storage, userId, propertyId) {
   const empty = emptyDistributionDraft();
-  try {
-    return {...empty, ...JSON.parse(storage.getItem(draftKey(userId, propertyId)))};
-  } catch {
-    return empty;
+  const raw = storage.getItem(draftKey(userId, propertyId));
+  if (raw == null) return empty;
+  const value = JSON.parse(raw);
+  const record = item => item !== null && typeof item === 'object' && !Array.isArray(item);
+  if (!record(value)) throw Error('loadFailed');
+  const draft = {...empty, ...value};
+  for (const [key, fallback] of Object.entries(empty)) {
+    if (Array.isArray(fallback) ? !Array.isArray(draft[key]) : !record(draft[key])) throw Error('loadFailed');
   }
+  return draft;
 }
 
-export function saveDistributionDraft(storage, userId, propertyId, update) {
+export function saveDistributionDraft(storage, userId, propertyId, update, expected) {
   const next = readDistributionDraft(storage, userId, propertyId);
+  // Compare the loaded snapshot again immediately before a local write.
+  if (expected && JSON.stringify(next) !== JSON.stringify(expected)) throw Error('conflict');
   update(next);
   storage.setItem(draftKey(userId, propertyId), JSON.stringify(next));
 }
@@ -186,11 +195,25 @@ export function mountDistribution(root, {
   const panel = (title, body) => `<section class="panel distribution-panel"><h3>${tr(title)}</h3>${body}</section>`;
   const status = `<output class="distribution-status" data-distribution-status aria-live="polite"></output>`;
   const disabled = editable ? '' : ' disabled';
-  let draft = remote ? emptyDistributionDraft() : readDistributionDraft(storage, userId, propertyId);
+  let draft = emptyDistributionDraft();
   let revision = 0;
   let saving = false;
   let selection = new Set();
   let priceSelection = new Set();
+
+  function lockForm(form) {
+    saving = true;
+    const controls = [...form.elements].filter(field => !field.disabled);
+    for (const field of controls) field.disabled = true;
+    form.setAttribute('aria-busy','true');
+    if (form.hasAttribute('data-distribution-dialog')) formError.textContent = '';
+    else notify('saving');
+    return () => {
+      saving = false;
+      form.removeAttribute('aria-busy');
+      for (const field of controls) field.disabled = false;
+    };
+  }
 
   async function save(update) {
     if (!editable) throw Error('readOnly');
@@ -201,11 +224,11 @@ export function mountDistribution(root, {
         const saved = await remote.save(revision, next);
         ({draft, revision} = saved);
       } else {
-        saveDistributionDraft(storage, userId, propertyId, target => Object.assign(target, next));
+        saveDistributionDraft(storage, userId, propertyId, target => Object.assign(target, next), draft);
         draft = next;
       }
     } catch (error) {
-      throw Error(error.status === 409 ? 'conflict' : 'saveFailed');
+      throw Error(error.status === 409 || error.message === 'conflict' ? 'conflict' : 'saveFailed');
     }
   }
 
@@ -220,16 +243,16 @@ export function mountDistribution(root, {
     dialog.querySelector('#utility-title').textContent = label(title);
     form.onsubmit = async event => {
       event.preventDefault();
-      if (saving || !root.isConnected) return;
+      if (saving || !root.isConnected || !form.isConnected) return;
       const data = new FormData(form);
-      saving = true;
+      const unlock = lockForm(form);
       try {
         await save(next => update(next, data));
         if (form.isConnected) dialog.close();
         if (root.isConnected) draw();
       } catch (error) {
         if (form.isConnected && root.isConnected) formError.textContent = label(error.message);
-      } finally { saving = false; }
+      } finally { unlock(); }
     };
   }
 
@@ -237,9 +260,15 @@ export function mountDistribution(root, {
     return `<section class="panel distribution-panel"><h2>${tr('bookingEngineSetup')}</h2>
       ${input('propertySearch','propertySearch','','type="search" data-distribution-search')}
       <div class="distribution-grid">${state.properties.map(row => {
-        const saved = remote ? null : readDistributionDraft(storage, userId, row.id);
+        let localStatus = '';
+        if (!remote) {
+          try {
+            const saved = readDistributionDraft(storage, userId, row.id);
+            localStatus = tr(saved.sites.bookingEngineSetup?.enabled ? 'draftEnabled' : 'disabled');
+          } catch { localStatus = tr('loadFailed'); }
+        }
         return `<article data-distribution-property class="distribution-card"><h3>${esc(row.name)}</h3>
-          ${saved ? `<p>${tr(saved.sites.bookingEngineSetup?.enabled ? 'draftEnabled' : 'disabled')}</p>` : ''}${btn('configure','property',row.id)}</article>`;
+          ${localStatus ? `<p>${localStatus}</p>` : ''}${btn('configure','property',row.id)}</article>`;
       }).join('')}</div><p data-distribution-no-match ${state.properties.length ? 'hidden' : ''}>${tr('noProperties')}</p></section>`;
   }
 
@@ -287,7 +316,7 @@ export function mountDistribution(root, {
       ]), ...entries.map(plan => {
         const key = listingKey(type.id, plan.code);
         return row([
-          `<label class="distribution-check distribution-plan"><input type="checkbox" data-listing="${esc(key)}"${selection.has(key) ? ' checked' : ''}${disabled}> ${esc(plan.name || plan.code)}</label>`,
+          `<label class="distribution-check distribution-plan"><input type="checkbox" data-listing="${esc(key)}"${selection.has(key) ? ' checked' : ''}${disabled}> ${esc(plan.name && plan.name !== plan.code ? plan.name+' · '+plan.code : plan.code)}</label>`,
           '—', (draft.listings[key] || []).filter(id => sites.includes(id)).map(tr).join(', ') || '—',
           edit('manage','listing',key),
         ]);
@@ -436,9 +465,10 @@ export function mountDistribution(root, {
 
   async function handleClick(event) {
     const control = event.target.closest('[data-distribution]');
-    if (!control || control.disabled || saving) return;
+    if (!control || control.disabled || saving || !root.isConnected) return;
     const {distribution:command, key} = control.dataset;
     switch (command) {
+      case 'retry': return loadDraft();
       case 'property':
         chooseProperty(key);
         return;
@@ -580,9 +610,9 @@ export function mountDistribution(root, {
       results.textContent = data.get('from') >= data.get('to') ? label('previewDates') : names.join(', ') || label('previewEmpty');
       return;
     }
-    if (!editable || saving) return;
+    if (!editable || saving || !form.isConnected) return;
     const site = screen.site || sites[0];
-    saving = true;
+    const unlock = lockForm(form);
     try {
       if (form.matches('[data-distribution-site]')) {
         await save(next => { next.sites[site] = {...next.sites[site],enabled:data.has('enabled'),chat:data.has('chat')}; });
@@ -610,17 +640,25 @@ export function mountDistribution(root, {
       }
     } catch (error) {
       if (form.isConnected) notify(error.message);
-    } finally { saving = false; }
+    } finally { unlock(); }
   };
 
-  if (remote && property && view !== 'bookingPayments' && (view !== 'bookingEngineSetup' || screen.property)) {
+  async function loadDraft() {
     root.innerHTML = `<p role="status">${tr('loading')}</p>`;
-    remote.load().then(saved => {
-      if (!root.isConnected) return;
-      ({draft, revision} = saved);
+    try {
+      if (remote) {
+        const saved = await remote.load();
+        if (!root.isConnected) return;
+        ({draft, revision} = saved);
+      } else {
+        draft = readDistributionDraft(storage, userId, propertyId);
+      }
       draw();
-    }).catch(() => {
-      if (root.isConnected) root.innerHTML = `<p role="alert">${tr('loadFailed')}</p>`;
-    });
+    } catch {
+      if (root.isConnected) root.innerHTML = `<p role="alert">${tr('loadFailed')}</p>${btn('retry','retry')}`;
+    }
+  }
+  if (property && view !== 'bookingPayments' && (view !== 'bookingEngineSetup' || screen.property)) {
+    loadDraft();
   } else draw();
 }

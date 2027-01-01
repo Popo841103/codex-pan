@@ -9,7 +9,8 @@ import {pathToFileURL} from 'node:url';
 import {resolve} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {Store} from '../server/store.js';
-import {makeServer} from '../server/http.js';
+import {makeServer,renderPropertySite} from '../server/http.js';
+import {bookingRequestsPage,requestWords} from '../web/workspace-ui.js';
 if(!process.argv[2])throw Error('Supply the jsdom module path for this optional verification.');
 const {JSDOM,VirtualConsole}=await import(pathToFileURL(resolve(process.argv[2])).href);
 const store=new Store(':memory:');store.seedTestProperties();
@@ -85,6 +86,11 @@ try {
   assert.doesNotMatch(search.body,/<script/i,'the page still carries no script at all');
 
   // A guest asks. The answer is a reference, never a confirmation.
+  assert.doesNotMatch(search.body,/rooms of the same type/);
+  for(const lang of ['zh','en','ms']){
+    const bad=await publicPost('/sites/'+slug+'/request',{lang,roomType,from:'2027-10-01',to:'2027-10-03',guests:'1'});
+    assert.equal(new URL(bad.location,base).searchParams.get('lang'),lang,'validation failure should keep the selected language');
+  }
   const sent=await publicPost(`/sites/${slug}/request`,{lang:'en',from:'2027-10-01',to:'2027-10-03',guests:'1',
     roomType,name:'Nurul Aina',contact:'nurul@example.com',note:'Ground floor please'});
   assert.equal(sent.status,303,'the form posts and redirects, so reloading never resends');
@@ -160,6 +166,63 @@ try {
   assert.match(text(),/Withdrawn by the guest|客人自行撤回/,'the desk can tell a guest withdrew it, not a refusal');
   assert.equal(store.db.prepare("SELECT COUNT(*) n FROM booking_requests WHERE withdrawn_at IS NOT NULL").get().n,1);
 
+  // The bell, the guest's lookup, and the last prompt before committing must agree.
+  const value=body(),bedType='TEST-KL-legacy-bed-female';
+  const roomNames={en:'TEST Room',zh:'测试整房',ms:'UJIAN Bilik'},bedNames={en:'TEST <Bed>',zh:'测试床位',ms:'UJIAN Katil'};
+  for(const [id,names] of [[roomType,roomNames],[bedType,bedNames]])value.roomTypes.find(t=>t.id===id).names=names;
+  value.ratePlans[0].roomTypeIds=[roomType,bedType];
+  for(const [day,whole,bed] of [[11,10025,3025],[12,10025,null],[13,0,0]]){
+    for(const [roomTypeId,amount] of [[roomType,whole],[bedType,bed]])if(amount!==null)
+      value.rateCells.push({propertyId:'TEST-KL',planCode:'BAR',roomTypeId,date:'2027-10-'+day,amount});
+  }
+  store.db.prepare('UPDATE properties SET body=? WHERE id=?').run(JSON.stringify(value),'TEST-KL');
+  siteBody.roomTypeIds=[roomType,bedType];
+  store.db.prepare('UPDATE property_sites SET body=? WHERE slug=?').run(JSON.stringify(siteBody),slug);
+  const contact='test-mix@example.test';
+  const mixed=[11,12,13].map(day=>store.submitBookingRequest({slug,from:'2027-10-'+day,to:'2027-10-'+(day+1),guests:1,
+    name:'TEST Mix '+day,contact,note:'TEST internal',selections:[{roomTypeId:roomType,rooms:2},{roomTypeId:bedType,rooms:1}]}));
+  assert.deepEqual(mixed.map(m=>m.quotedTotal),[23075,null,0]);
+  $('#refresh').click();
+  await until(()=>text().includes('TEST Mix 13'),'the complete mixed requests reach the desk');
+  let message='';
+  global.confirm=dom.window.confirm=value=>{message=value;return false;};
+  for(const language of ['zh','en','ms']){
+    $('#language').value=language;
+    $('#language').dispatchEvent(new dom.window.Event('change',{bubbles:true}));
+    const rights=new JSDOM(bookingRequestsPage({requests:store.visibleBookingRequests(admin),roomTypes:value.roomTypes,
+      propertyId:'TEST-KL',lang:language,t:k=>requestWords[language][k]||k,can:key=>key==='booking_request_decision'})).window.document;
+    assert.equal(rights.querySelectorAll('[data-request-accept]').length,0);
+    assert.equal(rights.querySelectorAll('[data-request-decline]').length,3);
+    const warning={zh:'零房费',en:'zero room charge',ms:'caj bilik sifar'}[language];
+    const missing={zh:'暂未公布价格',en:'No published price',ms:'Tiada harga diterbitkan'}[language];
+    for(const [i,{id,reference}] of mixed.entries()){
+      const managed=store.lookupBookingRequest({slug,contact,reference});
+      const page=new JSDOM(renderPropertySite({site:store.publicSite(slug),language,managed})).window.document;
+      const lines=[...page.querySelectorAll('.managed [data-request-line]')].map(node=>node.textContent);
+      assert.equal(lines.length,2);
+      assert.ok(lines[0].includes(roomNames[language]+' × 2')&&lines[0].includes(i===2?'MYR 0.00':'MYR 200.50'));
+      assert.ok(lines[1].includes(bedNames[language]+' × 1')&&lines[1].includes(['MYR 30.25',missing,'MYR 0.00'][i]));
+      assert.doesNotMatch(page.querySelector('.managed').textContent,/test-mix|TEST internal/);
+      const button=$('[data-request-accept="'+id+'"]'),row=button.closest('[data-request-row]').textContent;
+      assert.ok(row.includes(roomNames[language]+' × 2')&&row.includes(bedNames[language]+' × 1'));
+      assert.ok(row.includes(i===2?'0.00':'200.50')&&row.includes(['30.25',requestWords[language].requestNoQuote,'0.00'][i]));
+      message='';button.click();
+      assert.ok(message.includes(roomNames[language])&&message.includes(bedNames[language]));
+      assert.ok(message.includes(i===2?'0.00':'200.50'));
+      assert.ok(message.includes('3')&&message.includes(warning)===(i===1),message);
+      if(i!==1)assert.ok(message.includes(i===0?'230.75':'0.00'),message);
+    }
+    $('#notifications').click();
+    for(const [i,{id}] of mixed.entries()){
+      const notices=[...document.querySelectorAll('[data-notice-open="'+id+'"]')].map(b=>b.closest('tr').textContent);
+      assert.ok(notices.some(line=>line.includes('TEST Mix '+(11+i))&&/\b3\b/.test(line)&&
+        (i===1?!line.includes('200.50'):line.includes(i===0?'230.75':'0.00'))),JSON.stringify(notices));
+    }
+    $('[data-notice-open="'+mixed[0].id+'"]').click();
+    await until(()=>document.querySelector('[data-request-accept]'),'return from notification to booking requests');
+  }
+  assert.deepEqual(body().orders,value.orders,'cancelling the prompt must never consume inventory');
+  assert.equal(errors.length,0,errors.map(e=>e.message).join('; '));
   console.log('Booking requests DOM passed: a guest asks on the published site and gets a reference rather than a confirmation, the desk sees the request with the price that was quoted, accepting creates the booking at that price and takes the room, and declining leaves only a reason behind.');
   await new Promise(done=>setTimeout(done,100));
 }finally {

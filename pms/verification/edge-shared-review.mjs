@@ -2,7 +2,8 @@
 // Nothing is installed. The database, test user and session expire with the process.
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {readFileSync} from 'node:fs';
+import {readFileSync,mkdirSync} from 'node:fs';
+import {join,resolve} from 'node:path';
 import {makeServer} from '../server/http.js';
 import {Store} from '../server/store.js';
 
@@ -94,6 +95,8 @@ async function run(origin,login){
       check(find(submit).disabled&&!find(confirm).checked);
       field('minStay','1');click(confirm);
       check(!find(submit).disabled);
+      const box=find(confirm),label=box.closest('label');
+      check(getComputedStyle(label).flexDirection==='row'&&box.getBoundingClientRect().left-label.getBoundingClientRect().left<8);
       await report('preview');
       step='save';
       click(submit);
@@ -107,8 +110,20 @@ async function run(origin,login){
     click('#nav [data-view=rateHistory]');
     const rows=()=>[...document.querySelectorAll('[data-rate-history-row]')];
     check(rows().length===4&&rows().some(r=>r.textContent.includes('135.80')));
+    const datesMatch=()=>rows().every(r=>r.querySelector('[data-history-dates]').textContent==='2027-12-31 → 2028-01-01, 2028-01-03');
+    check(datesMatch()&&rows().filter(r=>r.textContent.includes('123.45')).length===3);
+    await report('amounts');
     input('#rate-history-filter [name=item]','cta');
     check(rows().length===4&&rows().every(r=>!r.querySelector('[data-history-dates]').textContent.includes('2028-01-02')));
+    check(datesMatch());
+    input('#rate-history-filter [name=from]','2028-01-02');
+    input('#rate-history-filter [name=to]','2028-01-02');
+    check(rows().length===0);
+    input('#rate-history-filter [name=to]','2028-01-03');
+    check(rows().length===4&&rows().every(r=>r.querySelector('[data-history-dates]').textContent==='2028-01-03'));
+    input('#rate-history-filter [name=from]','');
+    input('#rate-history-filter [name=to]','');
+    check(rows().length===4&&datesMatch());
     await report('history');
     step='board';
     click('#global-nav [data-view=calendar]');click('#nav [data-view=roomBoard]');
@@ -153,7 +168,7 @@ assert(!html.includes('pwa.js')&&html.includes('src="app.js"'));
 // Localhost cookies are shared across ports. Only route this run's temporary
 // session to the in-memory server, never overwrite another local PMS login.
 const cookieName='review_'+randomUUID(),sessionPattern=new RegExp('(?:^|; *)'+cookieName+'=([a-f0-9]{64})(?:;|$)');
-const steps=['preview','saved','history','pass'];
+const steps=['preview','saved','amounts','history','pass'];
 let status=0;
 function fail(stage){
   status=-1;
@@ -218,7 +233,26 @@ if(process.argv[2]){
     const {chromium}=await import(pathToFileURL(process.argv[2]).href);
     browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true});
     const page=await browser.newPage({serviceWorkers:'block',viewport:{width:1440,height:940}});
-    await page.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
+    // Optional evidence for this isolated fixture only. Capture the open form
+    // and filtered results while the test is waiting for its own checkpoint.
+    const out=process.argv[3]&&resolve(process.argv[3]);
+    if(out)mkdirSync(out,{recursive:true});
+    if(out)await page.addInitScript(()=>document.addEventListener('DOMContentLoaded',()=>{const badge=document.querySelector('#review-result');if(badge)badge.hidden=true;}));
+    const captured=[];
+    await page.route('**/*',async route=>{
+      const url=new URL(route.request().url());
+      if(url.origin!==origin)return route.abort();
+      const step=url.pathname.split('/').pop();
+      if(out&&route.request().method()==='POST'&&url.pathname==='/review/'+step&&['preview','amounts','history'].includes(step)){
+        try{
+          assert.equal(await page.locator('#login-dialog[open]').count(),0);
+          if(step==='preview')await page.locator('[data-rate-preview]').scrollIntoViewIfNeeded();
+          await page.screenshot({path:join(out,'rates-'+step+'.png'),animations:'disabled'});
+          captured.push(step);
+        }catch(error){errors.push(error.name);}
+      }
+      await route.continue();
+    });
     const errors=[];
     page.on('pageerror',e=>errors.push(e.name));
     await page.goto(origin+'/review/');
@@ -226,6 +260,7 @@ if(process.argv[2]){
     const result=await page.title();
     assert.match(result,/^JOVIAN SHARED TEST PASS/);
     assert.equal(status,steps.length);
+    if(out)assert.deepEqual(captured,['preview','amounts','history']);
     assert.deepEqual(errors,[]);
     console.log(result);
   }finally{

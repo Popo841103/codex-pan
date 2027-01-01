@@ -15,6 +15,13 @@ const {JSDOM,VirtualConsole}=await import(pathToFileURL(resolve(process.argv[2])
 const store=new Store(':memory:');store.seedTestProperties();
 const adminName='test-dom-'+randomUUID().slice(0,8),adminPassword=randomUUID();
 const admin=store.createUser({username:adminName,password:adminPassword,role:'admin',propertyIds:['TEST-KL','TEST-PG']});
+for(const propertyId of ['TEST-KL','TEST-PG']){
+  const roomTypeId=store.read(admin).roomTypes.find(t=>t.propertyId===propertyId).id;
+  for(const code of propertyId==='TEST-KL'?['STD','WK']:['STD','PG']){
+    store.command(admin,{key:randomUUID(),expectedRevision:store.read(admin).revisions[propertyId],
+      command:{type:'rate_plan_save',propertyId,code,name:propertyId==='TEST-KL'?'Standard':'Foreign plan',roomTypeIds:[roomTypeId]}});
+  }
+}
 const server=makeServer(store);await new Promise(done=>server.listen(0,'127.0.0.1',done));
 const base=`http://127.0.0.1:${server.address().port}`,realFetch=fetch,errors=[];
 let cookie='';
@@ -50,6 +57,15 @@ try {
   await until(()=>text().match(/门店网站|Property site/),'property site page rendered');
   assert.match(text(),/尚未设置网址标识|No address slug/,'a property starts unpublished and says so');
 
+  const planChoices=[...$('#site-form').elements.plans.options];
+  assert.deepEqual(planChoices.map(o=>o.value),['STD','WK'],'do not offer overlapping or foreign plan codes');
+  assert(planChoices.every(o=>o.textContent.includes('Standard')&&o.textContent.includes(o.value)));
+  const localRooms=store.read(admin).roomTypes.filter(r=>r.propertyId==='TEST-KL'&&!r.archived);
+  assert.deepEqual([...$('#site-form').elements.roomTypes.options].map(o=>o.value),localRooms.map(r=>r.id));
+  const {propertySitePage}=await import('../web/workspace-ui.js');
+  const audit=propertySitePage({propertyId:'TEST-KL',can:()=>false,t:k=>k,
+    siteAudit:[{propertyId:'TEST-PG',slug:'foreign-site'},{propertyId:'TEST-KL',slug:'local-site'}]});
+  assert.match(audit,/local-site/);assert.doesNotMatch(audit,/foreign-site/);
   // The administrator publishes the site through the page, in three languages.
   const form=$('#site-form');
   form.elements.slug.value=slug;

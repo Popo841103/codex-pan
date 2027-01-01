@@ -15,7 +15,14 @@ const operator=store.createUser({username,password,role:'admin',propertyIds:['TE
 const revision=()=>store.read(operator).revisions['TEST-KL'];
 const seedCommand=command=>store.command(operator,{key:randomUUID(),expectedRevision:revision(),command:{propertyId:'TEST-KL',...command}});
 seedCommand({type:'display_preferences_save',preferences:{groups:[{id:'g1',name:'TEST North',roomIds:['TEST-KL-R1']}]}});
-seedCommand({type:'create',guest:'TEST day',source:'booking',productId:'room',gender:'any',resourceId:'TEST-KL-R1',start:'2027-01-10',end:'2027-01-11',nightly:17000});
+const previous=seedCommand({type:'create',guest:'TEST prior',source:'direct',productId:'room',gender:'any',resourceId:'TEST-KL-R1',start:'2027-01-09',end:'2027-01-10',nightly:10000});
+seedCommand({type:'checkin',orderId:previous.id,date:'2027-01-09'});
+seedCommand({type:'payment',orderId:previous.id,kind:'payment',method:'cash',amount:10000});
+seedCommand({type:'checkout',orderId:previous.id,date:'2027-01-10'});
+seedCommand({type:'clean',resourceId:'TEST-KL-R1',date:'2027-01-10'});
+seedCommand({type:'payment',orderId:previous.id,kind:'payment',method:'cash',amount:200});
+const incoming=seedCommand({type:'create',guest:'TEST day',source:'booking',productId:'room',gender:'any',resourceId:'TEST-KL-R1',start:'2027-01-10',end:'2027-01-11',nightly:17000});
+seedCommand({type:'payment',orderId:incoming.id,kind:'deposit_in',method:'cash',amount:19000});
 seedCommand({type:'create',guest:'TEST day unassigned',source:'direct',productId:'room',gender:'any',start:'2027-01-10',end:'2027-01-11',nightly:9500});
 const server=makeServer(store);await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const base=`http://127.0.0.1:${server.address().port}`,realFetch=fetch,errors=[];
@@ -56,6 +63,26 @@ try {
   assert.equal(all('[data-daily-unit]').length,0);
   queue('').click();
   const filter=(key,val)=>set('[data-daily-query] [name="'+key+'"]',val);
+  const inspectState=value=>{
+    filter('roomState',value);
+    $('[data-daily-query] button').click();
+    assert.equal($('[data-daily-query] [name=roomState]').value,value);
+    return all('[data-daily-stays] [data-open-stay]').map(el=>el.dataset.openStay);
+  };
+  assert.deepEqual(inspectState('overpaid'),[previous.id]);
+  assert.equal(all('[data-daily-unit]').length,1);
+  assert($('[data-daily-unit="TEST-KL-R1"]'));
+  queue('arrivals').click();
+  assert.equal(rows().length,0);
+  assert.equal(all('[data-daily-unit]').length,0);
+  queue('').click();
+  filter('roomGroup','g1');
+  assert.deepEqual(inspectState('unpaid'),[incoming.id]);
+  assert.equal(all('[data-daily-unit]').length,1);
+  filter('roomGroup','');
+  assert.deepEqual(inspectState('vacant'),[]);
+  assert(all('[data-daily-unit]').length>0);
+  assert.equal(all('[data-daily-unit="TEST-KL-R1"]').length,0);
   filter('roomGroup','g1');filter('roomType','TEST-KL-legacy-room-any');
   filter('source','booking');filter('roomState','clean');filter('query','r01');
   $('[data-daily-query] button').click();
@@ -98,6 +125,9 @@ try {
   for(const lang of ['en','ms','zh']){
     set('#language',lang);
     assert.equal(all('[data-daily-queue]').length,5);
+    assert.deepEqual(inspectState('overpaid'),[previous.id]);
+    assert.equal(inspectState('unpaid').length,2);
+    assert.deepEqual(inspectState('vacant'),[]);
     assert.doesNotMatch($('[data-daily-stays]').textContent,/undefined|NaN/);
   }
   filter('date','2027-01-12');
@@ -108,7 +138,7 @@ try {
   assert.deepEqual(after.businessDates,before.businessDates);
   assert.deepEqual(after.orders,before.orders);
   assert.equal(errors.length,0,errors.map(error=>error.message).join('\n'));
-  console.log('Single-day DOM passed: home, calendar, four queues, filtered cards, selected date and immutable stays.');
+  console.log('Single-day DOM passed: home, calendar, four queues, vacancy, same-unit balances, selected date and immutable stays.');
 }finally{
   global.fetch=realFetch;server.closeAllConnections();await new Promise(done=>server.close(done));store.close();dom.window.close();
 }

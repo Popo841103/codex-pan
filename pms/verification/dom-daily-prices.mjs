@@ -115,7 +115,9 @@ for(const language of ['zh','en','ms']){
   composer.open({day,end});open();
   assert($('[data-daily-error]').textContent.includes(t('rate_closed')));
   assert($('[data-daily-apply]').disabled);
-  $('[data-daily-cancel]').click();set(field('ratePlanCode'),'');open();
+  $('[data-daily-cancel]').click();set(field('ratePlanCode'),'');
+  assert.equal($(field('nightly')).value,'');
+  set(field('nightly'),'70');open();
   assert.equal($(price(second)).readOnly,false);
   assert.equal(document.querySelectorAll('[data-daily-reference]')[1].textContent,t('dailyClosed'));
   composer.close();assert(!document.querySelector(modal));

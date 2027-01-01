@@ -1,22 +1,32 @@
+import {releaseBlock} from './smartorder-sync.js';
 import { propertyOpsStatus } from '../src/ops-status.js';
 import { hotelLedgerExport, LedgerInputError } from '../src/hotel-ledger.js';
-import {smartLockActions,wholeDeskAction,housekeepingTasks} from '../src/demo-store.js';
+import {smartLockActions,wholeDeskAction,housekeepingTasks,validSource} from '../src/demo-store.js';
+import {channelSourcesOverlap,orderReferences,referenceSource,validStayAmount} from '../src/reservations.js';
 import {SelfCheckin,checkinPermissions} from './self-checkin.js';
 import {GuestMessages,guestPermissions} from './guest-messages.js';
 import {SupportDesk,supportPermissions} from './support.js';
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual, createHash, createHmac } from 'node:crypto';
-import { promoQuote, isDate } from '../src/demo-store.js';
+import { promoQuote, isDate, isAudited } from '../src/demo-store.js';
 import { MOVEMENTS } from '../src/financial-reports.js';
 import { seed, apply, preview, folio, nightAuditExceptions, severityOf, severityRank, cleanNoticeLevels, cleanNoticeRules, escalateSeverity, reminderForAccount } from '../src/demo-store.js';
 export { severityOf } from '../src/demo-store.js';
 import { InventoryConflict } from '../src/inventory.js';
 import { upgradeCatalog, saleResources } from '../src/catalog.js';
-import { rateAvailability } from '../src/rate-availability.js';
+import { calendarInventory, canFitSelection, rateAvailability, withOverdueHolds } from '../src/rate-availability.js';
+import { activeDefaultPlan, createRatePlanReader, quoteRateStay, rateChangeInProperty } from '../src/rates.js';
 import { localDay } from '../src/dashboard.js';
 import { isBoxed, occupiesInventory } from '../src/inventory-actions.js';
 // Room types a command changed: stays added, removed or edited (their room type before and
 // after), rooms whose state changed, holds added or removed, and room types edited.
+// Only a single properties table row can supply the owner of a legacy plan.
+// Never infer it from a combined desk view, a request, or a matching plan code.
+function propertyCatalog(row){
+  const body=upgradeCatalog(JSON.parse(row.body));
+  for(const plan of body.ratePlans)if(plan.propertyId===undefined)plan.propertyId=row.id;
+  return body;
+}
 function touchedRoomTypes(before,next,propertyId){
   const out=new Set(),key=o=>JSON.stringify(o);
   const typeOfResource=(body,id)=>body.resources.find(r=>r.id===id)?.roomTypeId;
@@ -28,6 +38,17 @@ function touchedRoomTypes(before,next,propertyId){
   diff(before.roomTypes,next.roomTypes,(body,t)=>out.add(t.id));
   diff(before.blocks,next.blocks,(body,b)=>body.resources.filter(r=>r.propertyId===propertyId&&r.atoms?.some(a=>b.atoms?.includes(a))).forEach(r=>out.add(r.roomTypeId)));
   return [...out];
+}
+// Only the two intentional empty encodings mean unrestricted. A broken role
+// must not be rendered or saved as an unchecked, property-wide grant.
+function storedRoomTypes(value){
+  if(value==='')return [];
+  try{
+    const ids=JSON.parse(value);
+    if(Array.isArray(ids)&&ids.length<=200&&new Set(ids).size===ids.length&&
+       ids.every(id=>typeof id==='string'&&id.trim()))return ids;
+  }catch{}
+  return null;
 }
 // A room-type restriction is local to one membership. Derive a fresh view from
 // the authoritative property snapshot; never alter the ledger or saved audit.
@@ -57,7 +78,7 @@ function roomScopeView(body,propertyId,scope){
   const imports=ownedIds('deskHistory','ical_import');
   // Resolve a task's current room before projecting its history. Otherwise a
   // move out of scope makes the last visible version look actionable again.
-  const tasks=new Set(housekeepingTasks(body,propertyId).filter(r=>resources.has(r.resourceId)).map(r=>r.taskId));
+  const tasks=new Map(housekeepingTasks(body,propertyId).filter(r=>resources.has(r.resourceId)).map(r=>[r.taskId,r]));
   // Scope follows the latest explicit link per stay, including unlinks. Names,
   // previous links and payment references never grant access to a profile.
   function currentLinks(collection,type,key){
@@ -78,6 +99,10 @@ function roomScopeView(body,propertyId,scope){
   }
   function history(row){
     if(row.type==='housekeeping_task'&&(!tasks.has(row.taskId)||!resources.has(row.resourceId)))return null;
+    if(row.type==='housekeeping_task'){
+      const current=tasks.get(row.taskId);
+      if(current.id===row.id&&typeof current.scheduleReview==='boolean')row={...row,scheduleReview:current.scheduleReview};
+    }
     if(row.type==='cash_note'&&!notes.has(row.id))return null;
     if(!allowedRef(row)||row.type==='cash_note_void'&&!notes.has(row.noteId)||row.type==='ical_revoke'&&!imports.has(row.importId))return null;
     if(row.type==='corporate_topup'||row.type==='corporate_topup_refund')return null;
@@ -103,6 +128,12 @@ function roomScopeView(body,propertyId,scope){
     return subset.length===row.atoms.length?row:{id:row.id,propertyId,atoms:subset,start:row.start,end:row.end,blockType:row.blockType,partialScope:true};
   }
   function order(row){
+    // A guest moving into a visible room does not grant the new team access
+    // to a previous room or the reasons recorded against that assignment.
+    if(row.history?.length){
+      const history=row.history.filter(move=>(!move.from||resources.has(move.from))&&(!move.to||resources.has(move.to)));
+      if(history.length!==row.history.length)row={...row,history};
+    }
     // Keep the posting and its amount on the folio, without disclosing the
     // identity of a corporate payer outside the permitted directory.
     if(row.transactions?.some(tx=>tx.corporateId&&!companies.ids.has(tx.corporateId))){
@@ -141,7 +172,7 @@ function roomScopeView(body,propertyId,scope){
 
 // Preserve the effect of a hidden whole-room/bed or suite booking on the
 // visible inventory. No booking, room reference or charge is sent with it.
-function sharedOccupancy(body,view){
+function sharedOccupancy(body,view,clockDate=body.businessDate){
   const {propertyId,resources,orders,atoms}=view;
   if(!body.orders.some(o=>o.propertyId===propertyId&&!orders.has(o.id)))return [];
   const overlapping=body.resources.some(r=>r.propertyId===propertyId&&!resources.has(r.id)&&r.atoms.some(a=>atoms.has(a)));
@@ -150,19 +181,60 @@ function sharedOccupancy(body,view){
   if(!overlapping&&!segments)return [];
   const rows=[];
   const stays=new Map(body.orders.filter(o=>o.propertyId===propertyId).map(o=>[o.id,o]));
-  for(const item of preview(body,propertyId)){
-    if(orders.has(item.demandId))continue;
+  const clock=value=>typeof value==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+  // The ordinary provisional assignment may have landed entirely outside
+  // this role. Resolve missed checkouts before reducing to visible atoms,
+  // otherwise the alternative suite can appear available to one desk only.
+  const floating=body.orders.filter(o=>o.propertyId===propertyId&&!o.resourceId&&occupiesInventory(o));
+  const dates=floating.flatMap(o=>[o.start,o.end]).sort();
+  const plan=clockDate&&dates.length
+    ?calendarInventory(body,propertyId,dates[0],dates.at(-1),clockDate)
+    :preview(body,propertyId);
+  for(const item of plan){
+    // No guest, stay, room or hidden candidate references leave this scope.
     const common=item.atoms.filter(a=>atoms.has(a));
     if(!common.length)continue;
+    if(item.allocationConflict){
+      rows.push({propertyId,start:item.start,end:item.end,atoms:common,provisional:true,allocationConflict:true});
+      continue;
+    }
+    if(!item.demandId||orders.has(item.demandId))continue;
     const {start,end,hourly}=item;
     const row={propertyId,start,end,atoms:common};
     const stay=stays.get(item.demandId);
     if(!stay?.resourceId)row.provisional=true;
     if(stay?.status==='checked_in'&&stay.end===end)row.inHouse=true;
     if(hourly?.inventoryPolicy==='hour_slots')row.hourly={inventoryPolicy:'hour_slots',usageDate:start,startTime:hourly.startTime,endTime:hourly.endTime};
+    // Only expose validated clocks at actual stay boundaries. A segment cut
+    // is an internal room move and has no separate arrival or departure time.
+    if(!hourly&&stay){
+      if(start===stay.start&&clock(stay.arrivalTime))row.arrivalTime=stay.arrivalTime;
+      if(end===stay.end&&clock(stay.departureTime))row.departureTime=stay.departureTime;
+    }
     rows.push(row);
   }
   return rows;
+}
+
+// Where the desk supplies the clock, a single snapshot can be viewed on
+// both sides of a missed checkout. Only return changes to provisional
+// placements on visible atoms. Never send the hidden alternatives or IDs.
+function sharedRoomPlans(body,view,slots){
+  if(body.businessDate)return [];
+  const {propertyId,orders}=view;
+  const hidden=body.orders.filter(o=>o.propertyId===propertyId&&!orders.has(o.id)&&!o.resourceId&&occupiesInventory(o));
+  if(!hidden.length)return [];
+  const until=hidden.map(o=>o.end).sort().at(-1);
+  const dates=new Set(body.orders.filter(o=>o.propertyId===propertyId&&o.status==='checked_in'&&o.end<until).map(o=>o.end));
+  const plans=[];
+  let previous=JSON.stringify(slots.filter(p=>p.provisional));
+  for(const since of [...dates].sort()){
+    const next=sharedOccupancy(body,view,since).filter(p=>p.provisional);
+    const key=JSON.stringify(next);
+    if(key!==previous)plans.push({propertyId,since,slots:next});
+    previous=key;
+  }
+  return plans;
 }
 
 // A tentative placement is one feasible plan, not a fixed assignment. Compute
@@ -246,7 +318,7 @@ function roomScopeAudit(row,view,permissions){
   }
   for(const side of ['before','after']){
     const stay=row.stayChange?.[side];
-    if(stay&&(!allowedRef(stay)||stay.roomSegments?.some(p=>!allowedRef(p))))return null;
+    if(stay&&(!allowedRef(stay)||stay.occupiedResourceId&&!resources.has(stay.occupiedResourceId)||stay.roomSegments?.some(p=>!allowedRef(p))))return null;
     const item=row.catalogChange?.[side];
     if(!item)continue;
     if(row.type==='room_type_save'&&!scope.has(item.id))return null;
@@ -260,7 +332,40 @@ export class ServiceError extends Error {
   constructor(status, code) { super(code); this.status = status; }
 }
 const error = (status, code) => { throw new ServiceError(status, code); };
+// Nightly is a per-room quote. Only the individual lines can express it when
+// there is more than one type. A missing price is not a zero-price offer.
+function selectionQuote(lines){
+  return {
+    rooms:lines.reduce((n,line)=>n+line.rooms,0),
+    quotedTotal:lines.some(line=>line.total==null)?null:lines.reduce((sum,line)=>sum+line.total,0),
+    quotedNightly:lines.length===1?lines[0].nightly??null:null
+  };
+}
+function savedRequestQuote(row){
+  // Older requests stored the first line's count and undiscounted nightly
+  // prices on the parent. Use the original selected lines without repricing.
+  if(row.selections){
+    const selections=JSON.parse(row.selections);
+    return {selections,...selectionQuote(selections)};
+  }
+  return {selections:null,rooms:row.rooms||1,quotedTotal:row.quoted_total??null,
+    quotedNightly:row.quoted_nightly?JSON.parse(row.quoted_nightly):null};
+}
+// Display the complete original selection even when the old append-only
+// message recorded only the first room type. Leave the source records intact.
+function requestSummary(row,summary){
+  if(!row.selections)return summary;
+  const {rooms,quotedTotal}=savedRequestQuote(row);
+  return {...summary,rooms,quotedTotal};
+}
 const hash = value => createHash('sha256').update(value).digest('hex');
+// This is a change detector, never authorisation, a source of prices or a
+// hold. An eligible promotion can bring an over-limit stay within range,
+// so compare those nights too, without publishing the unadjusted amounts.
+function publicQuoteTag(site,row){
+  return hash(JSON.stringify(['public-quote-v1',site.propertyId,site.slug,site.from,site.to,site.guests,
+    row.id,row.productId,row.gender,row.maxGuests,row.fitsGuests,!row.unknown&&row.available>0,row.nightly]));
+}
 const stayTypes=['undo_checkin','undo_checkout','restore_cancel','edit','assign','checkin','checkout','cancel','lock'];
 // Defaults and override validation live in src/demo-store.js, which both the shared
 // backend and the desk page import, so a level can never mean one thing in the list
@@ -620,8 +725,8 @@ export class Store {
     const role=this.propertyRole(user,propertyId);
     if(typeof role!=='string'||!role.startsWith(rolePrefix))return null;
     const row=this.db.prepare('SELECT room_types FROM role_definitions WHERE property_id=? AND id=?').get(propertyId,role);
-    if(!row||!row.room_types)return null;
-    try{const list=JSON.parse(row.room_types);return Array.isArray(list)&&list.length?new Set(list):null;}catch{return null;}
+    const list=storedRoomTypes(row?.room_types);
+    return list?.length===0?null:new Set(list);
   }
   roleExists(propertyId,roleId){
     if(Object.hasOwn(roleTypes,roleId))return true;
@@ -629,14 +734,20 @@ export class Store {
   }
   // Roles are listed with their actions so the settings page can draw the same matrix
   // an administrator edits, and so an account can be shown where its access comes from.
+  roleVersion(row){
+    return hash(JSON.stringify([row.id,row.property_id,row.updated_at,row.name,row.actions,row.room_types]));
+  }
   visibleRoles(user){
     const ids=this.db.prepare('SELECT property_id FROM user_properties WHERE user_id=? ORDER BY property_id').all(user.id).map(p=>p.property_id);
     if(!ids.length)return [];
     const keep=ids.map(()=>'?').join(',');
     return this.db.prepare(`SELECT * FROM role_definitions WHERE property_id IN (${keep}) ORDER BY property_id,name`).all(...ids)
-      .map(row=>({propertyId:row.property_id,id:row.id,name:row.name,actions:this.actionsForRole(row.id,row.property_id),
-        roomTypeIds:(()=>{try{return row.room_types?JSON.parse(row.room_types):[];}catch{return [];}})(),
-        createdAt:row.created_at,updatedAt:row.updated_at}));
+      .map(row=>{
+        const ids=storedRoomTypes(row.room_types);
+        return {propertyId:row.property_id,id:row.id,name:row.name,actions:this.actionsForRole(row.id,row.property_id),
+          roomTypeIds:ids??[],...(ids===null?{invalidRoomScope:true}:{}),
+          createdAt:row.created_at,updatedAt:row.updated_at,roleVersion:this.roleVersion(row)};
+      });
   }
   // A property override wins over the account role; with no override the account
   // role applies everywhere it is scoped.
@@ -669,34 +780,68 @@ export class Store {
     const ids=this.db.prepare('SELECT property_id FROM user_properties WHERE user_id=? ORDER BY property_id').all(user.id).map(p=>p.property_id);
     return ids.filter(id=>this.permissionsFor(user,id).includes('member_save'));
   }
+  // Team changes deliberately leave the booking revision alone. Use the last
+  // append-only change for this member to detect a second manager's edits.
+  memberVersion(userId){
+    return this.db.prepare(`SELECT id FROM member_audit WHERE target_id=?
+      AND action IN ('member_save','member_permission_save') ORDER BY rowid DESC LIMIT 1`).get(userId)?.id??userId;
+  }
+  memberSnapshot(user){
+    const memberships=this.db.prepare('SELECT property_id,role FROM user_properties WHERE user_id=? ORDER BY property_id').all(user.id);
+    const extraPermissions=Object.create(null);
+    for(const row of this.db.prepare('SELECT property_id,action FROM member_permissions WHERE user_id=? ORDER BY action').all(user.id))
+      (extraPermissions[row.property_id]??=[]).push(row.action);
+    return {propertyIds:memberships.map(r=>r.property_id),
+      propertyRoles:Object.fromEntries(memberships.filter(r=>r.role).map(r=>[r.property_id,r.role])),
+      extraPermissions:{...extraPermissions}};
+  }
   visibleMembers(user){
     const scope=this.manageScope(user);
     if(!scope.length)return [];
     const keep=scope.map(()=>'?').join(',');
-    // Extra grants are listed with the member so the page can edit the set that is
-    // actually stored, not a guess rebuilt from the role it rides on.
-    const grants={};
-    for(const g of this.db.prepare(`SELECT user_id,property_id,action FROM member_permissions WHERE property_id IN (${keep}) ORDER BY action`).all(...scope)){
-      (grants[g.user_id]??={})[g.property_id]??=[];grants[g.user_id][g.property_id].push(g.action);
+    const rows=this.db.prepare(`SELECT u.id,u.username,u.role,u.active,p.property_id,p.role override,
+      EXISTS(SELECT 1 FROM user_properties x WHERE x.user_id=u.id AND x.property_id NOT IN (${keep})) partial
+      FROM users u JOIN user_properties p ON p.user_id=u.id
+      WHERE p.property_id IN (${keep}) ORDER BY u.username,p.property_id`).all(...scope,...scope);
+    const members=new Map();
+    for(const row of rows){
+      if(!members.has(row.id))members.set(row.id,{id:row.id,username:row.username,role:row.role,active:!!row.active,
+        memberVersion:this.memberVersion(row.id),accountEditable:user.role==='admin'&&!row.partial&&row.id!==user.id,
+        propertyIds:[],propertyRoles:{},extraPermissions:{}});
+      const m=members.get(row.id);
+      m.propertyIds.push(row.property_id);
+      if(row.override)m.propertyRoles[row.property_id]=row.override;
     }
-    return this.db.prepare(`SELECT u.id,u.username,u.role,u.active,
-        (SELECT group_concat(property_id) FROM user_properties WHERE user_id=u.id ORDER BY property_id) ids FROM users u
-      WHERE EXISTS (SELECT 1 FROM user_properties p WHERE p.user_id=u.id AND p.property_id IN (${keep})) ORDER BY u.username`).all(...scope)
-      .map(row=>({id:row.id,username:row.username,role:row.role,active:!!row.active,
-        propertyIds:(row.ids||'').split(',').filter(Boolean),propertyRoles:this.propertyRoles(row),
-        extraPermissions:grants[row.id]||{}}));
+    for(const g of this.db.prepare(`SELECT user_id,property_id,action FROM member_permissions WHERE property_id IN (${keep}) ORDER BY action`).all(...scope)){
+      const m=members.get(g.user_id);
+      if(m?.propertyIds.includes(g.property_id))(m.extraPermissions[g.property_id]??=[]).push(g.action);
+    }
+    return [...members.values()];
   }
   visibleMemberAudit(user){
-    const scope=this.manageScope(user);
-    if(!scope.length)return [];
-    return this.db.prepare(`SELECT m.*,a.username actor,t.username target FROM member_audit m
-        JOIN users a ON a.id=m.actor_id JOIN users t ON t.id=m.target_id ORDER BY m.at DESC LIMIT 200`).all()
-      .filter(row=>{
-        const summary=JSON.parse(row.summary);
-        return (summary.propertyIds||[]).some(id=>scope.includes(id))||(summary.previous?.propertyIds||[]).some(id=>scope.includes(id));
-      })
-      .slice(0,100)
-      .map(row=>({id:row.id,actor:row.actor,target:row.target,action:row.action,at:row.at,...JSON.parse(row.summary)}));
+    const scope=new Set(this.manageScope(user));
+    if(!scope.size)return [];
+    // Project both sides of an audit record. The append-only source is untouched.
+    const project=record=>{
+      for(const key of ['propertyIds','removedPropertyIds','changedPropertyIds']){
+        if(Array.isArray(record[key]))record[key]=record[key].filter(id=>scope.has(id));
+      }
+      for(const key of ['propertyRoles','extraPermissions']){
+        if(record[key])record[key]=Object.fromEntries(Object.entries(record[key]).filter(([id])=>scope.has(id)));
+      }
+    };
+    const visible=[];
+    for(const row of this.db.prepare(`SELECT m.*,a.username actor,t.username target FROM member_audit m
+        JOIN users a ON a.id=m.actor_id JOIN users t ON t.id=m.target_id ORDER BY m.at DESC,m.rowid DESC`).iterate()){
+      const data=JSON.parse(row.summary);
+      const touched=data.changedPropertyIds??[...(data.propertyIds||[]),...(data.previous?.propertyIds||[])];
+      if(!touched.some(id=>scope.has(id)))continue;
+      project(data);
+      if(data.previous&&!Array.isArray(data.previous))project(data.previous);
+      visible.push({id:row.id,actor:row.actor,target:row.target,action:row.action,at:row.at,...data});
+      if(visible.length===100)break;
+    }
+    return visible;
   }
   // Creating a property cannot go through authorize(): the account does not hold the
   // property yet, which is the whole point. It is limited to an active administrator and
@@ -784,12 +929,13 @@ export class Store {
       return out;
     };
     const target=this.db.prepare('SELECT * FROM users WHERE username=?').get(username);
-    const existing=target?this.db.prepare('SELECT property_id FROM user_properties WHERE user_id=?').all(target.id).map(p=>p.property_id):[];
-    if(target&&!existing.some(inScope))error(403,'member_scope');
+    const before=target?{role:target.role,active:!!target.active,...this.memberSnapshot(target)}:null;
+    if(target&&!before.propertyIds.some(inScope))error(403,'member_scope');
     const role=command.role===undefined?null:command.role;
     if(role!==null&&!Object.hasOwn(roleTypes,role))error(400,'member_input');
     const propertyIds=command.propertyIds===undefined?null:cleanIds(command.propertyIds);
     const propertyRoles=cleanRoles(command.propertyRoles);
+    const removed=command.removePropertyIds===undefined?[]:cleanIds(command.removePropertyIds);
     const active=command.active===undefined?null:command.active;
     if(active!==null&&typeof active!=='boolean')error(400,'member_input');
     const password=command.password===undefined?null:command.password;
@@ -797,8 +943,9 @@ export class Store {
     // A property-defined role may hold member_save and hand out roles inside this
     // property, but the account row itself (its system role, password, existence) is
     // shared by every property this person touches and stays with account administrators.
-    const globalChange=role!==null||password!==null||active!==null||propertyIds!==null;
+    const globalChange=role!==null||password!==null||active!==null||propertyIds!==null||removed.length>0;
     if(actor.role!=='admin'&&(globalChange||!target))error(403,'forbidden');
+    const existing=before?.propertyIds||[];
     if(!target&&(password===null||propertyIds===null||role===null))error(400,'member_input');
     // Account-wide changes affect every membership, even those omitted from the form.
     const memberships=new Set([...existing,...(propertyIds||[])]);
@@ -812,6 +959,10 @@ export class Store {
       const mine=this.permissionsFor(actor,p);
       if(!mine.includes('member_save')||(next==='admin'&&this.propertyRole(actor,p)!=='admin')||
          this.actionsForRole(next,p).some(action=>!mine.includes(action)))error(403,'forbidden');
+      const scope=this.roomTypeScope(actor,p);
+      const types=Object.hasOwn(roleTypes,next)?[]:storedRoomTypes(this.db.prepare(
+        'SELECT room_types FROM role_definitions WHERE property_id=? AND id=?').get(p,next)?.room_types);
+      if(!types||scope&&(target?.role==='admin'||!types.length||types.some(id=>!scope.has(id))))error(403,'room_type_scope');
     }
     // Losing the last active administrator would lock the team out of its own access
     // page, so the change is refused rather than applied and discovered afterwards.
@@ -822,10 +973,18 @@ export class Store {
     }
     const prior=this.db.prepare('SELECT * FROM receipts WHERE user_id=? AND request_key=?').get(actor.id,key);
     if(prior){if(prior.fingerprint!==fingerprint)error(409,'idempotency_mismatch');return {...JSON.parse(prior.response),replayed:true};}
+    // A repeated POST with the original key was handled above. A separate
+    // Add member operation must never act as an edit, even after a race.
+    if(command.createOnly===true&&target)error(409,'member_exists');
     const at=new Date().toISOString(),id=randomUUID();
-    const before=target?{role:target.role,active:!!target.active,
-      propertyIds:this.db.prepare('SELECT property_id FROM user_properties WHERE user_id=?').all(target.id).map(p=>p.property_id),
-      propertyRoles:this.propertyRoles(target)}:null;
+    // Adding a property never implies removal of others. Removal requires
+    // the explicit list and the member version that the administrator saw.
+    if((removed.length||command.expectedMemberVersion!==undefined)&&
+        (!target||command.expectedMemberVersion!==this.memberVersion(target.id)))error(409,'member_stale');
+    if(removed.some(p=>!before?.propertyIds.includes(p)||propertyIds?.includes(p)))error(400,'member_scope');
+    const retained=new Set([...(before?.propertyIds||[]),...(propertyIds||[])]);
+    for(const p of removed)retained.delete(p);
+    if(!retained.size||Object.keys(propertyRoles||{}).some(p=>!retained.has(p)))error(400,'member_scope');
     let userId=target?.id;
     if(!target){
       const salt=randomBytes(16).toString('hex'),passwordHash=scryptSync(password,salt,64).toString('hex');
@@ -844,22 +1003,39 @@ export class Store {
         this.db.prepare('DELETE FROM sessions WHERE user_id=?').run(userId);
       }
       if(active===false)this.db.prepare('DELETE FROM sessions WHERE user_id=?').run(userId);
-      // Repeating a membership must not silently clear a more restrictive role.
-      for(const p of propertyIds||[])if(!existing.includes(p)){
+      for(const p of removed){
+        this.db.prepare('DELETE FROM member_permissions WHERE user_id=? AND property_id=?').run(userId,p);
+        this.db.prepare('DELETE FROM user_properties WHERE user_id=? AND property_id=?').run(userId,p);
+      }
+      for(const p of propertyIds||[])if(!before.propertyIds.includes(p)){
+        // Discard orphaned grants left by old data before adding a membership.
         this.db.prepare('DELETE FROM member_permissions WHERE user_id=? AND property_id=?').run(userId,p);
         this.db.prepare('INSERT INTO user_properties (user_id,property_id) VALUES(?,?)').run(userId,p);
       }
     }
     if(propertyRoles)for(const [p,r] of Object.entries(propertyRoles))
       this.db.prepare('UPDATE user_properties SET role=? WHERE user_id=? AND property_id=?').run(r,userId,p);
-    const summary={username,role:role??(before?.role??null),active:active??(before?.active??true),
-      propertyIds:propertyIds??(before?.propertyIds??[]),
-      propertyRoles:propertyRoles?{...before?.propertyRoles,...propertyRoles}:before?.propertyRoles??{},
+    const current=this.memberSnapshot({id:userId});
+    const affected=new Set([...(propertyIds||[]),...removed,...Object.keys(propertyRoles||{})]);
+    if(!target||password!==null||active!==null&&active!==before.active||role!==null&&role!==before.role)
+      for(const p of current.propertyIds)affected.add(p);
+    const summary={username,role:role??before?.role,active:active??(before?.active??true),...current,
+      changedPropertyIds:affected.size?[...affected]:current.propertyIds,removedPropertyIds:removed,
       passwordChanged:password!==null,previous:before,created:!target};
     this.db.prepare('INSERT INTO member_audit VALUES(?,?,?,?,?,?)').run(id,actor.id,userId,'member_save',at,JSON.stringify(summary));
     const response={id,username,created:!target};
     this.db.prepare('INSERT INTO receipts VALUES(?,?,?,?)').run(actor.id,key,fingerprint,JSON.stringify(response));
     return response;
+  }
+  // Call only after checking the active actor, property and current action scope.
+  // Match the original command (including propertyId), before checking mutable
+  // facts like whether a previously deleted role still exists.
+  #replayReceipt(actor,key,fingerprint,canReplay=true){
+    const prior=this.db.prepare('SELECT fingerprint,response FROM receipts WHERE user_id=? AND request_key=?').get(actor.id,key);
+    if(!prior)return null;
+    if(!canReplay)error(403,'forbidden');
+    if(prior.fingerprint!==fingerprint)error(409,'idempotency_mismatch');
+    return {...JSON.parse(prior.response),replayed:true};
   }
   // A role is a name plus the actions ticked for it. Editing a role changes what every
   // account holding it may do here, which is why it is audited like a membership change
@@ -867,6 +1043,8 @@ export class Store {
   saveRole(actor,command,key,fingerprint){
     const propertyId=command.propertyId;
     if(!this.permissionsFor(actor,propertyId).includes('role_save'))error(403,'forbidden');
+    const prior=this.#replayReceipt(actor,key,fingerprint);
+    if(prior)return prior;
     const name=typeof command.name==='string'?command.name.replace(/\s+/g,' ').trim():'';
     if(name.length<1||name.length>40)error(400,'role_input');
     if(!Array.isArray(command.actions)||command.actions.length>allActions.length||
@@ -884,16 +1062,23 @@ export class Store {
     const existing=roleId===null?null:this.db.prepare('SELECT * FROM role_definitions WHERE property_id=? AND id=?').get(propertyId,roleId);
     if(roleId!==null&&!existing)error(404,'not_found');
     if(roleId!==null&&Object.hasOwn(roleTypes,roleId))error(400,'role_input');
+    if(command.expectedRoleVersion!==undefined&&(!existing||command.expectedRoleVersion!==this.roleVersion(existing)))error(409,'member_stale');
+    const previousTypes=existing?storedRoomTypes(existing.room_types):[];
+    if(!previousTypes)error(403,'room_type_scope');
+    const scope=this.roomTypeScope(actor,propertyId);
+    if(scope){
+      // An unchecked list denotes every type. A partial form cannot express that scope.
+      if(!roomTypes||command.roomTypeIds.some(id=>!scope.has(id))||
+         existing&&(!previousTypes.length||previousTypes.some(id=>!scope.has(id))))error(403,'room_type_scope');
+    }
     // Editing a role can change every holder's effective grants, including the editor's.
     const mine=this.permissionsFor(actor,propertyId);
     if(!mine.includes('member_save')||actions.some(action=>!mine.includes(action)))error(403,'forbidden');
     const sameName=this.db.prepare('SELECT id FROM role_definitions WHERE property_id=? AND name=?').get(propertyId,name);
     if(sameName&&sameName.id!==existing?.id)error(409,'role_name_taken');
     if(!existing&&this.db.prepare('SELECT COUNT(*) n FROM role_definitions WHERE property_id=?').get(propertyId).n>=50)error(403,'role_limit');
-    const prior=this.db.prepare('SELECT * FROM receipts WHERE user_id=? AND request_key=?').get(actor.id,key);
-    if(prior){if(prior.fingerprint!==fingerprint)error(409,'idempotency_mismatch');return {...JSON.parse(prior.response),replayed:true};}
     const at=new Date().toISOString(),id=existing?existing.id:`${rolePrefix}${randomUUID()}`;
-    const before=existing?{name:existing.name,actions:this.actionsForRole(existing.id,propertyId)}:null;
+    const before=existing?{name:existing.name,actions:this.actionsForRole(existing.id,propertyId),roomTypeIds:previousTypes}:null;
     if(existing)this.db.prepare('UPDATE role_definitions SET name=?,actions=?,room_types=?,updated_at=?,updated_by=? WHERE property_id=? AND id=?')
       .run(name,JSON.stringify(actions),roomTypes,at,actor.id,propertyId,id);
     else this.db.prepare('INSERT INTO role_definitions (property_id,id,name,actions,created_at,updated_at,updated_by,room_types) VALUES(?,?,?,?,?,?,?,?)').run(propertyId,id,name,JSON.stringify(actions),at,at,actor.id,roomTypes);
@@ -908,17 +1093,22 @@ export class Store {
   deleteRole(actor,command,key,fingerprint){
     const propertyId=command.propertyId;
     if(!this.permissionsFor(actor,propertyId).includes('role_delete'))error(403,'forbidden');
+    const prior=this.#replayReceipt(actor,key,fingerprint);
+    if(prior)return prior;
     const row=this.db.prepare('SELECT * FROM role_definitions WHERE property_id=? AND id=?').get(propertyId,command.roleId);
     if(!row)error(404,'not_found');
+    if(command.expectedRoleVersion!==undefined&&command.expectedRoleVersion!==this.roleVersion(row))error(409,'member_stale');
+    const roomTypeIds=storedRoomTypes(row.room_types);
+    if(!roomTypeIds)error(403,'room_type_scope');
+    const scope=this.roomTypeScope(actor,propertyId);
+    if(scope&&(!roomTypeIds.length||roomTypeIds.some(id=>!scope.has(id))))error(403,'room_type_scope');
     const holders=this.db.prepare('SELECT COUNT(*) n FROM user_properties WHERE property_id=? AND role=?').get(propertyId,row.id).n;
     if(holders)error(409,'role_in_use');
-    const prior=this.db.prepare('SELECT * FROM receipts WHERE user_id=? AND request_key=?').get(actor.id,key);
-    if(prior){if(prior.fingerprint!==fingerprint)error(409,'idempotency_mismatch');return {...JSON.parse(prior.response),replayed:true};}
     const at=new Date().toISOString();
     const actions=this.actionsForRole(row.id,propertyId);
     this.db.prepare('DELETE FROM role_definitions WHERE property_id=? AND id=?').run(propertyId,row.id);
     this.db.prepare('INSERT INTO member_audit VALUES(?,?,?,?,?,?)').run(randomUUID(),actor.id,actor.id,'role_delete',at,
-      JSON.stringify({propertyIds:[propertyId],roleId:row.id,name:row.name,actions}));
+      JSON.stringify({propertyIds:[propertyId],roleId:row.id,name:row.name,actions,roomTypeIds}));
     const response={id:row.id,deleted:true};
     this.db.prepare('INSERT INTO receipts VALUES(?,?,?,?)').run(actor.id,key,fingerprint,JSON.stringify(response));
     return response;
@@ -930,8 +1120,13 @@ export class Store {
     const propertyId=command.propertyId;
     const mine=this.permissionsFor(actor,propertyId);
     if(!mine.includes('member_save')||!mine.includes('member_permission_save'))error(403,'forbidden');
+    const scope=this.roomTypeScope(actor,propertyId);
     const target=this.db.prepare('SELECT * FROM users WHERE username=?').get(command.username);
     if(!target||!this.db.prepare('SELECT 1 FROM user_properties WHERE user_id=? AND property_id=?').get(target.id,propertyId))error(404,'not_found');
+    if(scope){
+      const theirs=this.roomTypeScope(target,propertyId);
+      if(!theirs?.size||[...theirs].some(id=>!scope.has(id)))error(403,'room_type_scope');
+    }
     if(!Array.isArray(command.actions)||command.actions.length>allActions.length||
       new Set(command.actions).size!==command.actions.length||
       !command.actions.every(action=>typeof action==='string'&&allActions.includes(action)))error(400,'member_input');
@@ -939,6 +1134,7 @@ export class Store {
     const prior=this.db.prepare('SELECT * FROM receipts WHERE user_id=? AND request_key=?').get(actor.id,key);
     if(prior){if(prior.fingerprint!==fingerprint)error(409,'idempotency_mismatch');return {...JSON.parse(prior.response),replayed:true};}
     const at=new Date().toISOString();
+    if(command.expectedMemberVersion!==undefined&&command.expectedMemberVersion!==this.memberVersion(target.id))error(409,'member_stale');
     const before=this.db.prepare('SELECT action FROM member_permissions WHERE user_id=? AND property_id=? ORDER BY action').all(target.id,propertyId).map(r=>r.action);
     this.db.prepare('DELETE FROM member_permissions WHERE user_id=? AND property_id=?').run(target.id,propertyId);
     for(const action of [...command.actions].sort())
@@ -962,11 +1158,11 @@ export class Store {
   }
   saveSite(actor,command,key,fingerprint){
     const propertyId=command.propertyId;
-    // Publishing is administrator-only within the property itself. A property-level
-    // admin override does not reach here, because what is published is public.
     // Publishing is decided by the site_save action within the property itself, so a
     // property-defined role can be trusted with it without becoming an administrator.
     if(!this.permissionsFor(actor,propertyId).includes('site_save')||!this.db.prepare('SELECT 1 FROM user_properties WHERE user_id=? AND property_id=?').get(actor.id,propertyId))error(403,'forbidden');
+    const prior=this.#replayReceipt(actor,key,fingerprint);
+    if(prior)return prior;
     const slug=command.slug===undefined?null:command.slug;
     if(slug!==null&&(typeof slug!=='string'||!/^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/.test(slug)))error(400,'site_slug');
     const enabled=command.enabled===true;
@@ -974,14 +1170,14 @@ export class Store {
     if(slug){const clash=this.db.prepare('SELECT property_id FROM property_sites WHERE slug=? AND property_id<>?').get(slug,propertyId);if(clash)error(409,'site_slug_taken');}
     const row=this.db.prepare('SELECT * FROM properties WHERE id=?').get(propertyId);
     if(!row)error(404,'not_found');
-    const body=upgradeCatalog(JSON.parse(row.body));
+    const body=propertyCatalog(row);
     // Only this property's own live room types and rate plans can be published, so a
     // site can never advertise a type or a plan from somewhere else.
     const ids=command.roomTypeIds,codes=command.planCodes;
     if(ids!==undefined&&ids!==null){if(!Array.isArray(ids)||new Set(ids).size!==ids.length)error(400,'site_input');
-      for(const id of ids)if(!body.roomTypes.some(t=>t.id===id&&!t.archived))error(400,'site_input');}
+      for(const id of ids)if(!body.roomTypes.some(t=>t.propertyId===propertyId&&t.id===id&&!t.archived))error(400,'site_input');}
     if(codes!==undefined&&codes!==null){if(!Array.isArray(codes)||new Set(codes).size!==codes.length)error(400,'site_input');
-      for(const code of codes)if(!(body.ratePlans||[]).some(p=>p.code===code&&!p.archived))error(400,'site_input');}
+      for(const code of codes)if(!body.ratePlans.some(p=>p.propertyId===propertyId&&p.code===code&&!p.archived))error(400,'site_input');}
     const before=this.db.prepare('SELECT * FROM property_sites WHERE property_id=?').get(propertyId);
     const previous=before?{...JSON.parse(before.body),enabled:!!before.enabled,slug:before.slug}:null;
     const blank={zh:'',en:'',ms:''};
@@ -1040,9 +1236,8 @@ export class Store {
       .filter(row=>scopes.has(row.property_id)&&this.requestInRoomScope(scopes.get(row.property_id),row))
       .sort((a,b)=>rank(a.status)-rank(b.status)||(a.created_at<b.created_at?1:a.created_at>b.created_at?-1:0))
       .map(row=>({id:row.id,propertyId:row.property_id,slug:row.slug,status:row.status,guest:row.guest_name,contact:row.contact,
-        start:row.stay_from,end:row.stay_to,guests:row.guests,rooms:row.selections?JSON.parse(row.selections).reduce((n,r)=>n+r.rooms,0):row.rooms||1,
-        selections:row.selections?JSON.parse(row.selections):null,roomTypeId:row.room_type_id,note:row.note,language:row.language,
-        quotedTotal:row.quoted_total??null,quotedNightly:row.quoted_nightly?JSON.parse(row.quoted_nightly):null,
+        start:row.stay_from,end:row.stay_to,guests:row.guests,...savedRequestQuote(row),
+        roomTypeId:row.room_type_id,note:row.note,language:row.language,
         createdAt:row.created_at,decidedAt:row.decided_at,decidedBy:row.decided_by,decisionNote:row.decision_note,
         withdrawnAt:row.withdrawn_at||null,reservationId:row.reservation_id,orderId:row.order_id}));
   }
@@ -1056,8 +1251,9 @@ export class Store {
       ORDER BY e.at DESC, e.rowid DESC`).iterate(user.id);
     for(const row of events){
       if(!scopes.has(row.property_id)||!this.requestInRoomScope(scopes.get(row.property_id),row))continue;
+      const summary=JSON.parse(row.summary);
       visible.push({id:row.id,requestId:row.request_id,actor:row.actor==='public'?'public':(row.username||row.actor),
-        action:row.action,at:row.at,...JSON.parse(row.summary)});
+        action:row.action,at:row.at,...(['submit','withdraw'].includes(row.action)?requestSummary(row,summary):summary)});
       if(visible.length>=200)break;
     }
     return visible;
@@ -1068,7 +1264,7 @@ export class Store {
   // A notice is only raised for the people who can actually act on it, so nobody is
   // woken by something they have no way to deal with. It is stored, never delivered:
   // with no email, SMS or push connected, it is seen by signing in and not before.
-  notifyProperty(propertyId,kind,summary,{action=null}={}){
+  notifyProperty(propertyId,kind,summary,{action=null,roomTypeIds=null}={}){
     const at=new Date().toISOString();
     const people=this.db.prepare('SELECT u.* FROM users u JOIN user_properties p ON p.user_id=u.id WHERE u.active=1 AND p.property_id=?').all(propertyId);
     let raised=0;
@@ -1076,6 +1272,7 @@ export class Store {
       if(action&&!this.permissionsFor(person,propertyId).includes(action))continue;
       const types=this.roomTypeScope(person,propertyId);
       if(types&&summary.roomTypeId&&!types.has(summary.roomTypeId))continue;
+      if(types&&roomTypeIds?.some(id=>!types.has(id)))continue;
       this.db.prepare('INSERT INTO notifications VALUES(?,?,?,?,?,?)').run(randomUUID(),propertyId,person.id,kind,at,JSON.stringify(summary));
       raised++;
     }
@@ -1184,9 +1381,12 @@ export class Store {
   visibleNotifications(user,contexts=this.noticeContexts(user)){
     const reads=new Map(this.db.prepare('SELECT notification_id id,at FROM notification_reads WHERE user_id=?').all(user.id).map(r=>[r.id,r.at]));
     const stored=[];
-    for(const row of this.db.prepare('SELECT * FROM notifications WHERE user_id=? ORDER BY at DESC').iterate(user.id)){
+    const messages=this.db.prepare(`SELECT n.*,r.selections FROM notifications n
+      LEFT JOIN booking_requests r ON n.kind='booking_request' AND r.property_id=n.property_id
+      AND r.id=json_extract(n.summary,'$.requestId') WHERE n.user_id=? ORDER BY n.at DESC`).iterate(user.id);
+    for(const row of messages){
       const notice=this.visibleStoredNotice(contexts,row);
-      if(notice)stored.push(notice);
+      if(notice)stored.push(requestSummary(row,notice));
       if(stored.length===500)break;
     }
     // An override and a conditional rule both belong to the property that raised the
@@ -1307,31 +1507,39 @@ export class Store {
   bookingRequestCommand(row){
     const property=this.db.prepare('SELECT * FROM properties WHERE id=?').get(row.property_id);
     const body=upgradeCatalog(JSON.parse(property.body));
-    const type=body.roomTypes.find(t=>t.id===row.room_type_id);
-    if(!type||type.archived)error(409,'site_input');
+    const typeFor=id=>{
+      const type=body.roomTypes.find(t=>t.propertyId===row.property_id&&t.id===id&&!t.archived);
+      if(!type)error(409,'site_input');
+      return type;
+    };
+    const type=typeFor(row.room_type_id);
     const days=[];for(let day=row.stay_from;day<row.stay_to;day=new Date(Date.parse(day+'T00:00:00Z')+86400000).toISOString().slice(0,10))days.push(day);
-    const quoted=row.quoted_nightly?JSON.parse(row.quoted_nightly):null;
+    const {quotedNightly:quoted,selections,rooms}=savedRequestQuote(row);
     const rates=quoted&&quoted.length===days.length?days.map((date,i)=>({date,amount:quoted[i]})):null;
     const email=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.contact);
     const longContact=!email&&row.contact.length>40?`Contact: ${row.contact}`:'';
-    const roomCount=Math.min(30,Math.max(1,Number(row.rooms)||1));
+    const roomCount=Math.min(30,Math.max(1,Number(rooms)||1));
     // Every room gets its own stay, so accepting a request for several rooms goes
     // through exactly the same inventory and folio rules as any other multi-room stay.
-    const stay=()=>({productId:type.productId,roomTypeId:type.id,gender:'any',start:row.stay_from,end:row.stay_to,group:'',
-      nightly:rates?rates[0].amount:0,...(rates?{nightlyRates:rates}:{}),
+    const stay=(selected,nightlyRates)=>({productId:selected.productId,roomTypeId:selected.id,gender:selected.gender||'any',
+      start:row.stay_from,end:row.stay_to,group:'',
+      nightly:nightlyRates?.[0]?.amount??0,...(nightlyRates?{nightlyRates}:{}),
       adults:row.guests,children:0,infants:0,
-      occupants:Array.from({length:row.guests},()=>({name:'',gender:type.gender==='any'?'any':type.gender}))});
+      occupants:Array.from({length:row.guests},()=>({name:'',gender:selected.gender||'any'}))});
+    const date=body.businessDate||localDay(new Date());
+    const stays=selections?selections.flatMap(line=>{
+      const selected=typeFor(line.roomTypeId);
+      const prices=line.nightly?days.map((date,i)=>({date,amount:line.nightly[i]})):null;
+      return Array.from({length:line.rooms},()=>stay(selected,prices));
+    }):Array.from({length:roomCount},()=>stay(type,rates));
+    // The ordinary reservation planner rechecks current inventory (including
+    // late departures) after the revision check, using the stored quote.
     return {type:'create_reservation',propertyId:row.property_id,bookingRequestId:row.id,
       mode:'reserve',bookingKind:'individual',autoAssign:false,source:'bookingengine',
       guest:row.guest_name,notes:[row.note,longContact,roomCount>1?`${roomCount} rooms requested`:'']
         .filter(Boolean).join(' — ').slice(0,2048),
-      date:body.businessDate||localDay(new Date()),
-      ...(email?{email:row.contact}:row.contact.length<=40?{phone:row.contact}:{}),
-      stays:row.selections?JSON.parse(row.selections).flatMap(line=>{
-        const selected=body.roomTypes.find(t=>t.id===line.roomTypeId&&!t.archived);if(!selected)error(409,'site_input');
-        return Array.from({length:line.rooms},()=>({...stay(),roomTypeId:selected.id,productId:selected.productId,gender:selected.gender||'any',occupants:Array.from({length:row.guests},()=>({name:'',gender:selected.gender||'any'})),
-          nightly:line.nightly?.[0]??0,nightlyRates:line.nightly?days.map((date,i)=>({date,amount:line.nightly[i]})):undefined}));
-      }):Array.from({length:roomCount},stay)};
+      date,stays,
+      ...(email?{email:row.contact}:row.contact.length<=40?{phone:row.contact}:{})};
   }
   // Declining keeps the request and the reason together: no inventory is touched, no
   // revision moves, and what the guest asked for stays on the record.
@@ -1339,10 +1547,8 @@ export class Store {
     const propertyId=command.propertyId;
     const row=this.db.prepare('SELECT * FROM booking_requests WHERE id=?').get(command.requestId);
     if(!row||row.property_id!==propertyId)error(404,'not_found');
-    // Replaying the same key answers from the receipt first, so a retry never looks
-    // like a refusal just because the first attempt already decided the request.
-    const prior=this.db.prepare('SELECT * FROM receipts WHERE user_id=? AND request_key=?').get(actor.id,key);
-    if(prior){if(prior.fingerprint!==fingerprint)error(409,'idempotency_mismatch');return {...JSON.parse(prior.response),replayed:true};}
+    const prior=this.#replayReceipt(actor,key,fingerprint);
+    if(prior)return prior;
     if(row.status!=='pending')error(409,'request_state');
     if(command.decision!=='decline')error(400,'request_input');
     const reason=String(command.reason??'').trim();
@@ -1377,49 +1583,83 @@ export class Store {
   }
   // Availability is read from the same inventory the front desk sells from, and a
   // price is only ever reported when a published rate plan actually has one.
-  publicAvailability({slug,from,to,guests}={}){
+  publicAvailability(input){
+    const {site}=this.#availabilitySnapshot(input);
+    // Keep the original nightly breakdown private for applying a promotion.
+    // An over-limit stay is distinct from a legitimate unpriced inquiry.
+    const roomTypes=site.roomTypes.map(r=>{
+      const quoteTag=publicQuoteTag(site,r);
+      return r.total===null||validStayAmount(r.total)?{...r,quoteTag}:
+        {...r,quoteTag,overStayLimit:true,total:null,nightly:null,nightlyFrom:null};
+    });
+    return {...site,roomTypes,priceKnown:roomTypes.some(r=>r.total!==null)};
+  }
+  #availabilitySnapshot({slug,from,to,guests}={}){
     const site=this.publicSite(slug);
     const valid=day=>typeof day==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(day)&&Number.isFinite(Date.parse(day+'T00:00:00Z'))&&
       new Date(day+'T00:00:00Z').toISOString().slice(0,10)===day;
     if(!valid(from)||!valid(to)||to<=from||(Date.parse(to)-Date.parse(from))/86400000>31)error(400,'date_range');
     const count=Number(guests);if(!Number.isSafeInteger(count)||count<1||count>20)error(400,'guest_count');
     const property=this.db.prepare('SELECT * FROM properties WHERE id=?').get(site.propertyId);
-    const body=upgradeCatalog(JSON.parse(property.body));
+    const body=propertyCatalog(property);
+    // Match the desk's backdating guard on both search and submission. An
+    // opening date alone is not an audit, and a guest cannot override one.
+    if(isAudited(body,from)&&body.nightAudits?.some(r=>!r.propertyId||r.propertyId===site.propertyId))error(400,'audited');
     const businessDate=body.businessDate||localDay(new Date());
     const nights=[];for(let day=from;day<to;day=new Date(Date.parse(day+'T00:00:00Z')+86400000).toISOString().slice(0,10))nights.push(day);
-    const plans=(body.ratePlans||[]).filter(p=>!p.archived&&site.planCodes.includes(p.code));
-    const nightlyPrice=(roomTypeId,day)=>{
-      let lowest=null;
-      for(const plan of plans){
-        if(!plan.roomTypeIds.includes(roomTypeId))continue;
-        const cell=(body.rateCells||[]).find(c=>c.propertyId===site.propertyId&&c.planCode===plan.code&&c.roomTypeId===roomTypeId&&c.date===day);
-        if(!cell||cell.sale==='closed'||!Number.isSafeInteger(cell.amount)||cell.amount<0)continue;
-        if(lowest===null||cell.amount<lowest)lowest=cell.amount;
+    // Only explicit dated prices are public. Legacy plans may omit the property
+    // on the plan itself. Include departure for CTD, never as a charged night.
+    // Check the full local catalog before hiding inactive plans. Archived codes
+    // also own historical cells and cannot be reused as a new public price.
+    const catalog=body.ratePlans.filter(p=>p.propertyId===site.propertyId);
+    const active=createRatePlanReader({ratePlans:catalog},site.propertyId);
+    // An unpublished parent can back a listed child. Keep its mapping for
+    // validation, without exposing it for sale or using its default price.
+    const ratePlans=catalog.filter(p=>active(p.code)===p)
+      .map(({code,roomTypeIds,inclusions,kind,parentCode,cancellationPolicy})=>
+        ({propertyId:site.propertyId,code,roomTypeIds,inclusions,kind,parentCode,cancellationPolicy}));
+    const listed=ratePlans.filter(p=>site.planCodes.includes(p.code));
+    const rateCells=(body.rateCells||[]).filter(c=>c.propertyId===site.propertyId&&c.date>=from&&c.date<=to);
+    // Check meal availability and cancellation terms as at the desk.
+    // Only prices leave the quote, never the policy or entitlements.
+    const directoryHistory=(body.directoryHistory||[]).filter(r=>r.propertyId===site.propertyId&&r.kind==='meal');
+    const stayPrice=roomTypeId=>{
+      let best=null;
+      for(const plan of listed){
+        if(!Array.isArray(plan.roomTypeIds)||!plan.roomTypeIds.includes(roomTypeId))continue;
+        let quote;
+        try{
+          quote=quoteRateStay({ratePlans,rateCells,directoryHistory,roomTypes:body.roomTypes},site.propertyId,{roomTypeId,ratePlanCode:plan.code,start:from,end:to});
+        }catch(e){
+          if(['rate_missing','rate_closed','rate_arrival','rate_departure','rate_length','rate_meal_unavailable','rate_cell_conflict','rate_input','rate_plan','rate_parent','policy_input'].includes(e.message))continue;
+          throw e;
+        }
+        const nightly=quote.nightlyRates.map(r=>r.amount);
+        if(nightly.some(n=>!Number.isSafeInteger(n)||n<0))continue;
+        // Compare whole plans, never a combination of unrelated nightly minima.
+        const total=nightly.reduce((sum,n)=>sum+n,0);
+        if(Number.isSafeInteger(total)&&(!best||total<best.total))best={nightly,total};
       }
-      return lowest;
+      return best;
     };
     const roomTypes=site.roomTypes.map(type=>{
       let available=null,error_=null;
       try{
-        for(const day of nights){
-          const free=rateAvailability(body,site.propertyId,type.id,day,businessDate);
-          available=available===null?free:Math.min(available,free);
-        }
+        available=rateAvailability(body,site.propertyId,type.id,from,businessDate,to);
       }catch(e){error_='availability_unavailable';}
-      const prices=nights.map(day=>nightlyPrice(type.id,day));
-      const priced=prices.every(p=>p!==null);
+      const price=stayPrice(type.id);
       return {...type,id:type.id,names:type.names,productId:type.productId,maxGuests:type.maxGuests,units:type.units,
         available:error_?null:available,unknown:!!error_,
         fitsGuests:type.maxGuests>=count,
-        nightlyFrom:(priced&&prices.length)?Math.min(...prices):null,
-        total:(priced&&prices.length)?prices.reduce((n,p)=>n+p,0):null,
-        nightly:priced?prices:null,
+        nightlyFrom:price?Math.min(...price.nightly):null,
+        total:price?.total??null,
+        nightly:price?.nightly??null,
         nights:nights.length};
     });
-    return {...site,nights:nights.length,from,to,guests:count,businessDate,
+    return {body,site:{...site,nights:nights.length,from,to,guests:count,businessDate,
       // A price is only trustworthy when every night of the stay actually has one.
       priceKnown:roomTypes.some(t=>t.total!==null),
-      roomTypes};
+      roomTypes}};
   }
   // What a published site collects instead of a booking. It answers without a session,
   // stores the request as undecided, and quotes without charging, holding or
@@ -1436,38 +1676,46 @@ export class Store {
     if(!result)error(400,'promo_code');
     return result;
   }
-  submitBookingRequest({slug,roomTypeId,from,to,guests,rooms=1,name,contact,note,language,selections,promoCode}={}){
-    if(selections!==undefined){
-      if(!Array.isArray(selections)||!selections.length||selections.length>8||new Set(selections.map(r=>r.roomTypeId)).size!==selections.length)error(400,'room_count');
-      const site=this.publicAvailability({slug,from,to,guests});
-      const lines=selections.map(r=>{
-        const quote=site.roomTypes.find(t=>t.id===r.roomTypeId),n=Number(r.rooms);
-        if(!quote||!Number.isSafeInteger(n)||n<1||n>8||!quote.fitsGuests||quote.productId==='bed'&&Number(guests)!==1||Number.isSafeInteger(quote.available)&&n>quote.available)error(400,'room_count');
-        if(promoCode&&quote.nightly){const p=this.applyPromo(site.propertyId,{promoCode,roomTypeId:r.roomTypeId,from,to,nightly:quote.nightly});return {roomTypeId:r.roomTypeId,rooms:n,nightly:p.nightly,total:p.nightly.reduce((a,b)=>a+b,0)*n,promo:{code:p.code,discount:p.discount*n}};}
-        if(promoCode)error(400,'promo_code');
-        return {roomTypeId:r.roomTypeId,rooms:n,nightly:quote.nightly,total:quote.total==null?null:quote.total*n};
-      });
-      if(lines.reduce((sum,r)=>sum+r.rooms,0)>8)error(400,'room_count');
-      return this.transaction(()=>{
-        const result=this.submitBookingRequest({slug,roomTypeId:lines[0].roomTypeId,rooms:lines[0].rooms,from,to,guests,name,contact,note,language});
-        const total=lines.some(r=>r.total===null)?null:lines.reduce((sum,r)=>sum+r.total,0);
-        this.db.prepare('UPDATE booking_requests SET selections=?,quoted_total=? WHERE id=?').run(JSON.stringify(lines),total,result.id);
-        this.db.prepare('INSERT INTO booking_request_events VALUES(?,?,?,?,?,?)').run(randomUUID(),result.id,'public','selection',new Date().toISOString(),JSON.stringify({selections:lines}));
-        if(promoCode)this.db.prepare('INSERT INTO booking_request_events VALUES(?,?,?,?,?,?)').run(randomUUID(),result.id,'public','promo',new Date().toISOString(),JSON.stringify({code:lines[0].promo.code,discount:lines.reduce((n,l)=>n+(l.promo?.discount||0),0)}));
-        return {...result,rooms:lines.reduce((sum,r)=>sum+r.rooms,0),quotedTotal:total,selections:lines};
-      });
-    }
-    const site=this.publicSite(slug);
-    const type=site.roomTypes.find(t=>t.id===roomTypeId);
-    if(!type)error(400,'site_input');
-    const valid=day=>typeof day==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(day)&&Number.isFinite(Date.parse(day+'T00:00:00Z'))&&
-      new Date(day+'T00:00:00Z').toISOString().slice(0,10)===day;
-    if(!valid(from)||!valid(to)||to<=from||(Date.parse(to)-Date.parse(from))/86400000>31)error(400,'date_range');
-    const count=Number(guests);if(!Number.isSafeInteger(count)||count<1||count>20)error(400,'guest_count');
-    // Capacity is checked now instead of at the desk, so a request that could never be
-    // accepted is not queued for someone to reject by hand.
-    if(count>type.maxGuests||type.productId==='bed'&&count!==1)error(400,'guest_count');
-    const roomCount=Number(rooms??1);if(!Number.isSafeInteger(roomCount)||roomCount<1||roomCount>8)error(400,'room_count');
+  submitBookingRequest(input){
+    // Reserve promo usage and persist the quote, history and notices as one
+    // operation. Nothing about a partial selection may escape to the desk.
+    return this.transaction(()=>this.#recordBookingRequest(input));
+  }
+  #recordBookingRequest({slug,roomTypeId,from,to,guests,rooms=1,name,contact,note,language,selections,promoCode,quoteTags}={}){
+    const selected=selections!==undefined;
+    const requested=selected?selections:[{roomTypeId,rooms:rooms??1}];
+    if(!Array.isArray(requested)||!requested.length||requested.length>8||
+      new Set(requested.map(r=>r?.roomTypeId)).size!==requested.length)error(400,'room_count');
+    const {site,body}=this.#availabilitySnapshot({slug,from,to,guests});
+    const {guests:count,nights}=site;
+    const lines=requested.map(item=>{
+      const quote=site.roomTypes.find(t=>t.id===item?.roomTypeId);
+      // Older pages supplied no tags. New pages must match every selected
+      // type in this transaction, even if the sum stayed the same.
+      if(quoteTags!==undefined&&(!quote||quote.unknown||!(quote.available>0)||
+        !quoteTags||typeof quoteTags!=='object'||Array.isArray(quoteTags)||!Object.hasOwn(quoteTags,quote.id)||
+        quoteTags[quote.id]!==publicQuoteTag(site,quote)))error(400,'quote_changed');
+      if(!quote)error(400,selected?'room_count':'site_input');
+      if(!quote.fitsGuests||quote.productId==='bed'&&count!==1)error(400,selected?'room_count':'guest_count');
+      const n=Number(item.rooms);
+      // Legacy single-room inquiries are allowed even with no availability.
+      // The desk still performs the inventory check when it accepts a request.
+      if(!Number.isSafeInteger(n)||n<1||n>8||
+        (selected||n>1)&&Number.isSafeInteger(quote.available)&&n>quote.available)error(400,'room_count');
+      if(promoCode&&!quote.nightly)error(400,'promo_code');
+      const promo=promoCode?this.applyPromo(site.propertyId,{promoCode,roomTypeId:quote.id,from,to,nightly:quote.nightly}):null;
+      const nightly=promo?.nightly??quote.nightly;
+      const perStay=nightly?nightly.reduce((sum,v)=>sum+v,0):null;
+      if(perStay!==null&&!validStayAmount(perStay))error(400,'amount');
+      return {roomTypeId:quote.id,rooms:n,nightly,total:perStay===null?null:perStay*n,
+        ...(promo?{promo:{code:promo.code,discount:promo.discount*n}}:{})};
+    });
+    const {rooms:roomCount,quotedTotal,quotedNightly}=selectionQuote(lines);
+    if(roomCount>8)error(400,'room_count');
+    // Each type was counted independently. Try mixed types together before
+    // recording a request, a discount use or a notification. Never reserve here.
+    if(lines.length>1&&!canFitSelection(body,site.propertyId,lines,from,to,site.businessDate))error(400,'room_count');
+    roomTypeId=lines[0].roomTypeId;
     const guestName=String(name??'').replace(/\s+/g,' ').trim();
     if(!guestName||guestName.length>100)error(400,'guest_name');
     const contactText=String(contact??'').replace(/\s+/g,' ').trim();
@@ -1477,33 +1725,23 @@ export class Store {
     if((String(note??'').match(/https?:\/\//gi)||[]).length>3)error(400,'site_input');
     const noteText=String(note??'').trim().slice(0,2000);
     const lang=['zh','en','ms'].includes(language)?language:'en';
-    const quote=this.publicAvailability({slug,from,to,guests:count}).roomTypes.find(t=>t.id===roomTypeId);
-    // A request for more rooms than are free could never be accepted, so it is refused
-    // here rather than left for somebody to reject by hand. A single room keeps the
-    // original behaviour: asking when nothing is free is still recorded, and it is
-    // the desk's acceptance that runs out of inventory. An unknown availability is
-    // left alone because the desk still has to decide it.
-    if(roomCount>1&&quote&&Number.isSafeInteger(quote.available)&&roomCount>quote.available)error(400,'room_count');
-    let promo=null;
-    if(promoCode&&selections===undefined){if(!quote?.nightly)error(400,'promo_code');promo=this.applyPromo(site.propertyId,{promoCode,roomTypeId,from,to,nightly:quote.nightly});quote.nightly=promo.nightly;quote.total=promo.nightly.reduce((a,b)=>a+b,0);}
-    const quotedTotal=quote?.total==null?null:quote.total*roomCount;
-    const nights=Math.round((Date.parse(to)-Date.parse(from))/86400000);
     const id=randomUUID(),at=new Date().toISOString();
     this.db.prepare(`INSERT INTO booking_requests
       (id,property_id,slug,status,guest_name,contact,stay_from,stay_to,guests,rooms,room_type_id,note,language,
-       quoted_total,quoted_nightly,created_at,decided_at,decided_by,decision_note,reservation_id,order_id,withdrawn_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+       quoted_total,quoted_nightly,created_at,selections)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(id,site.propertyId,slug,'pending',guestName,contactText,from,to,count,roomCount,roomTypeId,noteText,lang,
-        quotedTotal,quote?.nightly?JSON.stringify(quote.nightly):null,at,null,null,null,null,null,null);
-    this.db.prepare('INSERT INTO booking_request_events VALUES(?,?,?,?,?,?)').run(randomUUID(),id,'public','submit',at,
-      JSON.stringify({slug,roomTypeId,from,to,guests:count,rooms:roomCount,nights,quotedTotal,language:lang}));
-    if(promo)this.db.prepare('INSERT INTO booking_request_events VALUES(?,?,?,?,?,?)').run(randomUUID(),id,'public','promo',at,JSON.stringify({code:promo.code,discount:promo.discount*roomCount}));
-    // The desk has no other way to learn a request arrived, so the people who can decide
-    // on one are told here. Without this the request simply waits, unseen.
-    this.notifyProperty(site.propertyId,'booking_request',{requestId:id,slug,guest:guestName,from,to,nights,guests:count,
-      rooms:roomCount,roomTypeId,quotedTotal},{action:'booking_request_decision'});
-    return {id,reference:id.slice(0,8).toUpperCase(),status:'pending',nights,rooms:roomCount,quotedTotal,
-      quotedNightly:quote?.nightly??null};
+        quotedTotal,quotedNightly?JSON.stringify(quotedNightly):null,at,selected?JSON.stringify(lines):null);
+    const event=this.db.prepare('INSERT INTO booking_request_events VALUES(?,?,?,?,?,?)');
+    const summary={slug,roomTypeId,from,to,guests:count,rooms:roomCount,nights,quotedTotal};
+    event.run(randomUUID(),id,'public','submit',at,JSON.stringify({...summary,language:lang}));
+    if(selected)event.run(randomUUID(),id,'public','selection',at,JSON.stringify({selections:lines}));
+    if(promoCode)event.run(randomUUID(),id,'public','promo',at,JSON.stringify({
+      code:lines[0].promo.code,discount:lines.reduce((sum,line)=>sum+line.promo.discount,0)}));
+    this.notifyProperty(site.propertyId,'booking_request',{requestId:id,guest:guestName,...summary},
+      {action:'booking_request_decision',roomTypeIds:lines.map(line=>line.roomTypeId)});
+    return {id,reference:id.slice(0,8).toUpperCase(),status:'pending',nights,rooms:roomCount,quotedTotal,quotedNightly,
+      ...(selected?{selections:lines}:{})};
   }
   // A reference is short enough to guess, so it is not a secret. Looking a request up
   // or withdrawing it also asks for the exact contact details left with it, so one
@@ -1521,15 +1759,22 @@ export class Store {
   lookupBookingRequest(input){
     const row=this.findBookingRequest(input);
     const property=this.db.prepare('SELECT body FROM properties WHERE id=?').get(row.property_id);
-    const type=property?upgradeCatalog(JSON.parse(property.body)).roomTypes.find(t=>t.id===row.room_type_id):null;
+    const types=property?upgradeCatalog(JSON.parse(property.body)).roomTypes:[];
+    const names=id=>types.find(t=>t.id===id&&t.propertyId===row.property_id)?.names||{};
+    const {rooms,quotedTotal,selections}=savedRequestQuote(row);
     return {reference:String(row.id).slice(0,8).toUpperCase(),status:row.status,withdrawn:!!row.withdrawn_at,
-      start:row.stay_from,end:row.stay_to,guests:row.guests,rooms:row.selections?JSON.parse(row.selections).reduce((n,r)=>n+r.rooms,0):row.rooms||1,
-      roomType:type?.names||{},roomTypeId:row.room_type_id,quotedTotal:row.quoted_total??null,
+      start:row.stay_from,end:row.stay_to,guests:row.guests,rooms,
+      roomType:names(row.room_type_id),roomTypeId:row.room_type_id,quotedTotal,
+      ...(selections?{selections:selections.map(line=>({roomType:names(line.roomTypeId),rooms:line.rooms,
+        nightly:line.nightly??null,total:line.total??null}))}:{}),
       createdAt:row.created_at,decidedAt:row.decided_at,
       decisionNote:row.withdrawn_at?null:(row.decision_note||null),
       canWithdraw:row.status==='pending'};
   }
   withdrawBookingRequest(input){
+    return this.transaction(()=>this.#withdrawBookingRequest(input));
+  }
+  #withdrawBookingRequest(input){
     const row=this.findBookingRequest(input);
     if(row.status!=='pending'||row.withdrawn_at)error(409,'request_state');
     const at=new Date().toISOString();
@@ -1539,8 +1784,9 @@ export class Store {
     const changed=this.db.prepare(`UPDATE booking_requests SET status='declined',decided_at=?,decided_by=NULL,
       decision_note='withdrawn_by_guest',withdrawn_at=? WHERE id=? AND status='pending'`).run(at,at,row.id);
     if(!changed.changes)error(409,'request_state');
+    const {rooms,quotedTotal}=savedRequestQuote(row);
     this.db.prepare('INSERT INTO booking_request_events VALUES(?,?,?,?,?,?)').run(randomUUID(),row.id,'guest','withdraw',at,
-      JSON.stringify({reference:String(row.id).slice(0,8).toUpperCase(),from:row.stay_from,to:row.stay_to,rooms:row.rooms||1}));
+      JSON.stringify({reference:String(row.id).slice(0,8).toUpperCase(),from:row.stay_from,to:row.stay_to,rooms,quotedTotal}));
     return this.lookupBookingRequest(input);
   }
   session(token) {
@@ -1627,7 +1873,7 @@ export class Store {
          !row.handledAuditOrders?.some(m=>related.has(m.orderId)))return null;
       const base=fields(row,['id','propertyId','type','at','actor','revision','orderId']);
       if(kind==='movement'){
-        const snapshot=s=>s?fields(s,['resourceId','start','end','nightly','charge','status','finalCharge']):null;
+        const snapshot=s=>s?fields(s,['resourceId','occupiedResourceId','start','end','nightly','charge','status','finalCharge']):null;
         const change=row.stayChange;
         if(change)base.stayChange={before:snapshot(change.before),after:snapshot(change.after),reason:change.reason};
         if(row.fields?.includes('dragDate'))base.fields=['dragDate'];
@@ -1674,6 +1920,19 @@ export class Store {
     }
     return {propertyId,kind,revision:prop.revision,items,nextCursor};
   }
+  // The desk lost its response. Return no order identifiers, command body,
+  // fingerprint, payment details or credentials, even to the original author.
+  deskReceipt(user,propertyId,key) {
+    if(typeof key!=='string'||!/^[a-zA-Z0-9_-]{8,100}$/.test(key)||
+        typeof propertyId!=='string'||!propertyId||propertyId.length>100)error(400,'input');
+    const row=this.db.prepare(`SELECT r.response FROM receipts r
+      JOIN users u ON u.id=r.user_id AND u.active=1
+      JOIN user_properties p ON p.user_id=u.id AND p.property_id=?
+      WHERE r.user_id=? AND r.request_key=?`).get(propertyId,user.id,key);
+    const result=row&&JSON.parse(row.response);
+    if(result?.propertyId!==propertyId||!Number.isSafeInteger(result.revision))return {saved:false};
+    return {saved:true,revision:result.revision};
+  }
   read(user) {
     const fresh=this.db.prepare('SELECT * FROM users WHERE id=? AND active=1').get(user.id);
     if(!fresh)error(401,'login_required');
@@ -1695,14 +1954,20 @@ export class Store {
     const roomViews=new Map();
     for(const id of ids){
       const row=this.db.prepare('SELECT * FROM properties WHERE id=?').get(id);
-      const body=upgradeCatalog(JSON.parse(row.body));
+      const body=propertyCatalog(row);
+      // Secondary booking references are a server-side duplicate guard, not
+      // contact details for a particular stay. Do not include them in /api/state.
+      for(const o of body.orders)if(o.external)delete o.external.parentReferences;
       const scope=this.roomTypeScope(fresh,id),view=roomScopeView(body,id,scope);
       if(view){
         roomViews.set(id,view);
         (result.roomScopeLimited??=[]).push(id);
         const slots=sharedOccupancy(body,view);
         (result.sharedOccupancy??=[]).push(...slots);
-        (result.sharedAvailability??=[]).push(...sharedAvailability(body,view,slots));
+        const variants=sharedRoomPlans(body,view,slots);
+        if(variants.length)(result.sharedRoomPlans??=[]).push(...variants);
+        const allSlots=slots.concat(variants.flatMap(p=>p.slots));
+        (result.sharedAvailability??=[]).push(...sharedAvailability(body,view,allSlots));
       }
       const allowed=allowedActionsByProperty[id];
 
@@ -1728,8 +1993,15 @@ export class Store {
           if(record)result[field].push(record);
         }
       }
+      // Dropping an out-of-scope definition must not make its code unique.
+      // Preserve just the constraints on visible plans, never hidden names,
+      // prices, room bindings or even the code of a malformed child.
+      const ratePlan=view&&createRatePlanReader(body,id);
+      const brokenLinks=view&&new Set(body.ratePlans.filter(p=>p.propertyId===id&&!p.archived&&
+        p.kind==='derived'&&!Array.isArray(p.roomTypeIds)).map(p=>p.parentCode));
       for(const field of ['ratePlans','rateCells','rateChanges','properties','resources','roomTypes','physicalRooms','reservations','orders','blocks']){
         for(const item of body[field]){
+          if(field==='rateChanges'&&!rateChangeInProperty(item,id))continue;
           if((field==='properties'?item.id:item.propertyId)!==id)continue;
           if(!view){result[field].push(item);continue;}
           switch(field){
@@ -1760,8 +2032,12 @@ export class Store {
               if(scope.has(item.after?.roomTypeId)&&(!item.before||scope.has(item.before.roomTypeId)))result.rateChanges.push(item);
               break;
             case 'ratePlans': {
+              if(!Array.isArray(item.roomTypeIds))break;
               const plan=view.history(item);if(plan?.roomTypeIds.length)
-                result.ratePlans.push({...plan,...(plan.roomTypeIds.length<item.roomTypeIds.length?{partialScope:true}:{})});
+                result.ratePlans.push({...plan,
+                  ...(plan.roomTypeIds.length<item.roomTypeIds.length?{partialScope:true}:{}),
+                  ...(ratePlan(item.code)===null?{codeConflict:true}:{}),
+                  ...(brokenLinks.has(item.code)?{linkedConflict:true}:{})});
               break;
             }
           }
@@ -1801,10 +2077,45 @@ export class Store {
     result.noticeRulesAudit=this.visibleNoticeRulesAudit(fresh);
     return result;
   }
+  // Check one chunk of the file's reference numbers under the same property
+  // grant and revision as import_batch. No new receipt, row or contact data.
+  checkImportReferences(user,input) {
+    const {propertyId,expectedRevision,rows}=input||{};
+    if(typeof propertyId!=='string'||!Number.isSafeInteger(expectedRevision)||expectedRevision<0||
+       !Array.isArray(rows)||!rows.length||rows.length>500)error(400,'input');
+    this.authorize(user,propertyId);
+    const fresh=this.db.prepare('SELECT id,role FROM users WHERE id=? AND active=1').get(user.id);
+    if(!fresh)error(401,'login_required');
+    if(this.roomTypeScope(fresh,propertyId))error(403,'room_type_scope');
+    if(!this.permissionsFor(fresh,propertyId).includes('business_date_init'))error(403,'forbidden');
+    const record=this.db.prepare('SELECT revision,body FROM properties WHERE id=?').get(propertyId);
+    if(!record||record.revision!==expectedRevision)error(409,'stale_revision');
+    const existing=new Map();
+    const add=(ref,source)=>{
+      if(!existing.has(ref))existing.set(ref,new Set());
+      existing.get(ref).add(source);
+    };
+    for(const o of JSON.parse(record.body).orders)if(o.propertyId===propertyId)
+      for(const ref of orderReferences(o))add(ref,referenceSource(o));
+    for(const item of rows){
+      if(!item||Object.keys(item).some(k=>!['row','source','channelOrderId'].includes(k))||
+         !Number.isSafeInteger(item.row)||item.row<2||typeof item.channelOrderId!=='string'||
+         !item.channelOrderId.trim()||item.channelOrderId.length>100)error(400,'input');
+      try{validSource(item.source);}catch{error(400,'input');}
+      const ref=item.channelOrderId.trim();
+      for(const source of existing.get(ref)||[])if(channelSourcesOverlap(source,item.source))
+        error(400,'import_row:'+item.row+':duplicate_channel');
+      add(ref,item.source);
+    }
+    return {checked:rows.length,revision:record.revision};
+  }
   command(user,{key,expectedRevision,command},{beforeApply}={}) {
     if(typeof key!=='string'||!/^[a-zA-Z0-9_-]{8,100}$/.test(key)||!command||typeof command!=='object'||Array.isArray(command)||
        !Number.isSafeInteger(expectedRevision)||expectedRevision<0)error(400,'input');
-    if (['create','edit','block','bulk_block','bulk_unblock'].includes(command.type)) {
+    // Multi-period closures have no outer start/end: apply() validates each
+    // exclusive range and the exact union in the same property transaction.
+    const multiple=command.type==='bulk_block'&&command.ranges!==undefined;
+    if (!multiple&&['create','edit','block','bulk_block','bulk_unblock'].includes(command.type)) {
       const {start,end}=command;
       const valid=value=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value+'T00:00:00Z'))&&new Date(Date.parse(value+'T00:00:00Z')).toISOString().slice(0,10)===value;
       if(!valid(start)||!valid(end)||end<=start||(Date.parse(end)-Date.parse(start))/86400000>366)error(400,'date_range');
@@ -1838,28 +2149,27 @@ export class Store {
       // Marking a notice read is personal housekeeping, not a property business command:
       // it is answered here so it never advances a revision someone else is working to.
       if(command.type==='notification_read')return this.readNotifications(rowUser,command,key,fingerprint);
-      // Deciding a booking request. Declining only records why, so it is answered here;
-      // accepting is rewritten into the reservation it becomes, so the guest's stay is
-      // taken through the same inventory, revision and audit rules as any other.
+      // A property override decides what this account may do here, not its account role.
+      const allowed=this.permissionsFor(rowUser,propertyId);
+      const scope=this.roomTypeScope(rowUser,propertyId);
+      // Declines have their own receipt path. Acceptance becomes a reservation
+      // only on first delivery, after checking the original decision envelope.
       if(command.type==='booking_request_decision'){
         requestRow=this.db.prepare('SELECT * FROM booking_requests WHERE id=?').get(command.requestId);
         if(!requestRow||requestRow.property_id!==propertyId)error(404,'not_found');
-        if(!this.permissionsFor(rowUser,propertyId).includes('booking_request_decision'))error(403,'forbidden');
-        if(!this.requestInRoomScope(this.roomTypeScope(rowUser,propertyId),requestRow))error(403,'room_type_scope');
+        if(!allowed.includes('booking_request_decision'))error(403,'forbidden');
+        if(!this.requestInRoomScope(scope,requestRow))error(403,'room_type_scope');
         if(command.decision==='decline')return this.decideBookingRequest(rowUser,command,key,fingerprint);
         if(command.decision!=='accept')error(400,'request_input');
-        // A withdrawn or already decided request must never become a second booking.
-        // The update at the end is guarded by status='pending', but by then an order
-        // would already exist, so the state has to be checked before rewriting it.
+        // The original booking ID also requires today's grant to create a reservation.
+        const prior=this.#replayReceipt(rowUser,key,fingerprint,allowed.includes('create_reservation'));
+        if(prior)return prior;
         if(requestRow.status!=='pending'||requestRow.withdrawn_at)error(409,'request_state');
         command=this.bookingRequestCommand(requestRow);
       }
-      // A property override decides what this account may do here, not its account role.
-      // The override may name a built-in role or one this property defined itself.
-      const allowed=this.permissionsFor(rowUser,propertyId);
-      const scope=this.roomTypeScope(rowUser,propertyId);
       if(scope&&(command.type==='corporate_topup'||command.type==='corporate_topup_refund'||
-        command.method==='corporate'&&['payment','quick_entry'].includes(command.type)))error(403,'room_type_scope');
+        command.method==='corporate'&&['payment','quick_entry'].includes(command.type)||
+        command.type==='payment'&&Array.isArray(command.lines)&&command.lines.some(line=>line?.method==='corporate')))error(403,'room_type_scope');
       if(scope&&(wholeDeskAction(command.type)||command.type==='commission_save'&&command.correction===true))error(403,'room_type_scope');
       if(smartLockActions.includes(command.type)&&this.propertyRole(rowUser,propertyId)!=='admin')error(403,'forbidden');
       const batchAdmin=['external_release','channel_source_save','message_draft_save','desk_setting_save','ical_import','ical_revoke','corporate_link','customer_link','meal_grant','meal_reverse','directory_entry_save','customer_tag_set','commission_close_month','notice_scope_save','commission_rate_save','listing_draft_save','booking_content_save'];
@@ -1872,16 +2182,22 @@ export class Store {
       // Rewriting nights already closed by a night audit stays an administrator-only override.
       if(command.auditOverride===true&&rowUser.role!=='admin')error(403,'forbidden');
       if(!allowed.includes(({channel_source_save:'display_preferences_save',message_draft_save:'room_type_save',desk_setting_save:'room_type_save',ical_import:'block',ical_revoke:'unblock',corporate_link:'room_type_save',desk_task_save:'memo_save',create_hourly:'create',customer_link:'room_type_save',quick_entry:'payment',cash_note:'payment',cash_note_void:'payment',invoice_issue:'payment',invoice_void:'settle_undo',night_audit_undo:'business_date_init',night_audit_batch:'night_audit',external_sync:'business_date_init',external_release:'business_date_init',import_batch:'business_date_init',import_rollback:'business_date_init',corporate_topup:'payment',corporate_topup_refund:'payment',tourism_tax_set:'payment',item_charge:'edit',housekeeping_task:'clean',reservation_failure_record:'create',meal_grant:'room_type_save',meal_redeem:'checkin',meal_reverse:'room_type_save',inspection_record:'clean',directory_entry_save:'room_type_save',customer_tag_set:'room_type_save',notice_scope_save:'notice_rule_save',commission_rate_save:'commission_close_month',listing_draft_save:'room_type_save',booking_content_save:'site_save',notice_send:'memo_save',notice_withdraw:'memo_save',undo_checkin:'checkin',undo_checkout:'checkout',restore_cancel:'cancel'})[command.type]||command.type)||command.type.startsWith('ar_')&&!allowed.includes('ar_report_view'))error(403,'forbidden');
-      const prior=this.db.prepare('SELECT * FROM receipts WHERE user_id=? AND request_key=?').get(user.id,key);
-      if(prior){if(prior.fingerprint!==fingerprint)error(409,'idempotency_mismatch');return {...JSON.parse(prior.response),replayed:true};}
-      // A request is decided once. Replaying the same key answers from the receipt above;
-      // a fresh attempt on one that is already answered is refused.
-      if(requestRow&&requestRow.status!=='pending')error(409,'request_state');
+      const prior=requestRow?null:this.#replayReceipt(rowUser,key,fingerprint);
+      if(prior)return prior;
       const row=this.db.prepare('SELECT * FROM properties WHERE id=?').get(propertyId);
       if(row.revision!==expectedRevision)error(409,'stale_revision');
+      if(command.type==='external_release'){
+        const reason=releaseBlock(this,propertyId,row.revision);
+        if(reason)error(409,reason);
+      }
       // Never accept browser-created timestamps, command IDs or an actor identity.
       const cmd={...command,id:randomUUID(),at:new Date().toISOString(),actor:rowUser.username};
-      const before=upgradeCatalog(JSON.parse(row.body));
+      const before=propertyCatalog(row);
+      if(scope&&cmd.type==='cancel'){
+        const visible=roomScopeView(before,propertyId,scope).orders;
+        if(!visible.has(cmd.orderId)||Array.isArray(cmd.orderIds)&&cmd.orderIds.some(id=>!visible.has(id)))
+          error(403,'room_type_scope');
+      }
 
       if(scope&&cmd.type==='meal_redeem'){
         // Redemption appends a history event without changing the stay. Resolve
@@ -1914,6 +2230,14 @@ export class Store {
         if(!note?.resourceId||!before.resources.some(r=>r.propertyId===propertyId&&r.id===note.resourceId&&scope.has(r.roomTypeId)))
           error(403,'room_type_scope');
       }
+      // A room type's default may be shared. Editing weekday prices changes
+      // the whole plan, even if the form only names one of its room types.
+      if(scope&&cmd.type==='room_type_save'&&cmd.roomTypeId&&
+         (cmd.defaultRate!==undefined||cmd.weekdayRates!==undefined)){
+        const type=before.roomTypes.find(t=>t.propertyId===propertyId&&t.id===cmd.roomTypeId);
+        const plan=activeDefaultPlan(before,propertyId,type);
+        if(plan?.roomTypeIds.some(id=>!scope.has(id)))error(403,'room_type_scope');
+      }
       if(scope&&['rates_bulk_update','rate_plan_save','rate_plan_update','rate_plan_archive'].includes(cmd.type)){
         const ids=Array.isArray(cmd.roomTypeIds)?[...cmd.roomTypeIds]:[];
         if(cmd.type==='rates_bulk_update'&&Array.isArray(cmd.targets)){
@@ -1921,13 +2245,22 @@ export class Store {
         }
         if(['rate_plan_update','rate_plan_archive'].includes(cmd.type)){
           const plan=before.ratePlans?.find(p=>p.propertyId===propertyId&&p.code===cmd.planCode);
+          if(plan&&(!Array.isArray(plan.roomTypeIds)||!plan.roomTypeIds.length))error(403,'room_type_scope');
           ids.push(...(plan?.roomTypeIds||[]));
         }
         if(ids.some(id=>!scope.has(id)))error(403,'room_type_scope');
       }
       let next;
       if(beforeApply)beforeApply(before);
-      try{ next=apply(before,cmd); }
+      try{
+        next=apply(before,cmd);
+        // The legacy single-room form does not pass through create_reservation.
+        if(cmd.type==='create'){
+          const proposed=next.orders.filter(o=>o.propertyId===propertyId&&o.id===cmd.id);
+          const guarded=withOverdueHolds(next,propertyId,proposed,before.businessDate||cmd.date||localDay(cmd.at));
+          if(guarded!==next)preview(guarded,propertyId);
+        }
+      }
       catch(e){ if(e instanceof InventoryConflict)error(409,'inventory_conflict');error(400,e.message||'input'); }
       // 角色房型范围: a limited role may only change stays, rooms, holds and room types of its own room types.
       if(scope){
@@ -1937,7 +2270,7 @@ export class Store {
         if(cmd.roomTypeId)target.add(cmd.roomTypeId);
         if([...target].some(id=>id&&!scope.has(id)))error(403,'room_type_scope');
       }
-      this.checkin.onOrderChange(before,next);
+      this.checkin.onOrderChange(before,next,rowUser);
       // Database occupancy constraints include internal, unassigned reservations.
       this.db.prepare('DELETE FROM claims WHERE property_id=?').run(propertyId);
       const insert=this.db.prepare('INSERT INTO claims VALUES(?,?,?,?)');
@@ -1955,6 +2288,7 @@ export class Store {
       }
       const revision=row.revision+1;
       const localAudit=next.audit[0];
+      const cancelled=cmd.type==='cancel'&&cmd.orderIds?next.audit.slice(0,cmd.orderIds.length):null;
       next.audit=[]; // Durable audit is stored separately, never trusted from the browser.
       this.db.prepare('UPDATE properties SET revision=?,body=? WHERE id=?').run(revision,JSON.stringify(next),propertyId);
       this.checkin.syncSmartLocks(propertyId);
@@ -1963,13 +2297,15 @@ export class Store {
         body.resources.find(r=>r.id===(cmd.resourceId||cmd.id));
       const created=cmd.type==='create_reservation'?next.reservations.find(r=>r.id===cmd.id):null;
       const summary={postingBusinessDate:next.businessDate||null,operationsChange:localAudit.operationsChange,completionChange:localAudit.completionChange,...(created?{reservationId:cmd.id,stayIds:created.stayIds}:{}),
+        ...(cmd.type==='external_release'?{provider:cmd.provider,released:localAudit.released}:{}),
         ...(cmd.bookingRequestId?{bookingRequestId:cmd.bookingRequestId}:{}),
         // A purge is destructive, so the audit keeps what was removed: which stays, whose
         // names, which nights and what state they were in. The orders themselves are gone.
         ...(cmd.type==='purge_test_orders'?{purged:before.orders.filter(o=>!next.orders.some(n=>n.id===o.id))
           .map(o=>({id:o.id,guest:o.guest,start:o.start,end:o.end,status:o.status,reservationId:o.reservationId||null})),
           prefix:typeof cmd.prefix==='string'?cmd.prefix:null}:{}),orderId:['create','create_hourly'].includes(cmd.type)?cmd.id:cmd.orderId||null,
-        ...(stayTypes.includes(cmd.type)?{stayChange:{before:staySnapshot(before,cmd.orderId),after:staySnapshot(next,cmd.orderId),reason:typeof cmd.reason==='string'?cmd.reason.trim():null}}:{}),
+        ...(cmd.type==='assign'?{stayChange:localAudit.stayChange}:stayTypes.includes(cmd.type)?
+          {stayChange:{before:staySnapshot(before,cmd.orderId),after:staySnapshot(next,cmd.orderId),reason:typeof cmd.reason==='string'?cmd.reason.trim():null}}:{}),
         ...(cmd.type==='create'?{stayChange:{before:null,after:staySnapshot(next,cmd.id),reason:null}}:{}),resourceId:cmd.resourceId||null,
         ...(cmd.roomTypeId?{roomTypeId:cmd.roomTypeId}:{}),
         ...(cmd.physicalRoomId?{physicalRoomId:cmd.physicalRoomId}:{}),
@@ -1983,7 +2319,8 @@ export class Store {
         ...(['directory_entry_save','customer_tag_set'].includes(cmd.type)?{directoryChange:localAudit.directoryChange}:{}),
         ...(localAudit?.deskChange?{deskChange:localAudit.deskChange}:{}),
         ...(cmd.type==='memo_save'?{memoChange:localAudit.memoChange}:{}),
-        ...(cmd.type==='payment'?{kind:cmd.kind,amount:cmd.amount,method:cmd.method}:{}),
+        ...(cmd.type==='payment'?(cmd.lines?{cashierBatchId:cmd.id,lines:localAudit.lines}:
+          {kind:cmd.kind,amount:cmd.amount,method:cmd.method}):{}),
         ...(cmd.type.startsWith('ar_')?{arEventId:cmd.id}:{}),
         ...(cmd.type==='shift_mode_save'?{handoverMode:cmd.mode}:{}),
         ...(cmd.type==='night_audit_handle_all'?{handledAuditOrders:localAudit?.handledAuditOrders}:{}),
@@ -2002,7 +2339,16 @@ export class Store {
         // durable audit keeps the figures and the reason. It never carries a guest name.
         ...(cmd.type==='shift_handover'&&cmd.countedCash!==undefined?{handoverCash:{counted:cmd.countedCash,expected:next.handovers.find(h=>h.id===cmd.id)?.cashCount?.expected??null}}:{}),
         ...(cmd.type==='cash_variance_approve'?{handoverId:cmd.handoverId,variance:next.handovers.find(h=>h.id===cmd.handoverId)?.cashCount?.variance??null,reason:cmd.reason}:{})};
-      this.db.prepare('INSERT INTO audit VALUES(?,?,?,?,?,?,?)').run(cmd.id,propertyId,user.id,cmd.type,cmd.at,revision,JSON.stringify(summary));
+      const insertAudit=this.db.prepare('INSERT INTO audit VALUES(?,?,?,?,?,?,?)');
+      if(cancelled){
+        // Newest-first reads use (at, rowid). Insert the first selected stay
+        // last to match the local reducer. Never expose the other rooms here.
+        for(const event of cancelled.reverse()){
+          const {orderId,stayChange,postingBusinessDate,cancelBatchId}=event;
+          insertAudit.run(event.id,propertyId,user.id,cmd.type,cmd.at,revision,
+            JSON.stringify({postingBusinessDate,orderId,stayChange,cancelBatchId,fields:summary.fields}));
+        }
+      }else insertAudit.run(cmd.id,propertyId,user.id,cmd.type,cmd.at,revision,JSON.stringify(summary));
       if(requestRow){
         const stayIds=created?.stayIds||[];
         this.db.prepare(`UPDATE booking_requests SET status='accepted',decided_at=?,decided_by=?,reservation_id=?,order_id=? WHERE id=? AND status='pending'`)

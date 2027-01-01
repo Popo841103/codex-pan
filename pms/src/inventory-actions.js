@@ -36,7 +36,7 @@ export function changeOrderBox(state, command, preview) {
     order.resourceId = null;
     delete order.roomSegments;
   }
-  const plan = preview(state, command.propertyId); // entire batch must be feasible
+  const plan = preview(state, command.propertyId, boxing ? [] : orders); // entire batch must be feasible
   if (!boxing && command.autoAssign) for (const order of orders) {
     order.resourceId = plan.find(p => p.demandId === order.id).resourceId;
   }
@@ -59,8 +59,10 @@ export function roomStatusRows(before,after,command){
   };
   if(type==='clean'||type==='bulk_clean')return selected.map(r=>row(r,type==='clean'?'clean':command.cleaning));
   if(type==='block'||type==='bulk_block'){
-    const block=after.blocks.find(b=>b.id===command.id&&b.propertyId===propertyId);
-    return block?hits(selected,block).map(r=>row(r,blockType(block)==='out_of_service'?'out_of_service':'blocked',block.start,block.end,block.reason||'')):[];
+    // A single command can append several non-contiguous closures. Only
+    // include periods created here, never a gap or an older overlapping hold.
+    return after.blocks.slice(before.blocks.length).filter(b=>b.propertyId===propertyId).flatMap(block=>
+      hits(selected,block).map(r=>row(r,blockType(block)==='out_of_service'?'out_of_service':'blocked',block.start,block.end,block.reason||'')));
   }
   if(type==='unblock'){
     const block=before.blocks.find(b=>b.id===command.blockId&&b.propertyId===propertyId);

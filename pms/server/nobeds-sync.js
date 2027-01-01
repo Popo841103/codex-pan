@@ -8,6 +8,7 @@ export function ensureNobedsTable(db) {
   )`);
   // OTA 聊天：Nobeds 酒店编号（从订单里读到）、是否允许从 JOVIAN 回复、最近一次收件结果。
   const cols = db.prepare('PRAGMA table_info(nobeds_config)').all().map(c => c.name);
+  if (!cols.includes('mapping_pending')) db.exec('ALTER TABLE nobeds_config ADD COLUMN mapping_pending INTEGER NOT NULL DEFAULT 0');
   if (!cols.includes('hotel_id')) db.exec('ALTER TABLE nobeds_config ADD COLUMN hotel_id INTEGER');
   if (!cols.includes('messages_send')) db.exec('ALTER TABLE nobeds_config ADD COLUMN messages_send INTEGER NOT NULL DEFAULT 0');
   if (!cols.includes('inbox_report')) db.exec('ALTER TABLE nobeds_config ADD COLUMN inbox_report TEXT');
@@ -17,12 +18,12 @@ export function ensureNobedsTable(db) {
 export function nobedsMessagingConfig(store, propertyId) {
   if (!store.integrationKey) return null;
   const row = config(store, propertyId);
-  if (!row || !row.hotel_id) return null;
+  if (!row || row.mapping_pending || !row.hotel_id) return null;
   return { hotelId: row.hotel_id, token: open(store.integrationKey, row.sealed_token, aad(propertyId)), channels: ['booking', 'airbnb'], sendEnabled: row.messages_send === 1 };
 }
 export function nobedsToken(store, propertyId) {
   const row = config(store, propertyId);
-  if (!row || !store.integrationKey) return null;
+  if (!row || row.mapping_pending || !store.integrationKey) return null;
   return open(store.integrationKey, row.sealed_token, aad(propertyId));
 }
 
@@ -42,6 +43,7 @@ export function nobedsStatus(store, user, propertyId) {
   const row = config(store, propertyId);
   return row ? {
     configured: true, updatedAt: row.updated_at,
+    ...(row.mapping_pending ? { mappingPending:true } : {}),
     lastReport: row.last_report ? JSON.parse(row.last_report) : null,
     messages: { hotelId: row.hotel_id ?? null, sendEnabled: row.messages_send === 1, lastInbox: row.inbox_report ? JSON.parse(row.inbox_report) : null },
   } : { configured: false };
@@ -51,7 +53,9 @@ export function nobedsStatus(store, user, propertyId) {
 export function setNobedsMessagesSend(store, user, { propertyId, enabled } = {}) {
   requireAdmin(store, user, propertyId);
   if (typeof enabled !== 'boolean') throw new ServiceError(400, 'input');
-  if (!config(store, propertyId)) throw new ServiceError(404, 'not_configured');
+  const row = config(store, propertyId);
+  if (!row) throw new ServiceError(404, 'not_configured');
+  if (enabled && row.mapping_pending) throw new ServiceError(409, 'nobeds_map_pending');
   store.db.prepare('UPDATE nobeds_config SET messages_send=? WHERE property_id=?').run(enabled ? 1 : 0, propertyId);
   return nobedsStatus(store, user, propertyId);
 }
@@ -70,6 +74,20 @@ export function nobedsChannelStatus(store, user, propertyId) {
   return { state, checkedAt: report.at, ota: otaSummary(report) };
 }
 
+// A changed mapping or account cannot inherit a previous outbound run.
+// Run inside the caller's transaction. Older installations may not yet have
+// the optional orders and push tables. Keep the original reports and receipts.
+export function invalidateNobedsMapping(store, propertyId) {
+  const fields = new Set(store.db.prepare('PRAGMA table_info(nobeds_config)').all().map(c => c.name));
+  if (fields.has('push_enabled'))
+    store.db.prepare('UPDATE nobeds_config SET push_enabled=0 WHERE property_id=? AND push_enabled=1').run(propertyId);
+  if (fields.has('push_epoch'))
+    store.db.prepare('UPDATE nobeds_config SET push_epoch=push_epoch+1 WHERE property_id=?').run(propertyId);
+  if (fields.has('orders_report'))
+    store.db.prepare(`UPDATE nobeds_config SET orders_report=json_set(orders_report,'$.mappingChanged',json('true'))
+      WHERE property_id=? AND orders_report IS NOT NULL AND json_valid(orders_report)`).run(propertyId);
+}
+
 export function saveNobedsConfig(store, user, { propertyId, token = '' }) {
   requireAdmin(store, user, propertyId);
   if (typeof token !== 'string' || (token !== '' && (token.length < 8 || token.length > 300 || /[^A-Za-z0-9_~.-]/.test(token)))) {
@@ -81,11 +99,26 @@ export function saveNobedsConfig(store, user, { propertyId, token = '' }) {
     return status;
   }
   if (!store.integrationKey) throw new ServiceError(503, 'integration_key_missing');
-  store.db.prepare(`INSERT INTO nobeds_config(property_id,sealed_token,updated_at) VALUES(?,?,?)
-    ON CONFLICT(property_id) DO UPDATE SET sealed_token=excluded.sealed_token,
-      updated_at=excluded.updated_at,last_report=NULL`)
-    .run(propertyId, seal(store.integrationKey, token, aad(propertyId)), new Date().toISOString());
-  return nobedsStatus(store, user, propertyId);
+  return store.transaction(() => {
+    const previous = config(store, propertyId);
+    const sealed = seal(store.integrationKey, token, aad(propertyId));
+    const at = new Date(Math.max(Date.now(),(Date.parse(previous?.updated_at)||0)+1)).toISOString();
+    if (!previous) {
+      store.db.prepare('INSERT INTO nobeds_config(property_id,sealed_token,updated_at) VALUES(?,?,?)')
+        .run(propertyId, sealed, at);
+    } else {
+      // Every explicit replacement needs a fresh review. Do not match a new
+      // account to the old hotel's chat ID, or automatically resume imports.
+      store.db.prepare(`UPDATE nobeds_config SET sealed_token=?,updated_at=?,last_report=NULL,
+        mapping_pending=1,messages_send=0,hotel_id=NULL WHERE property_id=?`).run(sealed, at, propertyId);
+      if(Object.hasOwn(previous,'orders_epoch'))
+        store.db.prepare('UPDATE nobeds_config SET orders_epoch=orders_epoch+1 WHERE property_id=?').run(propertyId);
+      if (Object.hasOwn(previous,'orders_enabled'))
+        store.db.prepare('UPDATE nobeds_config SET orders_enabled=0,sync_user_id=NULL WHERE property_id=?').run(propertyId);
+      invalidateNobedsMapping(store, propertyId);
+    }
+    return nobedsStatus(store, user, propertyId);
+  });
 }
 
 const routes = ['status', 'rentals', 'bookings'];

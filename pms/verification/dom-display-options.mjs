@@ -17,8 +17,11 @@ const day='2028-02-29',next='2028-03-01',propertyId='TEST-KL',key='cohub-pms-dem
 const state=apply(seed(),{type:'create',propertyId,id:'synthetic',date:day,at:day+'T00:00:00Z',guest:'TEST A',
   productId:'room',resourceId:'TEST-KL-R1',gender:'any',start:day,end:'2028-03-02',nightly:10000});
 state.orders[0].occupants=[{name:' '},{name:'TEST <West>'}];
-const fixture=apply(state,{type:'create',propertyId,id:'overlap',at:'2028-02-26T01:00:00Z',date:day,guest:'TEST B',
+const first=apply(state,{type:'create',propertyId,id:'overlap',at:'2028-02-26T01:00:00Z',date:day,guest:'TEST B',
   productId:'room',gender:'any',resourceId:'TEST-KL-R2',start:next,end:'2028-03-02',nightly:1000});
+const fixture=apply(first,{type:'create',propertyId:'TEST-PG',id:'pg-only',at:'2028-02-26T01:00:00Z',date:day,guest:'PG ONLY',
+  productId:'room',gender:'any',resourceId:'TEST-PG-R1',start:day,end:next,nightly:1000});
+fixture.businessDates={'TEST-KL':'2028-02-25','TEST-PG':'2028-02-26'};
 localStorage.setItem(key,JSON.stringify(fixture));
 localStorage.setItem('jovian.calendarScheme','channelOnly');
 const original=globalThis.fetch;
@@ -85,7 +88,48 @@ try{
   assert.equal(get(field('scheme')).value,'status');
   assert.equal(get(field('dailyGroup')).value,'room');
   assert.equal(get(field('occupants')).checked,true);click('[data-display-cancel]');
+  // A date jump and a customer search must never hide the next property's stays.
+  click('#global-nav [data-view=customers]');set('#customer-query','TEST A');
+  click('#global-nav [data-view=calendar]');
+  set('#calendar-date','2029-07-10');click('[data-collapse-rooms]');
+  assert(get('.collapsed-calendar-group'));
+  set('#property','TEST-PG');click('#global-nav [data-view=customers]');
+  assert.equal(get('#customer-query').value,'','search from previous hotel');
+  assert(get('.directory-panel').textContent.includes('PG ONLY'));
+  click('#global-nav [data-view=calendar]');
+  assert.equal(get('#date').value,day);
+  assert(get('#staff-context').textContent.includes('2028-02-26'));
+  assert.equal(get('#calendar-date').value,'2028-02-27','window follows test date, not business date');
+  assert(!document.querySelector('.collapsed-calendar-group'));
+  assert(get('[data-id=pg-only].calendar-booking'));
+  // Simulate keyboard selection and hotel change with no outside pointerdown.
+  click('[data-cell="TEST-PG-R2"][data-day="'+day+'"]');
+  assert(get('#cell-popover'));
+  set('#property','TEST-KL');
+  assert(!document.querySelector('#cell-popover'),'previous hotel range still actionable');
+  for(const [lang,label] of [['en','Default view'],['ms','Paparan lalai'],['zh','默认视图']]){
+    set('#language',lang);click('#global-nav [data-view=calendar]');display();
+    const control=get(field('defaultView'));
+    assert(control.closest('label').textContent.includes(label));
+    assert.deepEqual([...control.options].map(o=>o.value),['calendar','dailyStays']);
+    assert.equal(control.value,'calendar');set(field('defaultView'),'dailyStays');click('[data-display-cancel]');
+  }
+  display();set(field('defaultView'),'dailyStays');click('#display-form .primary');
+  assert(get(stay),'saving a preference should not navigate away');
+  click('#global-nav [data-view=home]');click('#global-nav [data-view=dailyStays]');
+  assert(get('[data-daily-stays]'));click('#nav [data-view=calendar]');assert(get(stay));
+  click('#global-nav [data-view=home]');click('[data-home=calendar]');assert(get(stay));
+  set('#property','TEST-PG');click('#global-nav [data-view=calendar]');
+  assert(get('[data-id=pg-only].calendar-booking'));
+  click('#global-nav [data-view=home]');click('[data-home=overview]');assert(get('[data-daily-stays]'));
+  click('#choose-property');click('[data-property="TEST-KL"]');click('#global-nav [data-view=dailyStays]');
+  assert(get('[data-daily-stays]'));
+  set('[data-daily-query] [name=query]','West');get('[data-daily-query]').requestSubmit();
+  display();assert.equal(get(field('defaultView')).value,'dailyStays');
+  set(field('defaultView'),'calendar');click('#display-form .primary');
+  assert.equal(get('[data-daily-query] [name=query]').value,'West');
+  click('#global-nav [data-view=calendar]');assert(get(stay));
   assert.deepEqual(JSON.parse(localStorage.getItem(key)).orders,JSON.parse(JSON.stringify(fixture.orders)));
   assert.deepEqual(errors.map(e=>e.message),[]);
-  console.log('Calendar display, localized forms, occupant labels, conflict preview and cancellation passed');
+  console.log('Calendar display, per-hotel default views, search isolation, localized forms, occupant labels, conflict preview and cancellation passed');
 }finally{globalThis.fetch=original;w.close();}

@@ -6,7 +6,7 @@ import {isIP,SocketAddress} from 'node:net';
 import {CheckinError} from './self-checkin.js';
 import {nobedsChannelStatus,nobedsStatus,saveNobedsConfig,runNobedsDryRun,setNobedsMessagesSend} from './nobeds-sync.js';
 import {runNobedsInbox} from './nobeds-inbox.js';
-import {nobedsOrdersStatus,saveNobedsRoomMap,setNobedsOrdersEnabled,runNobedsOrders} from './nobeds-orders-sync.js';
+import {nobedsOrdersStatus,nobedsReviewPage,saveNobedsRoomMap,setNobedsOrdersEnabled,runNobedsOrders} from './nobeds-orders-sync.js';
 import {nobedsPushStatus,saveNobedsPush,runNobedsPush} from './nobeds-push.js';
 import {mailStatus,saveMailConfig,setMailSend,runMailInbox} from './mail-inbox.js';
 import {MessagingError} from './nobeds-messages.js';
@@ -36,7 +36,7 @@ const siteCopy = {
     badGuests:'\u4eba\u6570\u9700\u4e3a1\u81f320\u4e4b\u95f4\u7684\u6574\u6570\u3002',
     disclaimer:'\u672c\u9875\u9762\u4ec5\u5c55\u793a\u623f\u578b\u4e0e\u53ef\u8ba2\u60c5\u51b5\uff0c\u4e0d\u63d0\u4f9b\u5728\u7ebf\u652f\u4ed8\u6216\u5373\u65f6\u786e\u8ba4\uff1b\u9884\u8ba2\u9700\u8054\u7cfb\u95e8\u5e97\u786e\u8ba4\u540e\u751f\u6548\u3002',
     updated:'\u6700\u8fd1\u66f4\u65b0',
-    requestForm:'\u9884\u8ba2\u8bf7\u6c42',requestFormNote:'\u6bcf\u4efd\u8bf7\u6c42\u53ef\u8ba2 1 \u81f3 8 \u95f4\u540c\u578b\u623f\uff1b\u4eba\u6570\u6309\u6bcf\u95f4\u8ba1\u3002\u63d0\u4ea4\u540e\u7531\u95e8\u5e97\u4eba\u5de5\u786e\u8ba4\uff0c\u4e0d\u4f1a\u5373\u65f6\u786e\u8ba4\u6216\u6263\u6b3e\u3002',
+    requestForm:'\u9884\u8ba2\u8bf7\u6c42',requestFormNote:'每份请求合计可选 1 至 8 间，可选不同房型。人数按每间计。提交后由门店人工确认，不会即时确认或扣款。',
     yourName:'\u60a8\u7684\u59d3\u540d',promoLabel:'\u4fc3\u9500\u7801\uff08\u9009\u586b\uff09',badPromo:'\u4fc3\u9500\u7801\u65e0\u6548\u3001\u5df2\u8fc7\u671f\u6216\u4e0d\u9002\u7528\u4e8e\u6240\u9009\u65e5\u671f / \u623f\u578b\u3002',yourContact:'\u8054\u7cfb\u65b9\u5f0f\uff08\u90ae\u7bb1\u6216\u7535\u8bdd\uff09',requestNotes:'\u5907\u6ce8\uff08\u9009\u586b\uff09',
     requestButton:'\u63d0\u4ea4\u9884\u8ba2\u8bf7\u6c42',requestReceived:'\u5df2\u6536\u5230\u60a8\u7684\u8bf7\u6c42',
     requestReference:'\u8bf7\u6c42\u7f16\u53f7',requestReceivedNote:'\u8fd9\u4e0d\u662f\u786e\u8ba4\uff0c\u4e5f\u672a\u6263\u6b3e\uff1b\u95e8\u5e97\u786e\u8ba4\u540e\u4f1a\u901a\u8fc7\u60a8\u7559\u4e0b\u7684\u65b9\u5f0f\u8054\u7cfb\u60a8\u3002',
@@ -50,21 +50,21 @@ const siteCopy = {
     badGuests:'Guests must be a whole number between 1 and 20.',
     disclaimer:'This page only shows room types and availability. It takes no online payment and gives no instant confirmation; a booking takes effect once the property confirms it.',
     updated:'Last updated',
-    requestForm:'Booking request',requestFormNote:'One request can cover up to eight rooms of the same type; the guest count is per room. The property confirms it by hand, so nothing is confirmed or charged straight away.',
+    requestForm:'Booking request',requestFormNote:'Choose up to eight rooms in total, including different room types. Guest counts are per room. The property confirms requests manually. Sending a request does not confirm a booking or take payment.',
     yourName:'Your name',promoLabel:'Promo code (optional)',badPromo:'That promo code is not valid, has expired or does not apply to these dates or this room type.',yourContact:'How to reach you (email or phone)',requestNotes:'Notes (optional)',
     requestButton:'Send booking request',requestReceived:'Your request has been received',
     requestReference:'Reference',requestReceivedNote:'This is not a confirmation and nothing has been charged. The property will reach you on the details you left once it confirms the request.',
     requestFailed:'The request could not be sent',requestMissing:'Please give your name and a way to contact you.',
     requestUnknown:'That room type can no longer be requested, so please search again.',requestBusy:'Too many requests were sent, so please try again shortly.',rooms:'Rooms',badRooms:'Rooms must be between 1 and 8 and no more than the number available.',manageTitle:'Check my booking request',manageNote:'Enter the reference you were given and the exact contact details you left with it to see what happened to your request. While it is still waiting you can withdraw it. A reference is not a password, so keep it to yourself.',manageRef:'Reference',manageContact:'Contact used when requesting',manageLookup:'Check status',manageWithdraw:'Withdraw request',manageNotFound:'No matching request was found. Check that the reference and contact details match exactly.',manageBusy:'Too many lookups were made, so please try again shortly.',managePending:'Waiting for the property',manageAccepted:'The property accepted it and created a booking',manageDeclined:'The property could not accept this request',manageWithdrawn:'You withdrew this request, so the property will not arrange a room for it.',manageCannot:'This request has already been dealt with and cannot be withdrawn.',manageCanWithdraw:'To withdraw it, use the Withdraw request button in the form above.',manageDates:'Check-in / check-out',manageDecisionNote:'Note from the property'},
   ms:{checkIn:'Daftar masuk',checkOut:'Daftar keluar',guests:'Bilangan tetamu',search:'Semak ketersediaan',availability:'Jenis bilik tersedia',
-    available:'tersedia',soldOut:'Habiskan dijual',fromPerNight:'dari',stayTotal:'Jumlah',nights:'malam',
+    available:'tersedia',soldOut:'Habis dijual',fromPerNight:'dari',stayTotal:'Jumlah',nights:'malam',
     noPrice:'Tiada harga diterbitkan',noPriceNote:'Jenis bilik ini tiada harga yang diterbitkan untuk tarikh dipilih. Sila hubungi hartanah.',
     fits:'muat',tooSmall:'Terlalu ramai tetamu',contact:'Hubungi',language:'Bahasa',noRooms:'Hartanah ini belum menerbitkan jenis bilik yang boleh ditempah.',
     unavailable:'Ketersediaan tidak dapat disahkan buat masa ini. Sila hubungi hartanah.',badDates:'Pilih tarikh daftar masuk dan keluar yang sah (keluar selepas masuk, sehingga 31 malam).',
     badGuests:'Bilangan tetamu mesti nombor bulat antara 1 dan 20.',
     disclaimer:'Halaman ini hanya memaparkan jenis bilik dan ketersediaan. Tiada pembayaran dalam talian dan tiada pengesahan segera; tempahan berkuat kuasa selepas hartanah mengesahkannya.',
     updated:'Dikemas kini',
-    requestForm:'Permintaan tempahan',requestFormNote:'Satu permintaan boleh meliputi sehingga lapan bilik jenis sama; bilangan tetamu adalah bagi setiap bilik. Hartanah mengesahkannya secara manual, jadi tiada apa disahkan atau dikenakan bayaran serta-merta.',
+    requestForm:'Permintaan tempahan',requestFormNote:'Pilih sehingga lapan bilik secara keseluruhan, termasuk jenis bilik yang berbeza. Bilangan tetamu dikira bagi setiap bilik. Pihak penginapan akan menyemak permintaan sebelum pengesahan. Tiada bayaran semasa permintaan dihantar.',
     yourName:'Nama anda',promoLabel:'Kod promosi (pilihan)',badPromo:'Kod promosi tidak sah, tamat tempoh atau tidak sesuai untuk tarikh / jenis bilik ini.',yourContact:'Cara hubungi anda (e-mel atau telefon)',requestNotes:'Nota (pilihan)',
     requestButton:'Hantar permintaan tempahan',requestReceived:'Permintaan anda telah diterima',
     requestReference:'Rujukan',requestReceivedNote:'Ini bukan pengesahan dan tiada bayaran dikenakan. Hartanah akan menghubungi anda melalui butiran yang anda tinggalkan setelah permintaan disahkan.',
@@ -96,6 +96,16 @@ export function renderPropertySite({ site, availability, language, requested, er
   const honey=`<div class="hp" aria-hidden="true"><label>Company <input name="company" tabindex="-1" autocomplete="off"></label></div>`;
   // A request is all this page can honestly take: the guest asks, the property decides,
   // and nothing here charges, holds or confirms a stay.
+  const sharedInventory=({
+    zh:'不同房型可能共用房间或床位，可订数不能直接相加。每次合计最多选 8 个，提交时会核对组合。',
+    en:'Room types may share rooms or beds. Their available counts may overlap. Select up to 8 in total. We check the combination when you submit.',
+    ms:'Jenis bilik mungkin berkongsi bilik atau katil. Bilangan yang tersedia mungkin bertindih. Pilih sehingga 8 secara keseluruhan. Gabungan akan disemak semasa penghantaran.'
+  })[language];
+  const selectable=(availability?.roomTypes||[]).filter(r=>r.fitsGuests&&!r.unknown&&r.available>0);
+  // Compare against the server's current quote. Never take prices from the form.
+  const quoteInputs=selectable.length&&selectable.every(r=>r.quoteTag)
+    ?'<input type="hidden" name="quoteVersion" value="1">'+selectable.map(r=>
+      `<input type="hidden" name="quote_${escapeHtml(r.id)}" value="${escapeHtml(r.quoteTag)}">`).join(''):'';
   const requestForm=type=>{
     if(!availability||type.unknown||type.available===0||!type.fitsGuests)return '';
     const maxRooms=Math.min(8,Number(type.available)||0);
@@ -108,10 +118,12 @@ export function renderPropertySite({ site, availability, language, requested, er
      <input type="hidden" name="to" value="${escapeHtml(q.to||'')}">
      <input type="hidden" name="guests" value="${escapeHtml(q.guests||'1')}">
      <input type="hidden" name="roomType" value="${escapeHtml(type.id)}">
+     ${quoteInputs}
      ${roomsField}
      <details data-multi-room-request><summary>${escapeHtml(({zh:'同一请求增加其他房型（勾选启用）',en:'Add other room types in this request (enable below)',ms:'Tambah jenis bilik dalam permintaan ini (aktifkan di bawah)'}[language]))}</summary>
+     <p class="muted" data-shared-inventory>${escapeHtml(sharedInventory)}</p>
      <label><input type="checkbox" name="multi" value="1">${escapeHtml(({zh:'使用下方房型数量（上方数量不采用）',en:'Use quantities below (replaces quantity above)',ms:'Guna kuantiti di bawah (ganti kuantiti di atas)'}[language]))}</label>
-     ${availability.roomTypes.filter(r=>r.fitsGuests&&!r.unknown&&r.available>0).map(r=>`<label>${escapeHtml(siteText(r.names,language)||r.id)} <input type="number" name="select_${escapeHtml(r.id)}" min="0" max="${Math.min(8,r.available)}" value="${r.id===type.id?1:0}"></label>`).join('')}
+     ${selectable.map(r=>`<label>${escapeHtml(siteText(r.names,language)||r.id)} <input type="number" name="select_${escapeHtml(r.id)}" min="0" max="${Math.min(8,r.available)}" value="${r.id===type.id?1:0}"></label>`).join('')}
      </details>
      <label>${escapeHtml(c.yourName)} <input name="name" maxlength="100" required></label>
      <label>${escapeHtml(c.yourContact)} <input name="contact" maxlength="254" required></label>
@@ -124,9 +136,18 @@ export function renderPropertySite({ site, availability, language, requested, er
   // Only a reference the server itself issued is echoed back, so nothing typed into the
   // address bar can be made to look like a confirmation.
   const reference=/^[0-9A-F]{8}$/.test(String(sent||''))?String(sent):null;
-  const failed=requestError==='date_range'?c.badDates:requestError==='guest_count'?c.badGuests:
+  const amountMessage=({zh:'单间住宿总额超出限额，请调整日期或使用适用的优惠码。',
+    en:'The total per room exceeds the limit. Change the dates or use an eligible promo code.',
+    ms:'Jumlah bagi setiap bilik melebihi had. Ubah tarikh atau gunakan kod promosi yang layak.'})[language];
+  const closedArrival=({zh:'该入住日已停止接受预订，请选择更晚的日期。',
+    en:'This check-in date is closed. Choose a later date.',
+    ms:'Tempahan untuk tarikh daftar masuk ini telah ditutup. Pilih tarikh yang lebih lewat.'})[language];
+  const changedQuote=({zh:'报价已更新，本次请求未提交。请核对最新房价和可订情况后重新提交。',
+    en:'The quote has changed. No request was sent. Review the current rates and availability before resubmitting.',
+    ms:'Sebut harga telah berubah. Permintaan belum dihantar. Semak kadar dan ketersediaan terkini sebelum menghantar semula.'})[language];
+  const failed=requestError==='quote_changed'?changedQuote:requestError==='audited'?closedArrival:requestError==='amount'?amountMessage:requestError==='date_range'?c.badDates:requestError==='guest_count'?c.badGuests:
     ['guest_name','contact'].includes(requestError)?c.requestMissing:requestError==='site_input'?c.requestUnknown:
-    requestError==='room_count'?c.badRooms:requestError==='rate_limited'?c.requestBusy:requestError==='promo_code'?c.badPromo:null;
+    requestError==='room_count'?c.badRooms+' '+sharedInventory:requestError==='rate_limited'?c.requestBusy:requestError==='promo_code'?c.badPromo:null;
   const notice=reference?`<p class="notice ok">${escapeHtml(c.requestReceived)} · ${escapeHtml(c.requestReference)} <strong>${escapeHtml(reference)}</strong><br>${escapeHtml(c.requestReceivedNote)}</p>`
     :requestError?`<p class="notice bad">${escapeHtml(c.requestFailed)}${failed?' · '+escapeHtml(failed):''}</p>`:'';
   const statusWord=m=>m.withdrawn?c.manageWithdrawn:m.status==='pending'?c.managePending:
@@ -134,7 +155,8 @@ export function renderPropertySite({ site, availability, language, requested, er
   const managedResult=managed?`<div class="managed notice ok">
     <p><strong>${escapeHtml(managed.reference)}</strong> · ${escapeHtml(statusWord(managed))}</p>
     <p>${escapeHtml(c.manageDates)}: ${escapeHtml(managed.start)} → ${escapeHtml(managed.end)}</p>
-    <p>${escapeHtml(siteText(managed.roomType||{},language)||'')} · ${escapeHtml(c.rooms)} ${escapeHtml(managed.rooms)}
+    ${managed.selections?.length?managed.selections.map(line=>`<p data-request-line>${escapeHtml(siteText(line.roomType||{},language)||'')} × ${escapeHtml(line.rooms)} · ${escapeHtml(Number.isSafeInteger(line.total)?money(line.total):c.noPrice)}</p>`).join(''):''}
+    <p>${managed.selections?.length?'':escapeHtml(siteText(managed.roomType||{},language)||'')+' · '}${escapeHtml(c.rooms)} ${escapeHtml(managed.rooms)}
       · ${escapeHtml(c.guests)} ${escapeHtml(managed.guests)}</p>
     ${Number.isFinite(managed.quotedTotal)?`<p>${escapeHtml(c.stayTotal)}: ${escapeHtml(money(managed.quotedTotal))}</p>`:''}
     ${managed.decisionNote?`<p>${escapeHtml(c.manageDecisionNote)}: ${escapeHtml(managed.decisionNote)}</p>`:''}
@@ -165,25 +187,29 @@ export function renderPropertySite({ site, availability, language, requested, er
    <button type="submit">${escapeHtml(c.search)}</button>
   </form>`;
   let results='';
-  if(error)results=`<p class="error">${escapeHtml(error==='date_range'?c.badDates:c.badGuests)}</p>`;
+  if(error){
+    const problem=error==='audited'?closedArrival:error==='date_range'?c.badDates:c.badGuests;
+    if(reference||problem!==failed)results=`<p class="error">${escapeHtml(problem)}</p>`;
+  }
   else if(availability){
     const rows=availability.roomTypes.map(type=>{
       const name=siteText(type.names,language)||type.id;
       const sold=type.available===0;
-      const price=type.total===null?`<span class="none">${escapeHtml(c.noPrice)}</span>`
+      const price=type.overStayLimit?`<span class="none" data-stay-limit>${escapeHtml(amountMessage)}</span>`
+        :type.total===null?`<span class="none">${escapeHtml(c.noPrice)}</span>`
         :`<span class="price">${escapeHtml(money(type.total))}</span> <span class="muted">${escapeHtml(c.stayTotal)} · ${escapeHtml(c.fromPerNight)} ${escapeHtml(money(type.nightlyFrom))} · ${type.nights} ${escapeHtml(c.nights)}</span>`;
       const stock=type.unknown?`<span class="none">${escapeHtml(c.unavailable)}</span>`
         :sold?`<span class="none">${escapeHtml(c.soldOut)}</span>`:`<span class="stock">${type.available} ${escapeHtml(c.available)}</span>`;
-      const capacity=type.fitsGuests?`${escapeHtml(c.fits)} ${type.maxGuests}`:`<span class="none">${escapeHtml(c.tooSmall)}</span>`;
+      const capacity=type.fitsGuests?`${escapeHtml(c.fits)} ${escapeHtml(type.maxGuests)}`:`<span class="none">${escapeHtml(c.tooSmall)}</span>`;
       return `<li class="room${sold||!type.fitsGuests?' off':''}">
        <h3>${escapeHtml(name)}</h3>
        <div data-booking-photos>${[type.cover,...(type.photos||[])].filter((p,i,a)=>p&&a.indexOf(p)===i&&/^https:\/\//.test(p)).map(p=>`<img src="${escapeHtml(p)}" alt="${escapeHtml(name)}" loading="lazy" referrerpolicy="no-referrer" width="240">`).join('')}</div>
        <p data-booking-description>${escapeHtml(siteText(type.descriptions,language))}</p>
        ${(type.roomDescriptions||[]).filter(r=>siteText(r.descriptions,language)).map(r=>`<p>${escapeHtml(r.label)}: ${escapeHtml(siteText(r.descriptions,language))}</p>`).join('')}
-       <p class="muted">${escapeHtml(capacity)}</p>
+       <p class="muted">${capacity}</p>
        <p>${stock}</p>
        <p>${price}</p>
-       ${type.total===null&&!type.unknown?`<p class="muted">${escapeHtml(c.noPriceNote)}</p>`:''}
+       ${type.total===null&&!type.unknown&&!type.overStayLimit?`<p class="muted">${escapeHtml(c.noPriceNote)}</p>`:''}
        <h4 class="request-head">${escapeHtml(c.requestForm)}</h4>${requestForm(type)}
       </li>`;
     }).join('');
@@ -368,9 +394,14 @@ export function makeServer(store, options = {}) {
   };
   const cookie=req=>{const match=/(?:^|;\s*)jovian_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie||'');return match?.[1];};
   // The public site posts an ordinary form, so a request can be sent with scripting off.
-  const form=async req=>{
+  const form=async (req,booking=false)=>{
     if(!/^application\/x-www-form-urlencoded(?:;|$)/i.test(req.headers['content-type']||''))throw new ServiceError(415,'form_required');
-    let text='';for await(const chunk of req){text+=chunk;if(Buffer.byteLength(text)>8192)throw new ServiceError(413,'too_large');}
+    // Keep the 8 KiB budget for user input. Allow bounded extra space solely for per-type quote markers.
+    let text='';for await(const chunk of req){text+=chunk;if(Buffer.byteLength(text)>(booking?65536:8192))throw new ServiceError(413,'too_large');}
+    if(booking&&Buffer.byteLength(text)>8192){
+      const other=text.split('&').filter(field=>!/^quote_[^=]{1,180}=[a-f0-9]{64}$/.test(field)&&field!=='quoteVersion=1');
+      if(Buffer.byteLength(other.join('&'))>8192)throw new ServiceError(413,'too_large');
+    }
     return Object.fromEntries(new URLSearchParams(text));
   };
   const server=createServer(async(req,res)=>{
@@ -523,8 +554,11 @@ export function makeServer(store, options = {}) {
           const limit=attempts.get(attemptKey)||{count:0,until:now+15*60*1000};
           if(limit.count>=20)throw new ServiceError(429,'rate_limited');
           limit.count++;attempts.set(attemptKey,limit);
-          const data=await form(req);
-          const back=extra=>`/sites/${encodeURIComponent(slug)}?lang=${encodeURIComponent(language)}`+
+          const data=await form(req,true);
+          const requestLanguage=siteLanguages.includes(data.lang)?data.lang:language;
+          const tags=Object.entries(data).filter(([key])=>key.startsWith('quote_'));
+          const tagged=Object.hasOwn(data,'quoteVersion')||tags.length>0;
+          const back=extra=>`/sites/${encodeURIComponent(slug)}?lang=${encodeURIComponent(requestLanguage)}`+
             `&from=${encodeURIComponent(String(data.from||''))}&to=${encodeURIComponent(String(data.to||''))}`+
             `&guests=${encodeURIComponent(String(data.guests||'1'))}${extra}`;
           let reference=null,code=null;
@@ -532,13 +566,15 @@ export function makeServer(store, options = {}) {
           // rate limit so the page never reveals which check decided it.
           if(String(data.company||'').trim())code='rate_limited';
           else try{
+            if(tagged&&data.quoteVersion!=='1')throw new ServiceError(400,'quote_changed');
             reference=store.submitBookingRequest({slug,roomTypeId:String(data.roomType||''),from:String(data.from||''),
+              ...(tagged?{quoteTags:Object.fromEntries(tags.map(([key,value])=>[key.slice(6),value]))}:{}),
               to:String(data.to||''),guests:String(data.guests||'1'),rooms:String(data.rooms||'1'),
               name:String(data.name||''),contact:String(data.contact||''),
-              note:String(data.note||''),language:data.lang,promoCode:String(data.promo||'').trim().slice(0,30),...(data.multi==='1'?{selections:Object.entries(data).filter(([k,v])=>k.startsWith('select_')&&Number(v)>0).map(([k,v])=>({roomTypeId:k.slice(7),rooms:Number(v)}))}:{})}).reference;
+              note:String(data.note||''),language:requestLanguage,promoCode:String(data.promo||'').trim().slice(0,30),...(data.multi==='1'?{selections:Object.entries(data).filter(([k,v])=>k.startsWith('select_')&&Number(v)>0).map(([k,v])=>({roomTypeId:k.slice(7),rooms:Number(v)}))}:{})}).reference;
           }catch(e){
             if(!(e instanceof ServiceError))throw e;
-            code=['date_range','guest_count','room_count','guest_name','contact','site_input','promo_code'].includes(e.message)?e.message:'request_failed';
+            code=['date_range','guest_count','room_count','guest_name','contact','site_input','promo_code','amount','audited','quote_changed'].includes(e.message)?e.message:'request_failed';
           }
           // Post/redirect/get: reloading the result never sends the request twice.
           res.writeHead(303,{'Location':back(reference?`&sent=${encodeURIComponent(reference)}`:`&requestError=${encodeURIComponent(code)}`),
@@ -587,7 +623,7 @@ export function makeServer(store, options = {}) {
         if(requested.from&&requested.to){
           try{ availability=store.publicAvailability({slug,...requested}); }
           catch(e){ if(!(e instanceof ServiceError))throw e;
-            if(!['date_range','guest_count'].includes(e.message))throw e;
+            if(!['date_range','guest_count','audited'].includes(e.message))throw e;
             code=e.message; }
         }
         const html=renderPropertySite({site,availability,language,requested,error:code,
@@ -612,6 +648,11 @@ export function makeServer(store, options = {}) {
       }
       if(path.startsWith('/api/')){
         const token=cookie(req),session=store.session(token);
+        // The browser shares a login across tabs. A tab still showing the
+        // previous operator must reauthenticate before reading or writing.
+        // This optional consistency check grants no authority.
+        const actor=req.headers['x-jovian-actor'];
+        if(actor!==undefined&&actor!==session.user.id)throw new ServiceError(401,'login_required');
         if(req.method==='POST'&&req.headers['x-csrf-token']!==session.csrf)throw new ServiceError(403,'csrf');
         if(path==='/api/session'&&req.method==='GET')return json(res,200,session);
         if(path==='/api/guest-messages/unread'&&req.method==='GET')return json(res,200,store.guest.unread(session.user,url.searchParams.get('propertyId')));
@@ -625,7 +666,16 @@ export function makeServer(store, options = {}) {
         if(path==='/api/support/commands'&&req.method==='POST')return json(res,200,store.support.command(session.user,await body(req)));
         // The header bell polls this instead of the whole state, so it can notice
         // something arrived without disturbing the page the desk is working on.
-        if(path==='/api/notifications'&&req.method==='GET')return json(res,200,store.notificationFeed(session.user));
+        // A membership or role change need not affect notifications or order revisions.
+        // The desk compares this value only; authorization is checked on every request.
+        const deskVersion=()=>{
+          if(actor===undefined)return {};
+          const u=session.user;
+          const scope=u.propertyIds.map(id=>[id,u.propertyRoles[id],u.allowedActionsByProperty[id].slice().sort(),
+            [...(store.roomTypeScope(u,id)||[])].sort()]);
+          return {deskAccessVersion:createHash('sha256').update(JSON.stringify([u.role,scope])).digest('hex')};
+        };
+        if(path==='/api/notifications'&&req.method==='GET')return json(res,200,{...store.notificationFeed(session.user),...deskVersion()});
         if(path==='/api/listing-preview'&&req.method==='POST'){
           const input=await body(req),pid=input.propertyId;
           if(!session.user.propertyIds.includes(pid)||!store.permissionsFor(session.user,pid).includes('memo_save'))throw new ServiceError(403,'forbidden');
@@ -652,19 +702,49 @@ export function makeServer(store, options = {}) {
         if(path==='/api/nobeds/orders'&&req.method==='GET')return json(res,200,nobedsOrdersStatus(store,session.user,url.searchParams.get('propertyId')));
         if(path==='/api/nobeds/room-map'&&req.method==='POST')return json(res,200,saveNobedsRoomMap(store,session.user,await body(req)));
         if(path==='/api/nobeds/orders-enabled'&&req.method==='POST')return json(res,200,setNobedsOrdersEnabled(store,session.user,await body(req)));
-        if(path==='/api/nobeds/orders-run'&&req.method==='POST'){const input=await body(req);nobedsOrdersStatus(store,session.user,input?.propertyId);return json(res,200,await runNobedsOrders(store,input.propertyId,{dryRun:input.dryRun!==false,user:session.user,fetchImpl:nobedsFetch}));}
+        if(path==='/api/nobeds/order-reviews'&&req.method==='GET'){
+          const params=url.searchParams;
+          const integer=name=>{
+            if(!params.has(name))return undefined;
+            if(params.getAll(name).length!==1||!/^(0|[1-9]\d*)$/.test(params.get(name)))throw new ServiceError(400,'input');
+            return Number(params.get(name));
+          };
+          return json(res,200,nobedsReviewPage(store,session.user,{propertyId:params.get('propertyId'),
+            epoch:integer('epoch'),offset:integer('offset'),orderId:integer('orderId')}));
+        }
+        if(path==='/api/nobeds/orders-run'&&req.method==='POST'){
+          const input=await body(req);
+          nobedsOrdersStatus(store,session.user,input?.propertyId);
+          const report=await runNobedsOrders(store,input.propertyId,{dryRun:input.dryRun!==false,user:session.user,
+            sessionActive:()=>store.session(token).user.id===session.user.id,expectedEpoch:input.expectedEpoch,fetchImpl:nobedsFetch});
+          if(report.errors?.includes('nobeds_report_superseded'))throw new ServiceError(409,'nobeds_report_superseded');
+          return json(res,200,report);
+        }
         if(path==='/api/nobeds/push'&&req.method==='GET')return json(res,200,nobedsPushStatus(store,session.user,url.searchParams.get('propertyId')));
         if(path==='/api/nobeds/push'&&req.method==='POST')return json(res,200,saveNobedsPush(store,session.user,await body(req)));
-        if(path==='/api/nobeds/push-run'&&req.method==='POST'){const input=await body(req);nobedsPushStatus(store,session.user,input?.propertyId);return json(res,200,await runNobedsPush(store,input.propertyId,{dryRun:input.dryRun!==false,fetchImpl:nobedsFetch}));}
+        if(path==='/api/nobeds/push-run'&&req.method==='POST'){
+          const input=await body(req),current=nobedsPushStatus(store,session.user,input?.propertyId);
+          if(input.dryRun===false&&!current.enabled)throw new ServiceError(409,'nobeds_push_disabled');
+          if(current.mappingPending)throw new ServiceError(409,'nobeds_map_pending');
+          return json(res,200,await runNobedsPush(store,input.propertyId,{
+            dryRun:input.dryRun!==false,fetchImpl:nobedsFetch,expectedEpoch:input.expectedEpoch
+          }));
+        }
         if(path==='/api/mail'&&req.method==='GET')return json(res,200,mailStatus(store,session.user,url.searchParams.get('propertyId')));
         if(path==='/api/mail/config'&&req.method==='POST')return json(res,200,saveMailConfig(store,session.user,await body(req)));
         if(path==='/api/mail/send'&&req.method==='POST')return json(res,200,setMailSend(store,session.user,await body(req)));
         if(path==='/api/mail/run'&&req.method==='POST'){const input=await body(req);mailStatus(store,session.user,input?.propertyId);return json(res,200,await runMailInbox(store,input.propertyId,{fetchMail:store.guest.mail?.fetchMail}));}
         if(path==='/api/nobeds/messages-send'&&req.method==='POST')return json(res,200,setNobedsMessagesSend(store,session.user,await body(req)));
         if(path==='/api/nobeds/inbox-run'&&req.method==='POST'){const input=await body(req);nobedsStatus(store,session.user,input?.propertyId);return json(res,200,await runNobedsInbox(store,input.propertyId,{fetchImpl:nobedsFetch}));}
-        if(path==='/api/state'&&req.method==='GET')return json(res,200,store.read(session.user));
+        if(path==='/api/state'&&req.method==='GET'){
+          const state=store.read(session.user),key=req.headers['x-jovian-receipt'];
+          if(key!==undefined)state.commandReceipt=store.deskReceipt(session.user,req.headers['x-jovian-property'],key);
+          return json(res,200,Object.assign(state,deskVersion()));
+        }
         if(path==='/api/audit-history'&&req.method==='GET')
           return json(res,200,store.auditHistory(session.user,Object.fromEntries(url.searchParams)));
+        if(path==='/api/import/booking-references'&&req.method==='POST')
+          return json(res,200,store.checkImportReferences(session.user,await body(req)));
         if(path==='/api/commands'&&req.method==='POST')return json(res,200,store.command(session.user,await body(req)));
         if(path==='/api/logout'&&req.method==='POST'){
           store.logout(token);res.setHeader('Set-Cookie',`jovian_session=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secureCookie}`);return json(res,200,{ok:true});

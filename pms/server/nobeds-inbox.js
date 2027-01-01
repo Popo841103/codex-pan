@@ -28,22 +28,14 @@ export function matchOrder(orders, booking) {
     || (ota && orders.find(o => String(o.channelOrderId || '').trim() === ota)) || null;
 }
 
-export async function runNobedsInbox(store, propertyId, { fetchImpl = globalThis.fetch, now = Date.now() } = {}) {
-  const report = { at: new Date(now).toISOString(), linked: 0, threads: 0, imported: 0, unmatched: [], errors: [] };
-  const token = nobedsToken(store, propertyId);
-  if (!token) return { ...report, errors: ['not_configured'] };
-  const db = store.db;
-  const today = now + 8 * 3600000;
-  let bookings = [];
-  try {
-    bookings = await getJson(fetchImpl, 'bookings', token, { fromdate: ymd(today - 30 * day), todate: ymd(today + 120 * day) });
-    if (!Array.isArray(bookings)) throw new Error('nobeds_bookings_contract');
-  } catch (e) { report.errors.push(String(e.message || e).replaceAll(token, '[redacted]')); }
-
+function bindThreads(db, propertyId, bookings, report, today) {
   // Nobeds 酒店编号：订单里都带 hotel_id，只有一个时才记下（多个说明令牌不是单店的，不自动关联）。
   const hotels = [...new Set(bookings.map(b => b.hotel_id).filter(Number.isSafeInteger))];
   if (hotels.length === 1) db.prepare('UPDATE nobeds_config SET hotel_id=? WHERE property_id=? AND (hotel_id IS NULL OR hotel_id<>?)').run(hotels[0], propertyId, hotels[0]);
-  else if (hotels.length > 1) report.errors.push('nobeds_multiple_hotels');
+  else if (hotels.length > 1) {
+    report.errors.push('nobeds_multiple_hotels');
+    return [];
+  }
   const hotelId = db.prepare('SELECT hotel_id FROM nobeds_config WHERE property_id=?').get(propertyId)?.hotel_id;
 
   const state = JSON.parse(db.prepare('SELECT body FROM properties WHERE id=?').get(propertyId)?.body || '{"orders":[]}');
@@ -58,41 +50,73 @@ export async function runNobedsInbox(store, propertyId, { fetchImpl = globalThis
       if (db.prepare('SELECT 1 FROM ota_threads WHERE property_id=? AND (rid=? OR order_id=?)').get(propertyId, b.order_id, order.id)) continue;
       const id = randomUUID();
       db.prepare('INSERT INTO ota_threads(id,property_id,hotel_id,rid,order_id,channel) VALUES(?,?,?,?,?,?)').run(id, propertyId, hotelId, b.order_id, order.id, channel);
-      db.prepare('INSERT INTO ota_audit VALUES(?,?,?,?,?,?)').run(randomUUID(), id, null, 'auto_bind', new Date(now).toISOString(), JSON.stringify({ rid: b.order_id }));
+      db.prepare('INSERT INTO ota_audit VALUES(?,?,?,?,?,?)').run(randomUUID(), id, null, 'auto_bind', report.at, JSON.stringify({ rid: b.order_id }));
       report.linked++;
     }
   }
 
   const byId = new Map(orders.map(o => [o.id, o]));
-  const threads = db.prepare('SELECT * FROM ota_threads WHERE property_id=?').all(propertyId).filter(t => {
+  return db.prepare('SELECT * FROM ota_threads WHERE property_id=? AND hotel_id=?').all(propertyId, hotelId).filter(t => {
     const o = byId.get(t.order_id);
-    return o && o.status !== 'cancelled' && o.end >= ymd(today - 14 * day);
+    return o && CHAT_CHANNELS.includes(t.channel) && o.source === t.channel && o.status !== 'cancelled' && o.end >= ymd(today - 14 * day);
   });
+}
+
+export async function runNobedsInbox(store, propertyId, { fetchImpl = globalThis.fetch, now = Date.now() } = {}) {
+  const report = { at: new Date(now).toISOString(), linked: 0, threads: 0, imported: 0, unmatched: [], errors: [] };
+  const db = store.db;
+  const cfg = db.prepare('SELECT sealed_token, mapping_pending FROM nobeds_config WHERE property_id=?').get(propertyId);
+  if (cfg?.mapping_pending) return { ...report, errors: ['nobeds_map_pending'] };
+  const token = nobedsToken(store, propertyId);
+  if (!cfg || !token) return { ...report, errors: ['not_configured'] };
+  // Every replacement seals a fresh value, even when the new mapping is identical.
+  // Recheck after asynchronous calls inside each write transaction.
+  const check = db.prepare('SELECT hotel_id FROM nobeds_config WHERE property_id=? AND sealed_token=? AND mapping_pending=0');
+  const current = () => check.get(propertyId, cfg.sealed_token);
+  const superseded = () => ({ ...report, unmatched: [], errors: ['nobeds_report_superseded'] });
+  const today = now + 8 * 3600000;
+  let bookings = [];
+  try {
+    const rows = await getJson(fetchImpl, 'bookings', token, { fromdate: ymd(today - 30 * day), todate: ymd(today + 120 * day) });
+    if (!Array.isArray(rows) || rows.some(row => !row || typeof row !== 'object')) throw new Error('nobeds_bookings_contract');
+    bookings = rows;
+  } catch (e) {
+    report.errors.push(/^nobeds_bookings_(?:\d{3}|too_large|contract)$/.test(e?.message) ? e.message : 'nobeds_bookings_failed');
+  }
+  const threads = store.transaction(() => current() && bindThreads(db, propertyId, bookings, report, today));
+  if (!threads) return superseded();
   for (const thread of threads) {
+    if (current()?.hotel_id !== thread.hotel_id) return superseded();
     report.threads++;
     let rows;
     try {
       const raw = await getJson(fetchImpl, 'messages', token, { rid: thread.rid });
-      if (!Array.isArray(raw)) throw new Error('messages_contract');
+      if (!Array.isArray(raw) || raw.some(r => r?.hotel_id !== thread.hotel_id || r.rid !== thread.rid)) throw new Error('messages_contract');
       rows = raw.filter(r => Number.isSafeInteger(r.id) && r.rid === thread.rid && typeof r.message === 'string');
     } catch (e) {
-      db.prepare('UPDATE ota_threads SET last_error=? WHERE id=?').run('messages_upstream', thread.id);
+      const changed = store.transaction(() => current()?.hotel_id === thread.hotel_id &&
+        db.prepare('UPDATE ota_threads SET last_error=? WHERE id=?').run('messages_upstream', thread.id));
+      if (!changed) return superseded();
       report.errors.push('messages_upstream'); continue;
     }
     const at = new Date(now).toISOString();
     let imported = 0;
-    store.transaction(() => {
+    const saved = store.transaction(() => {
+      if (current()?.hotel_id !== thread.hotel_id) return false;
       for (const row of rows) for (const [direction, body] of [['in', row.message], ['out_sync', row.reply || '']]) if (body && body.length <= 20000) {
         imported += db.prepare('INSERT OR IGNORE INTO ota_messages VALUES(?,?,?,?,?,?,?)')
           .run(randomUUID(), thread.id, row.id + ':' + digest(body), direction, body, new Date(row.created_at || now).toISOString(), at).changes;
       }
       db.prepare('UPDATE ota_threads SET revision=revision+1,last_sync=?,last_error=NULL WHERE id=?').run(at, thread.id);
       if (imported) db.prepare('INSERT INTO ota_audit VALUES(?,?,?,?,?,?)').run(randomUUID(), thread.id, null, 'auto_sync', at, JSON.stringify({ imported }));
+      return true;
     });
+    if (!saved) return superseded();
     report.imported += imported;
   }
-  db.prepare('UPDATE nobeds_config SET inbox_report=? WHERE property_id=?').run(JSON.stringify(report), propertyId);
-  return report;
+  const result = db.prepare('UPDATE nobeds_config SET inbox_report=? WHERE property_id=? AND sealed_token=? AND mapping_pending=0')
+    .run(JSON.stringify(report), propertyId, cfg.sealed_token);
+  return result.changes ? report : superseded();
 }
 
 // 定时给所有填了 Nobeds 令牌的门店收件（默认每分钟）。
@@ -101,7 +125,7 @@ export function startNobedsInbox(store, { minutes = 1, fetchImpl } = {}) {
   const tick = async () => {
     if (running) return; running = true;
     try {
-      for (const { property_id } of store.db.prepare('SELECT property_id FROM nobeds_config').all()) {
+      for (const { property_id } of store.db.prepare('SELECT property_id FROM nobeds_config WHERE mapping_pending=0').all()) {
         try { await runNobedsInbox(store, property_id, { fetchImpl }); } catch (e) { console.error('nobeds inbox', property_id, e?.message); }
       }
     } finally { running = false; }

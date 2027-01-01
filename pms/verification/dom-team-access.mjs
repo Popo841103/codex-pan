@@ -64,6 +64,21 @@ try {
   await until(()=>text().includes(memberName),'the new member appears in the list');
   assert.match(text(),/只读|Read only/,'the member was created with the role chosen on the page');
 
+  // Reusing the creation form must not replace the original login or role.
+  for(const [language,expected] of [['en',/already exists/i],['ms',/sudah wujud/i],['zh',/账号已存在/]]){
+    set('#language',language);
+    const duplicate=$('#member-new');
+    duplicate.elements.username.value=memberName;
+    duplicate.elements.password.value=randomUUID();
+    duplicate.elements.role.value='operations';
+    $('#message').textContent='';
+    duplicate.dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));
+    await until(()=>$('#message').textContent.length>0,'name collision');
+    assert.match($('#message').textContent,expected);
+    assert.equal(duplicate.elements.password.value,'');
+    assert.equal($(`#content [data-member-role="${memberName}"]`).value,'viewer');
+  }
+
   // A property override gives that same account operations in one property only.
   set(`#content [data-member-property-role="${memberName}"]`,'operations');
   $(`#content [data-member-apply="${memberName}"]`).click();

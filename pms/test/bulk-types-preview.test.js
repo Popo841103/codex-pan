@@ -119,6 +119,56 @@ test('bulk preview honors dated moves, guest group constraints and scoped anonym
   assert.throws(()=>bulkTypePreview(scoped,kl,[f.row(female)],start,end));
 });
 
+test('bulk availability and the proposed allocation both honor exact same-day turnover minutes',()=>{
+  const f=fixture();
+  f.book('leaving',pg+'-R1',start,middle,pg);
+  f.book('arriving',pg+'-R2',end,after,pg);
+  f.state.orders.find(o=>o.id==='leaving').departureTime='12:01';
+  f.state.orders.find(o=>o.id==='arriving').arrivalTime='11:59';
+  const query=(arrivalTime,departureTime,rows=[])=>bulkTypePreview(f.state,pg,rows,middle,end,{arrivalTime,departureTime}).get(pgRoom);
+  assert.equal(query('12:00','12:00'),0);
+  assert.equal(query('12:01','12:00'),1);
+  assert.equal(query('12:00','11:59'),1);
+  assert.equal(query('12:01','11:59'),2);
+  const r={...f.row(pgRoom,undefined,middle,end),arrivalTime:'12:00',departureTime:'12:00'};
+  const before=structuredClone(f.state);
+  assert.throws(()=>query('12:01','11:59',[r]),/continuous allocation/);
+  assert.equal(query('12:01','11:59',[{...r,arrivalTime:'12:01'}]),1);
+  assert.deepEqual(f.state,before);
+});
+
+test('bulk counts use the outer clocks of a moved stay, anonymous holds, and actual hourly arrivals only',()=>{
+  const f=fixture();
+  f.book('moving',kl+'-R1');
+  f.send('assign',{orderId:'moving',resourceId:kl+'-R2',fromDate:middle,reason:'TEST'});
+  f.state.orders[0].departureTime='16:01';
+  f.state.sharedOccupancy=[{propertyId:kl,start:middle,end,atoms:[kl+'-R3'],departureTime:'15:01'}];
+  const left=(from,to,arrivalTime)=>bulkTypePreview(f.state,kl,[],from,to,{arrivalTime}).get(room);
+  assert.equal(left(middle,end,'15:00'),8,'former room is free at the segment boundary');
+  assert.equal(left(end,after,'15:00'),8);
+  assert.equal(left(end,after,'15:01'),9);
+  assert.equal(left(end,after,'16:01'),10);
+  const h=fixture();
+  h.book('hourly',pg+'-R1',middle,end,pg);
+  h.state.orders[0].hourly={inventoryPolicy:'hour_slots',usageDate:middle,startTime:'10:00',endTime:'11:00'};
+  const available=departureTime=>bulkTypePreview(h.state,pg,[],start,middle,{departureTime}).get(pgRoom);
+  assert.equal(available('10:00'),2);
+  assert.equal(available('10:01'),1);
+  const early={...h.row(pgRoom,pg+'-R1',start,middle),departureTime:'10:01'};
+  assert.throws(()=>bulkTypePreview(h.state,pg,[early],start,middle),/continuous allocation/);
+  assert.equal(bulkTypePreview(h.state,pg,[],end,after,{arrivalTime:'00:00'}).get(pgRoom),2);
+});
+
+test('multiple batches of the same draft retain their own arrival and departure clocks',()=>{
+  const f=fixture();
+  const first={...f.row(pgRoom,pg+'-R1',start,middle),departureTime:'16:01'};
+  const second={...f.row(pgRoom,pg+'-R1',middle,end),arrivalTime:'16:00'};
+  assert.equal(bulkTypePreview(f.state,pg,[first],middle,end,second).get(pgRoom),1);
+  assert.throws(()=>bulkTypePreview(f.state,pg,[first,second],middle,end),/continuous allocation/);
+  const exact={...second,arrivalTime:'16:01'};
+  assert.equal(bulkTypePreview(f.state,pg,[first,exact],middle,end).get(pgRoom),1);
+});
+
 test('bulk preview propagates the planner search limit instead of returning a false zero',()=>{
   const f=fixture();
   f.state.resources=f.state.resources.filter(r=>r.roomTypeId===room).slice(0,8);

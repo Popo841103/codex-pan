@@ -141,7 +141,14 @@ try {
     $('[data-receipt-back]').click();
     assert.equal($(field('dimension2')).value,'actor');
     choose('kind','dailyInventory');assert.equal($(field('lineKind')).value,'');
-    assert.equal($(field('operationFrom')).disabled,false);
+    for(const kind of ['dailyInventory','rateHistory']){
+      if(kind==='rateHistory')choose('kind',kind);
+      for(const key of ['operationFrom','operationTo','adjustmentItem']){
+        const control=$(field(key));
+        assert.equal(control.disabled,kind!=='rateHistory',kind+' '+key);
+        assert.equal(control.closest('label').hidden,kind!=='rateHistory',kind+' '+key);
+      }
+    }
   }
   assert.equal(revision(),before);assert.deepEqual(errors,[]);
   console.log('PASS accommodation details, movements, cashier drill and filtered CSV, zh/en/ms, no writes');

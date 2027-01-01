@@ -52,6 +52,12 @@ try {
   // instead of failing with an access error the administrator cannot act on.
   await until(()=>document.body.dataset.view==='resourcesSettings','the empty installation opens on room type & resource settings');
   assert.match(text(),/尚未|还没有|has no room type|belum mempunyai/,'the empty state is stated plainly');
+  assert(!$('body').classList.contains('auth-pending'));
+  assert(!$('#property-dialog').open,'an empty picker cannot block the first property');
+  assert(!document.querySelector('[data-completion-panel],[data-desk-refresh-error]'));
+  assert(!$('#staff-context').textContent.includes('null'));
+  $('#choose-property').click();
+  assert(!$('#property-dialog').open);
   $('#nav [data-view="propertyNew"]').click();
   await until(()=>document.body.dataset.view==='propertyNew'&&document.querySelector('#new-property-save'),'the dedicated new property page opens');
   assert.match(text(),/新建门店|New property/,'the creation control is offered to an administrator with nothing yet');

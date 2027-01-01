@@ -77,7 +77,8 @@ for(const language of ['zh','en','ms']){
   assert.equal(document.querySelectorAll('[data-row]').length,3);
   assert.match($('#reservation-total').textContent,/360\.50/);
   $('[data-command=toggle-bulk]').click();set(bulk('type'),room.id);set(bulk('quantity'),'1');
-  set(bulk('children'),'1');set(bulk('nightly'),'47');
+  assert.equal($(bulk('ratePlanCode')).value,'ROOM');
+  set(bulk('ratePlanCode'),'');set(bulk('children'),'1');set(bulk('nightly'),'47');
   $('[data-command=bulk-stage]').click();
   assert.match($('#reservation-total').textContent,/454\.50/);
   assert.equal(commands.length,0);
@@ -97,6 +98,52 @@ for(const language of ['zh','en','ms']){
   assert.deepEqual(settledDraft.orders.map(o=>o.nightlyRates.map(r=>r.amount)),
     [[7000,8250],[5200,5200],[5200,5200],[4700,4700]]);
   assert(settledDraft.orders.every(o=>o.status==='confirmed'&&o.resourceId&&!o.transactions.length));
+  assert.deepEqual(state,before);
+  // Replacing a number via backspace can produce two input events and
+  // no change event when the final value is identical. Visible occupants
+  // and the payload must still agree, including after rebuilding the form.
+  const occupant=(n,k)=>'[data-row="0"] [data-person="'+n+'"] [data-person-field="'+k+'"]';
+  for(const key of ['adults','children','infants']){
+    composer.open({day,end});
+    set(field('guestFirst'),'TEST');
+    const total=key==='adults'?'2':'1';
+    set(field(key),total);
+    set(occupant(0,'name'),'TEST first');
+    set(occupant(1,'name'),'TEST second');
+    set(occupant(1,'gender'),'female');
+    const input=$(field(key));
+    for(const value of [key==='adults'?'1':'',total]){
+      input.value=value;
+      input.dispatchEvent(new window.Event('input',{bubbles:true}));
+    }
+    assert.equal($(occupant(1,'name')).value,'TEST second');
+    if(key==='infants'){
+      $('[data-kind=company]').click();
+      $('[data-kind=individual]').click();
+      assert.equal($(occupant(1,'name')).value,'TEST second');
+      assert.equal($(occupant(1,'gender')).value,'female');
+    }
+    const prior=commands.length;
+    $('#reservation-form button[value=reserve]').click();await Promise.resolve();
+    assert.equal(commands.length,prior+1);
+    const entry=commands.at(-1);
+    assert.deepEqual(entry.stays[0].occupants,[{name:'TEST first',gender:'any'},{name:'TEST second',gender:'female'}]);
+    const booked=apply(state,{...entry,propertyId,date:day,id:'TEST-'+key,at:'2027-03-04T00:15:00Z'});
+    assert.deepEqual(booked.orders[0].occupants,entry.stays[0].occupants);
+  }
+  composer.open({day,end});
+  set(field('guestFirst'),'TEST');
+  set(field('children'),'1');
+  set(occupant(0,'name'),'TEST retained');
+  set(occupant(1,'name'),'TEST removed');
+  set(occupant(1,'gender'),'male');
+  set(field('children'),'0');
+  assert.equal(document.querySelector(occupant(1,'name')),null);
+  set(field('children'),'1');
+  assert.equal($(occupant(1,'name')).value,'');
+  assert.equal($(occupant(1,'gender')).value,'any');
+  $('#reservation-form button[value=reserve]').click();await Promise.resolve();
+  assert.deepEqual(commands.at(-1).stays[0].occupants,[{name:'TEST retained',gender:'any'},{name:'',gender:'any'}]);
   assert.deepEqual(state,before);
   dom.window.close();
 }

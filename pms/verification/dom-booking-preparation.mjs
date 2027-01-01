@@ -20,13 +20,35 @@ dom.window.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('o
 dom.window.HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');};
 dom.window.confirm=()=>true;
 global.window=dom.window;global.document=dom.window.document;global.FormData=dom.window.FormData;global.localStorage=dom.window.localStorage;
+// Keep timing and status only. A failed draft request should not be mistaken
+// for a missing control or an exception in the renderer.
+const loads=[];
 global.fetch=async(path,options={})=>{
-  const response=await realFetch(new URL(path,base),{...options,signal:AbortSignal.timeout(8000),headers:{Origin:base,Cookie:cookie,...options.headers}});
-  if(response.headers.has('set-cookie'))cookie=response.headers.get('set-cookie').split(';')[0];return response;
+  const url=new URL(path,base);
+  assert.equal(url.origin,base);
+  const draft=url.pathname==='/api/distribution-draft';
+  const started=performance.now();
+  let result;
+  try{
+    const response=await realFetch(url,{...options,signal:AbortSignal.timeout(8000),headers:{Origin:base,Cookie:cookie,...options.headers}});
+    result=response.status;
+    if(response.headers.has('set-cookie'))cookie=response.headers.get('set-cookie').split(';')[0];
+    return response;
+  }catch(error){result=error.name;throw error;}
+  finally{
+    if(draft)loads.push({result,ms:Math.round(performance.now()-started)});
+  }
 };
 const $=selector=>{const node=document.querySelector(selector);assert(node,`Missing DOM control: ${selector}`);return node;};
 const set=(selector,value)=>{const node=$(selector);if(node.type==='checkbox')node.checked=value;else node.value=value;node.dispatchEvent(new dom.window.Event('input',{bubbles:true}));node.dispatchEvent(new dom.window.Event('change',{bubbles:true}));};
-const until=async(check,title)=>{for(let n=0;n<1000;n++){if(check())return;await new Promise(resolve=>setTimeout(resolve,10));}throw Error('Timed out: '+title+'; UI error: '+(document.querySelector('[data-source-command] output')?.textContent||document.querySelector('#message')?.textContent||'')+'; DOM errors: '+errors.map(e=>e.message).join('; '));};
+const until=async(check,title)=>{
+  for(let n=0;n<1000;n++){
+    if(check())return;
+    if(document.querySelector('.distribution-workspace [role=alert]'))throw Error('Draft failed: '+title+' '+JSON.stringify(loads));
+    await new Promise(resolve=>setTimeout(resolve,10));
+  }
+  throw Error('Timed out: '+title+'; draft requests: '+JSON.stringify(loads)+'; UI error: '+(document.querySelector('[data-source-command] output')?.textContent||document.querySelector('#message')?.textContent||'')+'; DOM errors: '+errors.map(e=>e.message).join('; '));
+};
 
 
 try {
@@ -67,5 +89,7 @@ try {
  assert($('[data-stay-more-review]'));$('[data-stay-more-review]').open=true;$('[data-stay-more-review] [data-detail-go="audit"]').click();assert.equal($('#detail-tab-audit').getAttribute('aria-selected'),'true');assert($('[data-stay-more-review]'));
  $('#detail-dialog').close();await openEngine();set('#property','TEST-PG');assert(!$('#content').textContent.includes('test-preparation'));assert(!$('#content').textContent.includes('TEST plan'));
  const after=store.read(operator);assert.deepEqual(after.revisions,before.revisions);assert.equal(after.audit.length,before.audit.length);assert.deepEqual(after.orders,before.orders);
+ assert(loads.length>=5 && loads.every(row=>row.result===200),JSON.stringify(loads));
+ console.log('Draft GET results',JSON.stringify(loads));
  console.log('Booking preparation DOM passed: actual saved draft, nine language checks, price coverage and invalid range, four safe navigation steps, channels entry, More review/tab drill, zh/en/ms, property isolation and no business writes; synthetic SQLite only');
 } finally {global.fetch=realFetch;server.closeAllConnections();await new Promise(resolve=>server.close(resolve));store.close();dom.window.close();}

@@ -1,8 +1,9 @@
-import {folio,deskReplies,deskSettings,deskTasks,deskSettingFields} from '../src/demo-store.js';
-import {parityKinds,parityReport,parityCsv} from '../src/financial-reports.js';
+import {testOrderCleanup,folio,deskReplies,deskSettings,deskTasks,deskSettingFields} from '../src/demo-store.js';
+import {parityKinds,parityReport,parityCsv,shortReceiptId} from '../src/financial-reports.js';
 import {mealEntitlements,housekeepingTasks} from '../src/demo-store.js';
 import { nightAuditExceptions, nextDay, noticeKinds, noticeLevels, noticeDefaults, noticeRuleKinds, severityOf } from '../src/demo-store.js';
 import { isBoxed, blockType } from '../src/inventory-actions.js';
+import {calendarInventory,inventoryAt,inventoryBusinessDate,overdueOn} from '../src/rate-availability.js';
 // Visual shell shared by every workspace page. Business actions stay in app.js.
 const paths={home:'M3 11 12 3l9 8v10h-6v-7H9v7H3Z',calendar:'M4 5h16v16H4ZM7 2v6m10-6v6M4 10h16m-12 4h2m4 0h2m-8 4h2',channels:'M4 4h6v6H4Zm10 10h6v6h-6ZM7 10v7h7m3-3V7h-7',orders:'M7 4H4v18h16V4h-3M8 2h8v5H8Zm0 10h8m-8 5h8',customers:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m14-17a4 4 0 0 1 0 8m6 9v-2a4 4 0 0 0-3-4M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',stats:'M4 21V3m0 18h18M8 17v-5m5 5V6m5 11V9',settings:'m9 3-1 3-3 1 1 3-3 2 3 2-1 3 3 1 1 3h4l1-3 3-1-1-3 3-2-3-2 1-3-3-1-1-3Zm6 9a3 3 0 1 1-6 0 3 3 0 0 1 6 0',clean:'m4 20 10-10m-3-4 4-4 7 7-4 4Zm-1 8 4 4m-8-1 4 4',audit:'M12 8v5l4 2M3 11a9 9 0 1 1 3 8M3 4v7h7',cash:'M3 6h18v14H3Zm0 4h18m-7 4h7v3h-7Z',message:'M3 3h18v14H9l-5 4v-4H3Zm4 5h10m-10 4h6',headset:'M3 14v-2a9 9 0 0 1 18 0v2M3 12h4v8H3Zm14 0h4v8h-4m2 0v2h-6',help:'M9 8a3 3 0 1 1 5 2c-2 1-2 2-2 3m0 4h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',lock:'M6 10V7a6 6 0 0 1 12 0v3M4 10h16v12H4Zm8 4v4',globe:'M2 12h20M12 2a19 19 0 0 1 0 20 19 19 0 0 1 0-20m10 10a10 10 0 1 1-20 0 10 10 0 0 1 20 0',bell:'M12 3a6 6 0 0 1 6 6c0 5 2 6 2 6H4s2-1 2-6a6 6 0 0 1 6-6Zm-2 14a2 2 0 0 0 4 0',grid:'M3 3h4v4H3Zm7 0h4v4h-4Zm7 0h4v4h-4ZM3 10h4v4H3Zm7 0h4v4h-4Zm7 0h4v4h-4ZM3 17h4v4H3Zm7 0h4v4h-4Zm7 0h4v4h-4ZM17 17h4v4h-4Z',collapse:'m14 5-7 7 7 7m7-14-7 7 7 7',refresh:'M20 7a9 9 0 1 0 1 8m-1-13v6h-6',logout:'M9 3H3v18h6m6-15 6 6-6 6m-9-6h15',pig:'M19 7h3v9h-3l-2 4h-3v-3H9v3H6l-2-5H2V9l3-4h10l4 2Zm-9-5h4m2 7h.01',single:'M3 10 12 3l9 7M5 9v12h14V9m-10 5 2 2 4-5',summary:'M5 3h14v18H5Zm3 5h8m-8 4h8m-8 4h8',moon:'M15 3a8 8 0 1 0 6 14 9 9 0 0 1-6-14'};
 export const icon=name=>`<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]||paths.summary}"/></svg>`;
@@ -35,12 +36,17 @@ const accommodationMenu=[
   ['roomGroupSettings','roomGroupSettings','grid'],['sortSettings','sortSettings','summary'],
   ['operationsDisplay','frontDeskSettings','settings'],['promoCodes','promoCodes','pig']
 ];
-export function navigation(view,t,showNobeds=false){
- const section=view=>['bookingEngineSetup','bookingPayments','icalWorkspace'].includes(view)?'channels':view==='enterprises'?'customers':view==='parityWorkspace'?'stats':['calendar','overview','roomBoard','mealDesk','tasks','rates','rateHistory','hkCalendar','hkList'].includes(view)?'rooms':['business','cashflow','comparison','audit','nightAudit','managerDaily','guestLedger','roomCharge','roomBusiness','roomMovement','extraCharge','cancellation','occupants','registration','commission','arLedger','arReports','cashNotes','dataCenter'].includes(view)?'stats':[...accommodationMenu.map(([id])=>id),'integration','nightAuditSettings','notifications','teamAccess','propertySite','propertyNew','cashNoteSettings','cashierRates','consumables','taxSettings','printSettings','invoiceSettings','importCenter','paymentMethods','bookingRequests','dataCleanup','smartorderSync','nobedsSync'].includes(view)?'settings':view;
- const mains=[['home','home','home'],['calendar','roomState','home'],['channels','channels','channels'],['orders','mainOrders','orders'],['customers','customers','customers'],['dataCenter','operationalReports','stats'],['resourcesSettings','settings','settings']];
+export function navigation(view,t,showNobeds=false,defaultRoomView='calendar'){
+ const section=view=>['bookingEngineSetup','bookingPayments','icalWorkspace'].includes(view)?'channels':view==='enterprises'?'customers':view==='parityWorkspace'?'stats':['calendar','dailyStays','overview','roomBoard','mealDesk','tasks','rates','rateHistory','hkCalendar','hkList'].includes(view)?'rooms':['business','cashflow','comparison','audit','nightAudit','managerDaily','guestLedger','roomCharge','roomBusiness','roomMovement','extraCharge','cancellation','occupants','registration','commission','arLedger','arReports','cashNotes','dataCenter'].includes(view)?'stats':[...accommodationMenu.map(([id])=>id),'integration','nightAuditSettings','notifications','teamAccess','propertySite','propertyNew','cashNoteSettings','cashierRates','consumables','taxSettings','printSettings','invoiceSettings','importCenter','paymentMethods','bookingRequests','dataCleanup','smartorderSync','nobedsSync'].includes(view)?'settings':view;
+ const roomHome=defaultRoomView==='dailyStays'?'dailyStays':'calendar';
+ const mains=[['home','home','home'],[roomHome,'roomState','home'],['channels','channels','channels'],['orders','mainOrders','orders'],['customers','customers','customers'],['dataCenter','operationalReports','stats'],['resourcesSettings','settings','settings']];
  const group=section(view);
  const side={rooms:[['calendar','navCalendar','home'],['rates','rateInventory','cash'],['rateHistory','rateHistory','audit'],['overview','navSummary','summary'],['roomBoard','navOverview','summary'],['mealDesk','mealDesk','summary'],['tasks','tasks','clean'],['hkCalendar','hkOverview','clean'],['hkList','hkTaskList','clean']],orders:[['orders','orders','orders'],['audit','audit','audit']],stats:[['#','dataCenterGroup'],['dataCenter','dataCenter','summary'],['roomBusiness','dataCenterStay','stats'],['cashNotes','cashNotes','cash'],['#','reportCenterGroup'],['parityWorkspace','parityWorkspace','summary'],['arReports','arReports','stats'],['arLedger','arLedger','cash'],['managerDaily','managerDailyReport','stats'],['guestLedger','guestLedger','cash'],['roomCharge','roomChargeDetail','stats'],['roomBusiness','roomBusinessSummary','stats'],['roomMovement','roomMovementLog','audit'],['extraCharge','otherChargeDetail','cash'],['cancellation','cancellationPenaltyDetail','pig'],['occupants','roomOccupantDetail','single'],['registration','registrationRecord','audit'],['commission','commissionDetail','cash'],['comparison','comparison','summary'],['business','businessSummary','stats'],['cashflow','cashflowSummary','cash']],settings:[['#','settingsGroupStay'],...accommodationMenu,['#','settingsGroupFinance'],['cashNoteSettings','cashNoteSettings','cash'],['cashierRates','cashierRates','cash'],['taxSettings','taxSettings','cash'],['paymentMethods','paymentMethods','cash'],['invoiceSettings','invoiceSettings','audit'],['#','settingsGroupAccounts'],['teamAccess','teamAccess','lock'],['#','settingsGroupStore'],['propertySite','propertySite','globe'],['propertyNew','newProperty','home'],['#','settingsGroupGeneral'],['notifications','notifications','bell'],['nightAuditSettings','nightAuditSettings','audit'],['printSettings','printSettings','settings'],['importCenter','importCenter','settings'],['bookingRequests','bookingRequests','message'],['dataCleanup','dataMaintenance','refresh'],['#','settingsGroupHousekeeping'],['consumables','consumables','clean'],['#','settingsGroupCheckin'],['selfCheckinSettings','selfCheckinSettings','single'],['#','settingsGroupIntegrations'],['integration','integration','lock'],['smartorderSync','smartorderSync','refresh'],...(showNobeds?[['nobedsSync','nobedsSync','refresh']]:[]),['bookingEngineSetup','bookingEngineSetup','globe']],channels:[['channels','channels','channels'],['bookingEngineSetup','bookingEngineSetup','globe'],['bookingPayments','bookingPayments','cash'],['icalWorkspace','icalWorkspace','audit'],['parityWorkspace','parityWorkspace','summary']],customers:[['parityWorkspace','parityWorkspace','summary'],['customers','customerDirectory','customers'],['enterprises','enterpriseCustomers','customers']]}[group]||[];
- const buttons=items=>items.map(([id,key,name])=>id==='#'?`<div class="side-group" role="presentation">${t(key)}</div>`:`<button data-view="${id}" class="${section(id)===group&&items===mains||id===view?'active':''}" ${id===view?'aria-current="page"':''}>${items===mains?'':icon(name)}<span>${t(key)}</span></button>`).join('');
+ const buttons=items=>{
+   // Single day is a tab of Calendar in the side rail, even when it is the top-level shortcut.
+   const current=items===side&&view==='dailyStays'?'calendar':view;
+   return items.map(([id,key,name])=>id==='#'?`<div class="side-group" role="presentation">${t(key)}</div>`:`<button data-view="${id}" class="${section(id)===group&&items===mains||id===current?'active':''}" ${id===current?'aria-current="page"':''}>${items===mains?'':icon(name)}<span>${t(key)}</span></button>`).join('');
+ };
  return {main:buttons(mains),side:buttons(side)};
 }
 export function customersPage(state,pid,t,esc,query=''){
@@ -422,7 +428,7 @@ export const permissionModules = {
  selfCheckin: ['sc_read','sc_invite','sc_revoke','sc_review','sc_document','sc_checkin','sc_policy_save','sc_purge_identity'],
  support: ['support_create','support_reply','support_status','support_contact_save']
 };
-export function teamAccessPage({members=[],memberAudit=[],properties=[],propertyId,user,can,t,escape,roles=[],effectiveActions=[],roomTypes=[],lang='zh'}) {
+export function teamAccessPage({members=[],memberAudit=[],properties=[],propertyId,user,can,t,escape,roles=[],effectiveActions=[],roomTypes=[],limitedTypes=false,lang='zh'}) {
  const esc=escape||(v=>String(v??''));
  const editable=can('member_save');
  const builtin=[['admin','role_admin'],['operations','role_operations'],['finance','role_finance'],['viewer','role_viewer']];
@@ -436,68 +442,92 @@ export function teamAccessPage({members=[],memberAudit=[],properties=[],property
  const roleOptions=[...builtin.map(([id,word])=>[id,t(word)]),...custom.map(r=>[r.id,r.name])];
  const canRoles=can('role_save'),canDeleteRole=can('role_delete');
  const propertyName=id=>properties.find(p=>p.id===id)?.name||id;
- const scopeCell=m=>`<td>${m.propertyIds.map(id=>`${esc(propertyName(id))}${m.propertyRoles[id]?` <small>(${esc(roleName(m.propertyRoles[id]))})</small>`:''}`).join(' · ')||'—'}</td>`;
- const rows=members.map(m=>{
+ const L=(zh,en,ms)=>lang==='zh'?zh:lang==='ms'?ms:en;
+ const manageAccount=editable&&(!user?.role||user.role==='admin');
+ const managed=properties.filter(p=>!user?.allowedActionsByProperty||user.allowedActionsByProperty[p.id]?.includes('member_save'));
+ const scopeCell=(m,allow=false)=>{
+  const current=m.propertyIds.map(id=>`${esc(propertyName(id))}${m.propertyRoles[id]?` <small>(${esc(propertyId===id?roleName(m.propertyRoles[id]):roles.find(r=>r.propertyId===id&&r.id===m.propertyRoles[id])?.name||roleName(m.propertyRoles[id]))})</small>`:''}`).join(' · ')||'—';
+  if(!allow||!m.memberVersion||managed.length<2)return `<td>${current}</td>`;
+  return `<td>${current}<details class="member-scope-panel"><summary>${L('调整门店','Edit properties','Ubah premis')}</summary>
+   <form data-member-scope="${esc(m.username)}">
+    <fieldset class="member-properties"><legend>${esc(m.username)}</legend>
+    ${managed.map(p=>`<label><input type="checkbox" name="properties" value="${esc(p.id)}" ${m.propertyIds.includes(p.id)?'checked':''}>${esc(p.name||p.id)}</label>`).join('')}</fieldset>
+    <small>${L('至少保留一家门店。移除前需确认，该店的角色与附加权限将同时移除。','Keep at least one property. Confirming removal also clears that property’s role and extra permissions.','Kekalkan sekurang-kurangnya satu premis. Pengesahan membuang peranan dan kebenaran tambahan untuk premis itu.')}</small>
+    <button type="submit">${esc(L('保存门店权限','Save property access','Simpan akses premis'))}</button>
+   </form></details></td>`;
+ };
+ const localMembers=members.filter(m=>m.propertyIds.includes(propertyId));
+ const rows=localMembers.map(m=>{
   const self=user&&m.username===user.username;
-  if(self)return `<tr><th>${esc(m.username)}</th><td>${esc(roleName(m.role))}</td>${scopeCell(m)}<td>${esc(t(m.active?'memberEnabled':'memberDisabled'))}</td><td colspan="3" class="muted">${esc(t('memberSelf'))}</td></tr>`;
+  if(self||!editable)return `<tr><th>${esc(m.username)}</th><td>${esc(roleName(m.role))}</td>${scopeCell(m)}<td>${esc(roleName(m.propertyRoles[propertyId]||m.role))}</td><td>${esc(t(m.active?'memberEnabled':'memberDisabled'))}</td><td colspan="2" class="muted">${esc(t(self?'memberSelf':'roleReadOnly'))}</td></tr>`;
+  const account=manageAccount&&m.accountEditable!==false;
   return `<tr><th>${esc(m.username)}</th>
-   <td><select data-member-role="${esc(m.username)}">${roleOptions.map(([id,label])=>`<option value="${esc(id)}" ${id===m.role?'selected':''}>${esc(label)}</option>`).join('')}</select></td>
-   ${scopeCell(m)}
+   <td><select data-member-role="${esc(m.username)}" ${account?'':'disabled'}>${builtin.map(([id,word])=>`<option value="${esc(id)}" ${id===m.role?'selected':''}>${esc(t(word))}</option>`).join('')}</select></td>
+   ${scopeCell(m,account)}
    <td><select data-member-property-role="${esc(m.username)}"><option value="" ${m.propertyRoles[propertyId]?'':'selected'}>${esc(t('role_account'))}</option>${roleOptions.map(([id,label])=>`<option value="${esc(id)}" ${m.propertyRoles[propertyId]===id?'selected':''}>${esc(label)}</option>`).join('')}</select></td>
-   <td><select data-member-active="${esc(m.username)}"><option value="true" ${m.active?'selected':''}>${esc(t('memberEnabled'))}</option><option value="false" ${m.active?'':'selected'}>${esc(t('memberDisabled'))}</option></select></td>
-   <td><input type="password" data-member-password="${esc(m.username)}" autocomplete="new-password" minlength="10" placeholder="${esc(t('memberPasswordHint'))}"></td>
-   <td><button data-member-apply="${esc(m.username)}">${esc(t('save'))}</button></td></tr>`;
+   <td><select data-member-active="${esc(m.username)}" ${account?'':'disabled'}><option value="true" ${m.active?'selected':''}>${esc(t('memberEnabled'))}</option><option value="false" ${m.active?'':'selected'}>${esc(t('memberDisabled'))}</option></select></td>
+   <td>${account?`<input type="password" data-member-password="${esc(m.username)}" autocomplete="new-password" minlength="10" placeholder="${esc(t('memberPasswordHint'))}">`:'—'}</td>
+   <td><button data-member-apply="${esc(m.username)}">${esc(L('保存成员','Save member','Simpan ahli'))}</button></td></tr>`;
  }).join('');
- const newForm=editable?`<h3>${esc(t('memberNew'))}</h3>
+ const newForm=manageAccount?`<h3>${esc(t('memberNew'))}</h3>
   <form id="member-new" class="order-filters">
    <label>${esc(t('memberUsername'))}<input name="username" required minlength="3" maxlength="64" autocomplete="off"></label>
    <label>${esc(t('memberNewPassword'))}<input name="password" type="password" required minlength="10" autocomplete="new-password"></label>
    <label>${esc(t('memberRole'))}<select name="role">${builtin.map(([id,word])=>`<option value="${esc(id)}">${esc(t(word))}</option>`).join('')}</select></label>
-   <fieldset class="member-properties"><legend>${esc(t('memberProperties'))}</legend>${properties.map(p=>`<label><input type="checkbox" name="properties" value="${esc(p.id)}" ${p.id===propertyId?'checked':''}>${esc(p.name)}</label>`).join('')}</fieldset>
+   <fieldset class="member-properties"><legend>${esc(t('memberProperties'))}</legend>${managed.map(p=>`<label><input type="checkbox" name="properties" value="${esc(p.id)}" ${p.id===propertyId?'checked':''}>${esc(p.name)}</label>`).join('')}</fieldset>
    <button class="primary">${esc(t('memberCreate'))}</button>
   </form>`:'';
  const table=`<div class="table-wrap"><table><thead><tr>${['memberUsername','memberRole','memberProperties','memberPropertyRole','memberState','memberPassword','actions'].map(h=>`<th>${esc(t(h))}</th>`).join('')}</tr></thead><tbody>${rows||`<tr><td colspan="7">${esc(t('empty'))}</td></tr>`}</tbody></table></div>`;
- const audit=memberAudit.length?`<h3>${esc(t('memberAuditTitle'))}</h3><div class="table-wrap"><table><thead><tr>${['time','createdBy','memberTarget','memberRole','memberProperties','memberState'].map(h=>`<th>${esc(t(h))}</th>`).join('')}</tr></thead><tbody>${memberAudit.map(a=>`<tr><td>${esc(a.at)}</td><td>${esc(a.actor)}</td><td>${esc(a.target)}</td><td>${esc(a.action==='role_save'||a.action==='role_delete'?t('memberRole'):roleName(a.role))}</td><td>${esc((a.propertyIds||[]).map(propertyName).join(' · ')||'—')}</td><td>${esc(t(a.active?'memberEnabled':'memberDisabled'))}${a.passwordChanged?' · '+esc(t('memberPasswordChanged')):''}${a.created?' · '+esc(t('memberCreated')):''}${a.action==='role_save'||a.action==='role_delete'?' · '+esc(a.name||a.roleId||''):''}</td></tr>`).join('')}</tbody></table></div>`:'';
+ const audit=memberAudit.some(a=>(a.changedPropertyIds||a.propertyIds||[]).includes(propertyId))?`<h3>${esc(t('memberAuditTitle'))}</h3><div class="table-wrap"><table><thead><tr>${['time','createdBy','memberTarget','memberRole','memberProperties','memberState'].map(h=>`<th>${esc(t(h))}</th>`).join('')}</tr></thead><tbody>${memberAudit.filter(a=>(a.changedPropertyIds||a.propertyIds||[]).includes(propertyId)).map(a=>`<tr><td>${esc(a.at)}</td><td>${esc(a.actor)}</td><td>${esc(a.target)}</td><td>${esc(a.action==='role_save'||a.action==='role_delete'?t('memberRole'):roleName(a.role))}</td><td>${esc((a.propertyIds||[]).map(propertyName).join(' · ')||'—')}${a.removedPropertyIds?.length?` · ${L('已移除','Removed','Dikeluarkan')} ${esc(a.removedPropertyIds.map(propertyName).join(' · '))}`:''}</td><td>${a.active===undefined?'':esc(t(a.active?'memberEnabled':'memberDisabled'))}${a.passwordChanged?' · '+esc(t('memberPasswordChanged')):''}${a.created?' · '+esc(t('memberCreated')):''}${a.action==='role_save'||a.action==='role_delete'?' · '+esc(a.name||a.roleId||''):''}</td></tr>`).join('')}</tbody></table></div>`:'';
  // The matrix is the same list of actions the server enforces; a role is exactly what
  // is ticked here, so the page can never offer an action the server would refuse.
- const matrix=selected=>{
+ const matrix=(selected,allowed=()=>canRoles)=>{
   const has=new Set(selected);
   return `<div class="perm-matrix">${Object.entries(permissionModules).map(([module,actions])=>`
    <fieldset class="perm-group"><legend>${esc(t('mod_'+module))}</legend>
-    ${actions.map(action=>`<label class="perm-item"><input type="checkbox" name="actions" value="${esc(action)}" ${has.has(action)?'checked':''} ${canRoles?'':'disabled'}>
+    ${actions.map(action=>`<label class="perm-item"><input type="checkbox" name="actions" value="${esc(action)}" ${has.has(action)?'checked':''} ${allowed(action)?'':'disabled'}>
      <span>${esc(t('act_'+action))}</span></label>`).join('')}
    </fieldset>`).join('')}</div>`;
  };
  // 房型范围 (reference: 角色管理 → 房型): none ticked = every room type.
- const L=(zh,en,ms)=>lang==='zh'?zh:lang==='ms'?ms:en;
  const typeLabel=rt=>rt.label||rt.id;
- const typeScope=(selected=[])=>`<fieldset class="role-room-types"><legend>${esc(L('房型范围','Room types','Jenis bilik'))}</legend>
-   <p class="muted">${esc(L('都不勾选 = 所有房型（包括以后新增的）。勾选后，这个角色只能看到并操作所选房型的房态、房间和订单；整店应收、企业储值、佣金月结、夜审和交班不可用。','Tick none = every room type (including ones added later). When ticked, this role only sees and works on the chosen room types; property receivables, corporate balances, commission closing, night audit and handover are unavailable.','Tanpa pilihan, semua jenis bilik termasuk jenis baharu dibenarkan. Jika dihadkan, hanya bilik dan tempahan terpilih dipaparkan. Akaun belum terima, baki syarikat, penutupan komisen, audit malam dan serahan syif tidak tersedia.'))}</p>
-   ${roomTypes.map(rt=>`<label><input type="checkbox" name="roomTypes" value="${esc(rt.id)}" ${selected.includes(rt.id)?'checked':''} ${canRoles?'':'disabled'}> ${esc(typeLabel(rt))}</label>`).join('')}</fieldset>`;
+ const typeScope=(selected=[],enabled=canRoles)=>`<fieldset class="role-room-types"><legend>${esc(L('房型范围','Room types','Jenis bilik'))}</legend>
+   <p class="muted">${esc(limitedTypes?L('仅可选择你能管理的房型，至少选择一项。','Select at least one room type within your scope.','Pilih sekurang-kurangnya satu jenis bilik dalam skop anda.'):L('都不勾选 = 所有房型（包括以后新增的）。勾选后，这个角色只能看到并操作所选房型的房态、房间和订单；整店应收、企业储值、佣金月结、夜审和交班不可用。','Tick none = every room type (including ones added later). When ticked, this role only sees and works on the chosen room types; property receivables, corporate balances, commission closing, night audit and handover are unavailable.','Tanpa pilihan, semua jenis bilik termasuk jenis baharu dibenarkan. Jika dihadkan, hanya bilik dan tempahan terpilih dipaparkan. Akaun belum terima, baki syarikat, penutupan komisen, audit malam dan serahan syif tidak tersedia.'))}</p>
+   ${roomTypes.map(rt=>`<label><input type="checkbox" name="roomTypes" value="${esc(rt.id)}" ${selected.includes(rt.id)?'checked':''} ${enabled?'':'disabled'}> ${esc(typeLabel(rt))}</label>`).join('')}</fieldset>`;
  const roleSummary=r=>{
+  if(r.invalidRoomScope)return esc(L('房型范围无效，已限制访问。','Invalid room scope. Access restricted.','Skop bilik tidak sah. Akses dihadkan.'));
   const names=r.actions.map(a=>t('act_'+a));
   const scoped=(r.roomTypeIds||[]).length?` · ${esc(L('房型','Room types','Jenis bilik'))}：${esc((r.roomTypeIds||[]).map(id=>typeLabel(roomTypes.find(x=>x.id===id)||{id})).join('、'))}`:'';
   return `${r.actions.length} · ${esc(names.slice(0,4).join(' / '))}${names.length>4?' …':''}${scoped}`;
  };
+ const fullRole=r=>!r.invalidRoomScope&&(!limitedTypes||!!r.roomTypeIds?.length)&&(r.roomTypeIds||[]).every(id=>roomTypes.some(rt=>rt.id===id));
  const roleTable=`<div class="table-wrap"><table><thead><tr>${['roleName','roleWhatItAllows','actions'].map(h=>`<th>${esc(t(h))}</th>`).join('')}</tr></thead><tbody>
   ${builtin.map(([id,word])=>`<tr><th>${esc(t(word))}</th><td>${esc(t('roleDesc_'+id))}</td><td class="muted">${esc(t('roleBuiltin'))}</td></tr>`).join('')}
-  ${custom.map(r=>`<tr><th>${esc(r.name)}</th><td>${roleSummary(r)}</td><td>${canDeleteRole?`<button class="danger" data-role-delete="${esc(r.id)}">${esc(t('delete'))}</button>`:`<span class="muted">${esc(t('roleReadOnly'))}</span>`}</td></tr>`).join('')}
+  ${custom.map(r=>`<tr><th>${esc(r.name)}</th><td>${roleSummary(r)}</td><td>${canDeleteRole&&fullRole(r)?`<button class="danger" data-role-delete="${esc(r.id)}">${esc(t('delete'))}</button>`:`<span class="muted">${esc(t('roleReadOnly'))}</span>`}</td></tr>`).join('')}
   ${custom.length?'':`<tr><td colspan="3" class="muted">${esc(t('roleNoneYet'))}</td></tr>`}
  </tbody></table></div>`;
  const newRole=canRoles?`<details class="role-editor"><summary>${esc(t('roleNew'))}</summary>
   <form id="role-new"><label>${esc(t('roleName'))}<input name="name" required maxlength="40" autocomplete="off" placeholder="${esc(t('roleNameHint'))}"></label>
   ${typeScope([])}${matrix([])}<button class="primary">${esc(t('roleCreate'))}</button></form></details>`:'';
- const editors=custom.map(r=>`<details class="role-editor"><summary>${esc(t('roleEdit'))} · ${esc(r.name)}</summary>
-  <form data-role-form="${esc(r.id)}"><label>${esc(t('roleName'))}<input name="name" value="${esc(r.name)}" required maxlength="40"></label>
-  ${typeScope(r.roomTypeIds||[])}${matrix(r.actions)}<button class="primary" ${canRoles?'':'disabled'}>${esc(t('save'))}</button></form></details>`).join('');
- // Extra grants ride on top of a role. One details per member keeps the form stateless:
- // the ticks are exactly what is stored for that member in this property.
+ const editors=custom.map(r=>{
+  if(r.invalidRoomScope)return '';
+  // Missing types cannot be represented by an unchecked (all types) form.
+  const complete=fullRole(r);
+  const enabled=canRoles&&complete;
+  return `<details class="role-editor"><summary>${esc(t('roleEdit'))} · ${esc(r.name)}</summary>
+   <form data-role-form="${esc(r.id)}"><label>${esc(t('roleName'))}<input name="name" value="${esc(r.name)}" required maxlength="40" ${enabled?'':'disabled'}></label>
+   ${complete?'':`<p role="status">${L('有房型未在此列表显示，为保留原范围，此角色仅可查看。','Some room types are not listed. This role is read-only to preserve its scope.','Sesetengah jenis bilik tidak tersenarai. Peranan ini hanya boleh dilihat untuk mengekalkan skopnya.')}</p>`}
+   ${typeScope(r.roomTypeIds||[],enabled)}${matrix(r.actions,()=>enabled)}<button class="primary" ${enabled?'':'disabled'}>${esc(L('保存角色','Save role','Simpan peranan'))}</button></form></details>`;
+ }).join('');
  const canPerms=can('member_permission_save');
- const grantEditors=canPerms?members.filter(m=>m.propertyIds.includes(propertyId)).map(m=>{
+ const grantEditors=canPerms?localMembers.map(m=>{
   const extra=m.extraPermissions?.[propertyId]||[];
-  if(!extra.length&&!canPerms)return '';
+  const grantable=action=>effectiveActions.includes(action);
+  const complete=extra.every(grantable);
   return `<details class="role-editor"><summary>${esc(t('memberExtraTitle'))} · ${esc(m.username)}</summary>
-   <form data-perms-form="${esc(m.username)}">${matrix(extra)}<button class="primary">${esc(t('save'))}</button></form></details>`;
+   <form data-perms-form="${esc(m.username)}">
+    ${complete?'':`<p role="status">${L('现有附加权限超出你的可授权范围，仅可查看。','Existing grants exceed your access. Read only.','Kebenaran sedia ada melebihi akses anda. Paparan sahaja.')}</p>`}
+    ${matrix(extra,action=>complete&&grantable(action))}<button class="primary" ${complete?'':'disabled'}>${esc(L('保存附加权限','Save extra permissions','Simpan kebenaran tambahan'))}</button></form></details>`;
  }).join(''):'';
  return `<section class="panel"><div class="panel-head"><h2>${esc(t('teamAccess'))}</h2></div>
   <p class="muted">${esc(t('teamAccessNote'))}</p><p data-access-constraints>${esc(t('accessConstraints'))}</p>
@@ -545,7 +575,8 @@ export const teamWords={
   act_sc_read:'查看自助入住',act_sc_invite:'发送自助入住邀请',act_sc_revoke:'撤销邀请',act_sc_review:'审核自助入住',
   act_sc_document:'查看证件',act_sc_checkin:'代办自助入住',act_sc_policy_save:'自助入住政策',act_sc_purge_identity:'清除证件数据',
   act_support_create:'新建工单',act_support_reply:'回复工单',act_support_status:'工单状态',act_support_contact_save:'工单联系方式',
-  member_input:'请检查账号、密码长度、角色与门店范围。',member_scope:'只能管理与你共享门店的成员，且门店必须在你的权限范围内。',
+  member_stale:'成员权限已变更。请核对最新资料再操作。',
+  member_exists:'账号已存在。请在成员列表核对，原账号未更改。',member_input:'请检查账号、密码长度、角色与门店范围。',member_scope:'只能管理与你共享门店的成员，且门店必须在你的权限范围内。',
   member_self:'不能在此修改自己的权限。',member_last_admin:'至少保留一位启用的管理员。',password_length:'密码至少10位。'},
  en:{teamAccess:'Team & access',teamAccessNote:'The account role is the default everywhere; a property role applies to that property only and overrides it. Only account administrators can change members, only inside properties they share with them, never themselves, and never the last administrator.',
   teamReadOnly:'Only account administrators can view and change team access.',
@@ -582,7 +613,8 @@ export const teamWords={
   act_sc_read:'View self check-in',act_sc_invite:'Send check-in invite',act_sc_revoke:'Revoke invite',act_sc_review:'Review self check-in',
   act_sc_document:'View documents',act_sc_checkin:'Complete check-in',act_sc_policy_save:'Self check-in policy',act_sc_purge_identity:'Purge identity data',
   act_support_create:'Open ticket',act_support_reply:'Reply to ticket',act_support_status:'Ticket status',act_support_contact_save:'Support contact details',
-  member_input:'Check the account, password length, role and property scope.',member_scope:'You can only manage members who share a property with you, inside properties you can reach.',
+  member_stale:'Member access changed. Review the latest details and try again.',
+  member_exists:'This account already exists. Check the member list. Nothing was changed.',member_input:'Check the account, password length, role and property scope.',member_scope:'You can only manage members who share a property with you, inside properties you can reach.',
   member_self:'Your own access cannot be changed here.',member_last_admin:'At least one active administrator must remain.',password_length:'The password needs at least 10 characters.'},
  ms:{teamAccess:'Pasukan & akses',teamAccessNote:'Peranan akaun ialah lalai di semua hartanah; peranan hartanah hanya berkuat kuasa di hartanah itu dan mengatasinya. Hanya pentadbir akaun boleh menukar ahli, hanya dalam hartanah yang dikongsi, tidak pernah diri sendiri, dan tidak pernah pentadbir terakhir.',
   teamReadOnly:'Hanya pentadbir akaun boleh melihat dan menukar akses pasukan.',
@@ -619,7 +651,8 @@ export const teamWords={
   act_sc_read:'Lihat daftar masuk sendiri',act_sc_invite:'Hantar jemputan daftar masuk',act_sc_revoke:'Tarik balik jemputan',act_sc_review:'Semak daftar masuk sendiri',
   act_sc_document:'Lihat dokumen',act_sc_checkin:'Selesaikan daftar masuk',act_sc_policy_save:'Polisi daftar masuk sendiri',act_sc_purge_identity:'Hapus data identiti',
   act_support_create:'Buka tiket',act_support_reply:'Balas tiket',act_support_status:'Status tiket',act_support_contact_save:'Maklumat hubungan sokongan',
-  member_input:'Semak akaun, panjang kata laluan, peranan dan skop hartanah.',member_scope:'Anda hanya boleh mengurus ahli yang berkongsi hartanah dengan anda, dalam hartanah yang boleh anda capai.',
+  member_stale:'Akses ahli berubah. Semak maklumat terkini dan cuba lagi.',
+  member_exists:'Akaun ini sudah wujud. Semak senarai ahli. Tiada perubahan dibuat.',member_input:'Semak akaun, panjang kata laluan, peranan dan skop hartanah.',member_scope:'Anda hanya boleh mengurus ahli yang berkongsi hartanah dengan anda, dalam hartanah yang boleh anda capai.',
   member_self:'Akses sendiri tidak boleh diubah di sini.',member_last_admin:'Sekurang-kurangnya seorang pentadbir aktif mesti kekal.',password_length:'Kata laluan perlu sekurang-kurangnya 10 aksara.'}
 };
 
@@ -627,14 +660,18 @@ export function propertySitePage({sites=[],siteAudit=[],roomTypes=[],ratePlans=[
  const esc=escape||(v=>String(v??''));
  const editable=can('site_save');
  const site=sites.find(s=>s.propertyId===propertyId)||null;
+ // A multi-property sign-in carries the catalogues together. A plan code
+ // identifies a plan only within its own hotel.
+ const inProperty=row=>row.propertyId===propertyId;
+ const auditRows=siteAudit.filter(inProperty);
  const languages=[['zh','langZh'],['en','langEn'],['ms','langMs']];
  const textField=(name,label,max)=>`<label class="site-text">${esc(t(label))}<span class="muted">${esc(t(name+'Hint'))}</span>${
    languages.map(([lang])=>`<input data-site-text="${esc(name)}" data-site-lang="${lang}" maxlength="${max}"
      placeholder="${esc(lang.toUpperCase())}" value="${esc(site?.[name]?.[lang]||'')}" ${editable?'':'disabled'}>`).join('')}</label>`;
- const typeOptions=roomTypes.filter(r=>!r.archived).map(r=>`<option value="${esc(r.id)}" ${(site?.roomTypeIds||[]).includes(r.id)?'selected':''} ${
+ const typeOptions=roomTypes.filter(r=>inProperty(r)&&!r.archived).map(r=>`<option value="${esc(r.id)}" ${(site?.roomTypeIds||[]).includes(r.id)?'selected':''} ${
    (site?.roomTypeIds||[]).includes(r.id)?'':'data-off'}>${esc(r.names?.[Object.keys(r.names||{})[0]]||r.id)}</option>`).join('');
- const planOptions=ratePlans.filter(p=>!p.archived).map(p=>`<option value="${esc(p.code)}" ${(site?.planCodes||[]).includes(p.code)?'selected':''}>${
-   esc(typeof p.name==='string'?p.name:p.code)}</option>`).join('');
+ const planOptions=ratePlans.filter(p=>inProperty(p)&&!p.archived).map(p=>`<option value="${esc(p.code)}" ${(site?.planCodes||[]).includes(p.code)?'selected':''}>${
+   esc(p.name&&p.name!==p.code?p.name+' · '+p.code:p.code)}</option>`).join('');
  const url=site?.slug?`${typeof location==='undefined'?'':location.origin}/sites/${esc(site.slug)}`:'';
  const form=`<form id="site-form" class="order-filters">
   <label>${esc(t('siteSlug'))}<input name="slug" value="${esc(site?.slug||'')}" pattern="[a-z0-9][a-z0-9-]{0,46}[a-z0-9]"
@@ -646,10 +683,10 @@ export function propertySitePage({sites=[],siteAudit=[],roomTypes=[],ratePlans=[
   ${textField('contact','siteContact',500)}${textField('bookingNote','siteBookingNote',500)}
   <label>${esc(t('siteRoomTypes'))}<select name="roomTypes" multiple ${editable?'':'disabled'}>${typeOptions}</select></label>
   <label>${esc(t('sitePlans'))}<select name="plans" multiple ${editable?'':'disabled'}>${planOptions}</select></label>
-  ${editable?`<button class="primary">${esc(t('save'))}</button>`:''}
+  ${editable?`<button class="primary">${esc(t('siteSave'))}</button>`:''}
  </form>`;
- const audit=siteAudit.length?`<h3>${esc(t('siteAuditTitle'))}</h3><div class="table-wrap"><table><thead><tr>${['time','createdBy','slug','siteState'].map(h=>`<th>${esc(t(h))}</th>`).join('')}</tr></thead><tbody>${
-   siteAudit.map(a=>`<tr><td>${esc(a.at)}</td><td>${esc(a.actor)}</td><td>${esc(a.slug||'—')}</td><td>${
+ const audit=auditRows.length?`<h3>${esc(t('siteAuditTitle'))}</h3><div class="table-wrap"><table><thead><tr>${['time','createdBy','slug','siteState'].map(h=>`<th>${esc(t(h))}</th>`).join('')}</tr></thead><tbody>${
+   auditRows.map(a=>`<tr><td>${esc(a.at)}</td><td>${esc(a.actor)}</td><td>${esc(a.slug||'—')}</td><td>${
      esc(t(a.enabled?'sitePublished':'siteDraft'))}</td></tr>`).join('')}</tbody></table></div>`:'';
  return `<section class="panel"><div class="panel-head"><h2>${esc(t('propertySite'))}</h2></div>
   <p class="muted">${esc(t('siteNote'))}</p>
@@ -661,6 +698,7 @@ export function propertySitePage({sites=[],siteAudit=[],roomTypes=[],ratePlans=[
 
 export const siteWords={
  zh:{propertySite:'\u95e8\u5e97\u7f51\u7ad9',siteNote:'\u53d1\u5e03\u540e\u4f1a\u751f\u6210\u4e00\u4e2a\u516c\u5f00\u53ea\u8bfb\u9875\u9762\uff0c\u5c55\u793a\u623f\u578b\u4e0e\u53ef\u8ba2\u60c5\u51b5\u3002\u7cfb\u7edf\u672a\u63a5\u5165\u5728\u7ebf\u652f\u4ed8\uff0c\u4e5f\u4e0d\u4f1a\u81ea\u52a8\u53d1\u4fe1\uff0c\u6240\u4ee5\u9875\u9762\u4e0d\u63a5\u53d7\u5728\u7ebf\u4e0b\u5355\uff0c\u9884\u8ba2\u4ecd\u9700\u4eba\u5de5\u8054\u7cfb\u786e\u8ba4\u3002',
+  siteSave:'保存网站设置',
   siteSlug:'\u7f51\u5740\u6807\u8bc6\uff08\u5c0f\u5199\u5b57\u6bcd\u3001\u6570\u5b57\u4e0e\u8fde\u5b57\u7b26\uff09',siteEnabled:'\u53d1\u5e03\u72b6\u6001',siteDraft:'\u8349\u7a3f',sitePublished:'\u5df2\u53d1\u5e03',
   siteTitle:'\u7ad9\u70b9\u6807\u9898',titleHint:'\u4e09\u79cd\u8bed\u8a00\u5404\u586b\u4e00\u884c',siteDescription:'\u7b80\u4ecb',descriptionHint:'\u5c55\u793a\u5728\u9875\u9762\u9876\u90e8',
   siteContact:'\u8054\u7cfb\u65b9\u5f0f',contactHint:'\u7535\u8bdd\u3001\u90ae\u7bb1\u6216\u5176\u4ed6\u8054\u7cfb\u65b9\u5f0f',siteBookingNote:'\u9884\u8ba2\u8bf4\u660e',bookingNoteHint:'\u544a\u8bc9\u5ba2\u4eba\u5982\u4f55\u5b8c\u6210\u9884\u8ba2',
@@ -671,6 +709,7 @@ export const siteWords={
   site_slug:'\u7f51\u5740\u6807\u8bc6\u53ea\u80fd\u4f7f\u7528\u5c0f\u5199\u5b57\u6bcd\u3001\u6570\u5b57\u4e0e\u8fde\u5b57\u7b26\uff0c\u4e14\u4e0d\u80fd\u4e0e\u5176\u4ed6\u95e8\u5e97\u91cd\u590d\u3002',
   site_input:'\u8bf7\u68c0\u67e5\u6240\u9009\u7684\u623f\u578b\u4e0e\u4ef7\u8ba1\u5212\u662f\u5426\u5c5e\u4e8e\u672c\u95e8\u5e97\u3002'},
  en:{propertySite:'Property site',siteNote:'Publishing creates a public read-only page showing room types and availability. No online payment is connected and nothing is sent automatically, so the site takes no booking: a reservation still has to be confirmed by a person.',
+  siteSave:'Save site settings',
   siteSlug:'Address slug (lower-case letters, digits and hyphens)',siteEnabled:'Publication',siteDraft:'Draft',sitePublished:'Published',
   siteTitle:'Site title',titleHint:'One line per language',siteDescription:'Introduction',descriptionHint:'Shown at the top of the page',
   siteContact:'Contact details',contactHint:'Phone, email or anything else a guest can reach',siteBookingNote:'Booking note',bookingNoteHint:'Tell guests how to complete a booking',
@@ -681,6 +720,7 @@ export const siteWords={
   site_slug:'The slug may only use lower-case letters, digits and hyphens, and must not be reused by another property.',
   site_input:'Check that the room types and rate plans you selected belong to this property.'},
  ms:{propertySite:'Laman hartanah',siteNote:'Penerbitan menghasilkan halaman awam baca sahaja yang memaparkan jenis bilik dan ketersediaan. Tiada pembayaran dalam talian disambungkan dan tiada apa dihantar secara automatik, jadi laman ini tidak mengambil tempahan: tempahan masih perlu disahkan oleh seseorang.',
+  siteSave:'Simpan tetapan laman',
   siteSlug:'Slug alamat (huruf kecil, nombor dan sengkang)',siteEnabled:'Penerbitan',siteDraft:'Draf',sitePublished:'Diterbitkan',
   siteTitle:'Tajuk laman',titleHint:'Satu baris bagi setiap bahasa',siteDescription:'Pengenalan',descriptionHint:'Dipaparkan di bahagian atas halaman',
   siteContact:'Butiran hubungan',contactHint:'Telefon, e-mel atau apa-apa yang boleh dicapai tetamu',siteBookingNote:'Nota tempahan',bookingNoteHint:'Beritahu tetamu cara melengkapkan tempahan',
@@ -692,46 +732,69 @@ export const siteWords={
   site_input:'Semak bahawa jenis bilik dan pelan kadar yang dipilih milik hartanah ini.'}
 };
 
-// Data maintenance. Clearing test bookings is destructive and irreversible, so the
-// page counts what would go first, names the exact rule it uses, and a real booking
-// can only be caught if someone types its name.
-export function dataMaintenancePage({orders=[],reservations=[],propertyId,can,t,escape}) {
- const esc=escape||(v=>String(v??''));
- const editable=can('purge_test_orders');
- const prefix='TEST';
- const match=String(prefix).toUpperCase();
- const doomed=orders.filter(o=>o.propertyId===propertyId&&String(o.guest||'').toUpperCase().startsWith(match));
- const kept=orders.filter(o=>o.propertyId===propertyId).length-doomed.length;
+// A prefix selects candidates only. Show the same batch-wide decision the reducer
+// enforces, including reasons found beyond the first fifty preview rows.
+export function cleanupWarning(reason,t){
+  const key=({bill_state:'purge_transfer',ar_state:'purge_ar',commission_period:'purge_commission'})[reason]||reason;
+  return key&&key.startsWith('purge_')?t('cleanupBlocked')+' '+t(key):'';
+}
+export function cleanupPreview({state,propertyId,prefix,t,escape:esc}){
+ const review=testOrderCleanup(state,propertyId,prefix);
+ const doomed=review.candidates,warning=cleanupWarning(review.reason,t);
  const preview=doomed.length?`<div class="table-wrap"><table><thead><tr>${['guest','movementStart','movementEnd','stayStatus'].map(h=>`<th>${esc(t(h))}</th>`).join('')}</tr></thead><tbody>${
    doomed.slice(0,50).map(o=>`<tr><td>${esc(o.guest)}</td><td>${esc(o.start)}</td><td>${esc(o.end)}</td><td>${esc(
      t('status_'+(o.status||''))||o.status||'')}</td></tr>`).join('')}</tbody></table></div>${
    doomed.length>50?`<p class="muted">${esc(t('cleanupMore'))} ${doomed.length-50}</p>`:''}`:`<p class="muted">${esc(t('cleanupNone'))}</p>`;
+ const html=`<p>${esc(t('cleanupRule'))} <strong>${esc(review.prefix)}</strong></p>
+  <p data-cleanup-counts><strong>${esc(t('cleanupWillDelete'))}</strong> ${review.removeCount} · <strong>${esc(t('cleanupWillKeep'))}</strong> ${review.keepCount}</p>
+  ${warning?`<p role="alert" data-cleanup-warning>${esc(warning)}</p>`:''}
+  ${preview}`;
+ return {html,prefix:review.prefix,removeCount:review.removeCount};
+}
+export function dataMaintenancePage(options) {
+ const {state=options,propertyId,can,t,escape}=options;
+ const esc=escape||(v=>String(v??''));
+ const editable=can('purge_test_orders');
+ const review=cleanupPreview({state,propertyId,prefix:'TEST',t,escape:esc});
  return `<section class="panel"><div class="panel-head"><h2>${esc(t('dataMaintenance'))}</h2></div>
   <p class="muted">${esc(t('cleanupNote'))}</p>
-  <p>${esc(t('cleanupRule'))} <strong>${esc(prefix)}</strong></p>
-  <p><strong>${esc(t('cleanupWillDelete'))}</strong> ${doomed.length} · <strong>${esc(t('cleanupWillKeep'))}</strong> ${kept}</p>
-  ${preview}
   ${editable?`<form id="cleanup-form" class="order-filters">
-   <label>${esc(t('cleanupPrefix'))}<input name="prefix" data-cleanup-prefix value="${esc(prefix)}" maxlength="20" required></label>
-  </form>
-  <p><button type="button" class="danger" data-cleanup-run ${doomed.length?'':'disabled'}>${esc(t('cleanupRun'))}</button></p>`:`<p class="muted">${esc(t('cleanupReadOnly'))}</p>`}
+   <label>${esc(t('cleanupPrefix'))}<input name="prefix" data-cleanup-prefix value="${esc(review.prefix)}" maxlength="20" required></label>
+  </form>`:''}
+  <div data-cleanup-preview aria-live="polite">${review.html}</div>
+  ${editable?`<p><button type="button" class="danger" data-cleanup-run ${review.removeCount?'':'disabled'}>${esc(t('cleanupRun'))}</button></p>`:`<p class="muted">${esc(t('cleanupReadOnly'))}</p>`}
   <p class="muted">${esc(t('cleanupIrreversible'))}</p></section>`;
 }
 
 export const cleanupWords={
- zh:{dataMaintenance:'\u6570\u636e\u7ef4\u62a4',cleanupNote:'\u6e05\u7a7a\u6d4b\u8bd5\u8ba2\u5355\u4f1a\u628a\u8ba2\u5355\u76f4\u63a5\u5220\u9664\uff0c\u800c\u4e0d\u662f\u53d6\u6d88\u5b83\u4eec\uff0c\u6240\u4ee5\u4e0d\u4f1a\u5728\u8d26\u76ee\u91cc\u7559\u4e0b\u4e00\u6279\u5df2\u53d6\u6d88\u7684\u8425\u6536\u3002\u95e8\u5e97\u3001\u623f\u578b\u3001\u623f\u4ef7\u4e0e\u771f\u5b9e\u8ba2\u5355\u4e00\u5f8b\u4fdd\u7559\u3002',
+ zh:{dataMaintenance:'数据维护',cleanupNote:'前缀只用于查找。请逐笔核对，仅删除测试预订。只要有一笔受保护，整批都会保留。',
+  cleanupBlocked:'整批已保留。',purge_transactions:'匹配订单有收款、退款或押金流水，已退回的款项也受保护。',
+  purge_folio:'匹配订单有结账或拆账记录，撤销后仍保留。',purge_invoice:'匹配订单有关联发票，作废后仍保留。',
+  purge_charges:'匹配订单有附加账项、餐券、取消费用或佣金。',purge_stay:'匹配订单有入住或退房记录，或当前状态不支持清理。',
+  purge_external:'匹配订单与外部来源或渠道有关联。',purge_group:'同一主订单的住宿项未全部匹配，或关联不完整。',
+  purge_transfer:'匹配订单有账款转移记录。',purge_ar:'匹配订单有应收账记录。',purge_commission:'匹配订单涉及已关闭的佣金账期。',
   cleanupRule:'\u5339\u914d\u89c4\u5219\uff1a\u5bbe\u5ba2\u540d\u79f0\u4ee5\u4e0b\u5217\u524d\u7f00\u5f00\u5934\uff08\u4e0d\u533a\u5206\u5927\u5c0f\u5199\uff09',cleanupWillDelete:'\u5c06\u5220\u9664',cleanupWillKeep:'\u5c06\u4fdd\u7559',
   cleanupNone:'\u5f53\u524d\u6ca1\u6709\u7b26\u5408\u8be5\u524d\u7f00\u7684\u8ba2\u5355\u3002',cleanupMore:'\u8fd8\u6709',cleanupPrefix:'\u5bbe\u5ba2\u540d\u79f0\u524d\u7f00',
   cleanupRun:'\u6e05\u7a7a\u8fd9\u4e9b\u8ba2\u5355',cleanupReadOnly:'\u53ea\u6709\u672c\u95e8\u5e97\u7684\u7ba1\u7406\u5458\u53ef\u4ee5\u6e05\u7a7a\u6d4b\u8bd5\u8ba2\u5355\u3002',
   cleanupIrreversible:'\u5220\u9664\u4e0d\u53ef\u6062\u590d\uff1b\u6bcf\u4e00\u7b14\u88ab\u5220\u9664\u7684\u8ba2\u5355\u90fd\u4f1a\u8bb0\u5f55\u5728\u5ba1\u8ba1\u91cc\uff08\u5bbe\u5ba2\u540d\u3001\u65e5\u671f\u4e0e\u72b6\u6001\uff09\u3002',
   nothing_to_purge:'\u6ca1\u6709\u7b26\u5408\u8be5\u524d\u7f00\u7684\u8ba2\u5355\uff0c\u672a\u505a\u4efb\u4f55\u6539\u52a8\u3002',cleanupConfirm:'\u786e\u5b9a\u8981\u5220\u9664\u8fd9\u4e9b\u8ba2\u5355\u5417\uff1f\u6b64\u64cd\u4f5c\u4e0d\u53ef\u6062\u590d\u3002'},
- en:{dataMaintenance:'Data maintenance',cleanupNote:'Clearing test bookings deletes them outright instead of cancelling them, so it leaves no cancelled revenue behind in the accounts. Properties, room types, rates and real bookings are all kept.',
+ en:{dataMaintenance:'Data maintenance',cleanupNote:'Review every match and delete only test bookings. A single protected booking blocks the entire batch.',
+  cleanupBlocked:'The entire batch was kept.',purge_transactions:'A booking has a payment, refund or deposit record, including returned funds.',
+  purge_folio:'A booking has a settlement or split bill, even if reversed.',purge_invoice:'An invoice was issued, even if later voided.',
+  purge_charges:'A booking has extra items, meal vouchers, a cancellation fee or a commission.',purge_stay:'A booking has check-in or check-out history, or its status prevents deletion.',
+  purge_external:'A booking is linked to an external source or channel.',purge_group:'Not all stays in a reservation match, or their links are incomplete.',
+  purge_transfer:'A booking has a credit transfer.',purge_ar:'A booking has a receivables entry.',purge_commission:'A booking is part of a closed commission period.',
   cleanupRule:'Matching rule: the guest name begins with this prefix (case-insensitive)',cleanupWillDelete:'Will delete',cleanupWillKeep:'Will keep',
   cleanupNone:'Nothing currently matches that prefix.',cleanupMore:'more',cleanupPrefix:'Guest name prefix',
   cleanupRun:'Delete these bookings',cleanupReadOnly:'Only an administrator of this property can clear test bookings.',
   cleanupIrreversible:'Deletion cannot be undone. Every booking removed is listed in the audit with its guest name, dates and state.',
   nothing_to_purge:'Nothing matched that prefix, so nothing was changed.',cleanupConfirm:'Delete these bookings? This cannot be undone.'},
- ms:{dataMaintenance:'Penyelenggaraan data',cleanupNote:'Mengosongkan tempahan ujian memadamnya terus dan bukannya membatalkannya, jadi tiada hasil yang dibatalkan tertinggal dalam akaun. Hartanah, jenis bilik, kadar dan tempahan sebenar semuanya dikekalkan.',
+ ms:{dataMaintenance:'Penyelenggaraan data',cleanupNote:'Semak setiap padanan dan padam tempahan ujian sahaja. Satu tempahan yang dilindungi akan menghalang pemadaman semua padanan.',
+  cleanupBlocked:'Semua tempahan dikekalkan.',purge_transactions:'Tempahan mempunyai rekod bayaran, bayaran balik atau deposit, termasuk wang yang telah dipulangkan.',
+  purge_folio:'Tempahan mempunyai rekod penyelesaian atau pecahan bil, walaupun telah dibatalkan.',purge_invoice:'Invois telah dikeluarkan, walaupun dibatalkan kemudian.',
+  purge_charges:'Tempahan mempunyai item tambahan, baucar makanan, caj pembatalan atau komisen.',purge_stay:'Terdapat rekod daftar masuk atau keluar, atau status tempahan menghalang pemadaman.',
+  purge_external:'Tempahan terikat dengan sumber atau saluran luar.',purge_group:'Sebahagian penginapan dalam satu tempahan tidak sepadan atau pautannya tidak lengkap.',
+  purge_transfer:'Terdapat rekod pindahan kredit.',purge_ar:'Terdapat rekod akaun belum terima.',purge_commission:'Tempahan termasuk dalam tempoh komisen yang telah ditutup.',
   cleanupRule:'Peraturan padanan: nama tetamu bermula dengan awalan ini (tidak kira huruf besar atau kecil)',cleanupWillDelete:'Akan dipadam',cleanupWillKeep:'Akan dikekalkan',
   cleanupNone:'Tiada yang sepadan dengan awalan itu sekarang.',cleanupMore:'lagi',cleanupPrefix:'Awalan nama tetamu',
   cleanupRun:'Padam tempahan ini',cleanupReadOnly:'Hanya pentadbir hartanah ini boleh mengosongkan tempahan ujian.',
@@ -742,22 +805,28 @@ export const cleanupWords={
 // Booking requests raised from a published site. Accepting one is what turns it into a
 // stay, so until someone does, nothing is booked, charged or held, and the quoted
 // figure is only what the site showed the guest at the moment they asked.
-export function bookingRequestsPage({requests=[],events:allEvents=[],roomTypes=[],propertyId,can,t,escape,currency}) {
+export function requestBreakdown(r,roomTypes,lang,t,money){
+ const typeName=id=>{const type=roomTypes.find(item=>item.id===id&&(!item.propertyId||item.propertyId===r.propertyId));return type?.names?.[lang]||Object.values(type?.names||{}).find(Boolean)||id;};
+ return r.selections?.length?r.selections.map(line=>typeName(line.roomTypeId)+' × '+line.rooms+' · '+
+   (Number.isSafeInteger(line.total)?money(line.total):t('requestNoQuote'))):[typeName(r.roomTypeId)];
+}
+
+export function bookingRequestsPage({requests=[],events:allEvents=[],roomTypes=[],propertyId,lang,can,t,escape,currency}) {
  const esc=escape||(v=>String(v??''));
  const money=currency||(v=>String(v??''));
  const editable=can('booking_request_decision');
  const mine=requests.filter(r=>r.propertyId===propertyId);
  const events=allEvents.filter(e=>mine.some(r=>r.id===e.requestId));
  const pending=mine.filter(r=>r.status==='pending').length;
- const typeName=id=>{const type=roomTypes.find(r=>r.id===id);return type?(type.names&&Object.values(type.names).find(Boolean))||type.id:id;};
+ const accept=editable&&can('create_reservation');
  const statusKey=r=>r.withdrawnAt?'requestWithdrawn':({pending:'requestPending',accepted:'requestAccepted',declined:'requestDeclined'}[r.status]||r.status);
- const actionKey=action=>({submit:'requestSubmitted',accept:'requestAccepted',decline:'requestDeclined',withdraw:'requestWithdrawn'}[action]||action);
+ const actionKey=action=>({submit:'requestSubmitted',accept:'requestAccepted',decline:'requestDeclined',withdraw:'requestWithdrawn',selection:'requestSelection',promo:'requestPromotion'}[action]||action);
  const quote=r=>r.quotedTotal===null||r.quotedTotal===undefined
    ?`<span class="muted">${esc(t('requestNoQuote'))}</span>`:esc(money(r.quotedTotal));
  const cell=(r,key)=>esc({time:String(r.createdAt||'').slice(0,16).replace('T',' '),guest:r.guest,contact:r.contact,
-   start:r.start,end:r.end,roomType:r.selections?r.selections.map(line=>typeName(line.roomTypeId)+' × '+line.rooms).join(' · '):typeName(r.roomTypeId),guests:r.guests,rooms:r.rooms||1}[key]??'');
+   start:r.start,end:r.end,roomType:requestBreakdown(r,roomTypes,lang,t,money).join(' / '),guests:r.guests,rooms:r.rooms||1}[key]??'');
  const rows=mine.map(r=>{
-   const action=r.status!=='pending'?'':editable?`<button type="button" data-request-accept="${esc(r.id)}">${esc(t('requestAccept'))}</button>
+   const action=r.status!=='pending'?'':editable?`${accept?`<button type="button" data-request-accept="${esc(r.id)}">${esc(t('requestAccept'))}</button>`:''}
      <input data-request-reason="${esc(r.id)}" maxlength="500" placeholder="${esc(t('requestReason'))}" aria-label="${esc(t('requestReason'))}">
      <button type="button" data-request-decline="${esc(r.id)}">${esc(t('requestDecline'))}</button>`
      :`<span class="muted">${esc(t('requestReadOnly'))}</span>`;
@@ -784,9 +853,9 @@ export function bookingRequestsPage({requests=[],events:allEvents=[],roomTypes=[
 export const requestWords={
  zh:{bookingRequests:'预订请求',requestAwaiting:'待确认',
   requestsNote:'来自已发布门店网站的请求。接受后才会生成订单并占用库存；系统未接入在线支付，接受不等于收款，款项仍在前台按实际收取。',
-  requestsPriceNote:'显示的价格是客人提交时按公布房价算出的参考值。若当时没有公布价格，订单会以零房价建立，需要前台补充房价。',
+  requestsPriceNote:'报价按提交时的价格计算。仅未报价的住宿项会以零房费建单，请前台核实并补价。',
   requestTime:'提交时间',requestGuest:'客人',requestContact:'联系方式',requestStart:'入住',requestEnd:'退房',requestRoomType:'房型',
-  requestGuests:'人数',requestRooms:'房间数',requestWithdrawn:'已撤回',requestGuestWithdrawn:'客人自行撤回',requestReasonNote:'拒绝时填写的原因会原样展示给客人查询自己的请求，请勿写入内部信息。',requestQuote:'提交时报价',requestStatus:'状态',requestActions:'处理',
+  requestGuests:'每间人数',requestSelection:'选择房型',requestPromotion:'使用优惠码',requestRooms:'房间数',requestWithdrawn:'已撤回',requestGuestWithdrawn:'客人自行撤回',requestReasonNote:'拒绝时填写的原因会原样展示给客人查询自己的请求，请勿写入内部信息。',requestQuote:'提交时报价',requestStatus:'状态',requestActions:'处理',
   requestPending:'待确认',requestAccepted:'已接受',requestDeclined:'已拒绝',requestSubmitted:'已提交',
   requestNoQuote:'无公布价格',requestAccept:'接受并生成订单',requestDecline:'拒绝',requestReason:'拒绝原因',requestOrder:'查看订单',
   requestReadOnly:'只有本门店的操作员及以上可以处理预订请求。',requestsNone:'本门店暂无来自网站的预订请求。',requestEvents:'最近处理记录',
@@ -794,9 +863,9 @@ export const requestWords={
   request_state:'这条请求已经处理过了，请刷新后查看结果。',request_input:'请指定接受或拒绝。',request_reason:'拒绝必须填写原因。'},
  en:{bookingRequests:'Booking requests',requestAwaiting:'Awaiting a decision',
   requestsNote:'Requests raised from the published property site. Only accepting one creates a booking and takes inventory. No online payment is connected, so accepting is not taking money: payment is still taken at the desk as usual.',
-  requestsPriceNote:'The price shown is what the site quoted when the guest asked. Where no price was published then, the booking is created at zero and the rate has to be filled in at the desk.',
+  requestsPriceNote:'Prices reflect the original request. Only unpriced stays need a rate entered at the desk. Their initial room charge is zero.',
   requestTime:'Asked at',requestGuest:'Guest',requestContact:'Contact',requestStart:'Arrival',requestEnd:'Departure',requestRoomType:'Room type',
-  requestGuests:'Guests',requestRooms:'Rooms',requestWithdrawn:'Withdrawn',requestGuestWithdrawn:'Withdrawn by the guest',requestReasonNote:'The reason given when declining is shown to the guest looking up their request, so do not put internal notes there.',requestQuote:'Quoted when asked',requestStatus:'Status',requestActions:'Decision',
+  requestGuests:'Guests per room',requestSelection:'Room selection',requestPromotion:'Promo code applied',requestRooms:'Rooms',requestWithdrawn:'Withdrawn',requestGuestWithdrawn:'Withdrawn by the guest',requestReasonNote:'The reason given when declining is shown to the guest looking up their request, so do not put internal notes there.',requestQuote:'Quoted when asked',requestStatus:'Status',requestActions:'Decision',
   requestPending:'Awaiting a decision',requestAccepted:'Accepted',requestDeclined:'Declined',requestSubmitted:'Submitted',
   requestNoQuote:'No published price',requestAccept:'Accept and create the booking',requestDecline:'Decline',requestReason:'Reason',requestOrder:'Open booking',
   requestReadOnly:'Only an operator or an administrator of this property can decide on booking requests.',requestsNone:'No booking request has reached this property yet.',requestEvents:'Recent decisions',
@@ -804,9 +873,9 @@ export const requestWords={
   request_state:'That request has already been decided, so refresh and check the result.',request_input:'Say whether the request is accepted or declined.',request_reason:'Declining needs a reason.'},
  ms:{bookingRequests:'Permintaan tempahan',requestAwaiting:'Menunggu keputusan',
   requestsNote:'Permintaan daripada laman hartanah yang diterbitkan. Hanya menerima mencipta tempahan dan mengambil inventori. Tiada pembayaran dalam talian disambungkan, jadi menerima bukan mengambil wang: bayaran masih diambil di kaunter seperti biasa.',
-  requestsPriceNote:'Harga yang ditunjukkan ialah apa yang laman sebut harga semasa tetamu meminta. Jika tiada harga diterbitkan ketika itu, tempahan dicipta pada sifar dan kadar perlu diisi di kaunter.',
+  requestsPriceNote:'Harga mengikut sebut harga asal. Hanya penginapan tanpa harga bermula dengan caj bilik sifar. Sila lengkapkan kadar di kaunter.',
   requestTime:'Diminta pada',requestGuest:'Tetamu',requestContact:'Hubungan',requestStart:'Daftar masuk',requestEnd:'Daftar keluar',requestRoomType:'Jenis bilik',
-  requestGuests:'Bilangan tetamu',requestRooms:'Bilik',requestWithdrawn:'Ditarik balik',requestGuestWithdrawn:'Ditarik balik oleh tetamu',requestReasonNote:'Sebab semasa menolak ditunjukkan kepada tetamu yang menyemak permintaan, jangan tulis nota dalaman di situ.',requestQuote:'Sebut harga semasa diminta',requestStatus:'Status',requestActions:'Keputusan',
+  requestGuests:'Tetamu setiap bilik',requestSelection:'Pilihan bilik',requestPromotion:'Kod promosi digunakan',requestRooms:'Bilik',requestWithdrawn:'Ditarik balik',requestGuestWithdrawn:'Ditarik balik oleh tetamu',requestReasonNote:'Sebab semasa menolak ditunjukkan kepada tetamu yang menyemak permintaan, jangan tulis nota dalaman di situ.',requestQuote:'Sebut harga semasa diminta',requestStatus:'Status',requestActions:'Keputusan',
   requestPending:'Menunggu keputusan',requestAccepted:'Diterima',requestDeclined:'Ditolak',requestSubmitted:'Dihantar',
   requestNoQuote:'Tiada harga diterbitkan',requestAccept:'Terima dan cipta tempahan',requestDecline:'Tolak',requestReason:'Sebab',requestOrder:'Buka tempahan',
   requestReadOnly:'Hanya operator atau pentadbir hartanah ini boleh membuat keputusan tentang permintaan tempahan.',requestsNone:'Belum ada permintaan tempahan untuk hartanah ini.',requestEvents:'Keputusan terkini',
@@ -816,7 +885,7 @@ export const requestWords={
 // What the system wants a person to notice. These are raised inside JOVIAN only: with no
 // email, SMS or push connected, nothing is delivered anywhere, so a notice is seen by
 // signing in. It points at the work and never does the work itself.
-export function notificationsPage({notifications=[],properties=[],propertyId,noticeSettings=[],noticeSettingsAudit=[],noticeRules=[],noticeRulesAudit=[],can=()=>false,t,escape}) {
+export function notificationsPage({notifications=[],properties=[],propertyId,noticeSettings=[],noticeSettingsAudit=[],noticeRules=[],noticeRulesAudit=[],can=()=>false,t,escape,currency=v=>'MYR '+(v/100).toFixed(2)}) {
  const esc=escape||(v=>String(v??''));
  const propertyName=id=>properties.find(p=>p.id===id)?.name||id;
  // Only this property's notices are acted on from here. Reading one belonging to
@@ -834,7 +903,7 @@ export function notificationsPage({notifications=[],properties=[],propertyId,not
  // A stored notice repeats what was asked for; a standing one names what is still wrong.
  const detail=n=>{
    if(n.kind==='staff_notice')return esc(n.text);
-   if(n.kind==='booking_request')return `${esc(n.guest||'')} · ${esc(n.from||'')} → ${esc(n.to||'')} · ${esc(n.nights??'')} ${esc(t('nights'))}${n.quotedTotal?' · '+esc(t('requestQuote')):''}`;
+   if(n.kind==='booking_request')return `${esc(n.guest||'')} · ${esc(n.from||'')} → ${esc(n.to||'')} · ${esc(n.nights??'')} ${esc(t('nights'))} · ${esc(t('requestRooms'))} ${esc(n.rooms??1)} · ${esc(t('requestQuote'))} ${esc(Number.isSafeInteger(n.quotedTotal)?currency(n.quotedTotal):t('requestNoQuote'))}`;
    if(n.kind==='no_show')return `${esc(n.guest||'')} · ${esc(t('noticeDue'))} ${esc(n.date||'')}`;
    if(n.kind==='overdue_checkout')return `${esc(n.guest||'')} · ${esc(t('noticeDue'))} ${esc(n.date||'')}`;
    if(n.kind==='unassigned_arrival')return `${esc(n.guest||'')} · ${esc(n.date||'')}`;
@@ -1199,6 +1268,7 @@ export function internalOperationsPanel({state,propertyId,lang='en',username='',
 }
 
 export const parityLabels={
+ schedule_review:['排期已变，待核对','Schedule changed · review','Jadual berubah · semak'],
  parityWorkspace:['运营查询工作台','Operations queries','Pertanyaan operasi'],dailyInventory:['每日库存','Daily inventory','Inventori harian'],futureInventory:['未来库存','Future inventory','Inventori akan datang'],housekeepingCalendar:['清洁周转日历','Housekeeping turnover calendar','Kalendar pertukaran bilik'],housekeepingList:['当前清洁列表','Current cleaning list','Senarai pembersihan semasa'],rateHistory:['房价及可售变更历史','Rate and sale change history','Sejarah kadar dan jualan'],customerDetails:['客户住宿详情','Customer stay details','Butiran penginapan pelanggan'],revenueSummary:['营收汇总','Revenue summary','Ringkasan hasil'],transactionSummary:['交易汇总','Transaction summary','Ringkasan transaksi'],channelSummary:['渠道汇总','Channel summary','Ringkasan saluran'],salesSummary:['销售汇总（预订类型 / 公司）','Sales by booking type / company','Jualan mengikut jenis tempahan / syarikat'],accommodationSummary:['住宿汇总','Accommodation summary','Ringkasan penginapan'],quickNoteSummary:['备忘录历史','Quick note history','Sejarah nota ringkas'],invoice:['内部账单（非税务发票）','Internal invoice (not a tax invoice)','Invois dalaman (bukan invois cukai)'],
  tags:['当前标签','Current tags','Tag semasa'],date:['日期','Date','Tarikh'],roomTypeId:['房型','Room type','Jenis bilik'],productId:['产品','Product','Produk'],capacity:['当前目录单位数','Current catalogue units','Unit katalog semasa'],occupied:['区间内占用住宿数','Stays occupying this date','Penginapan pada tarikh ini'],available:['可售单位（各房型独立）','Available units (independent by type)','Unit tersedia (setiap jenis berasingan)'],resourceId:['房间 / 床位','Room / bed','Bilik / katil'],cleaning:['当前清洁状态','Current cleanliness','Kebersihan semasa'],arrivals:['计划抵达数','Planned arrivals','Ketibaan dirancang'],departures:['计划离店数','Planned departures','Pelepasan dirancang'],at:['操作时间','Recorded time','Masa rekod'],actor:['操作人','Actor','Pelaku'],batchId:['变更批次','Change batch','Kumpulan perubahan'],planCode:['价格计划','Rate plan','Pelan kadar'],before:['原快照','Before snapshot','Petikan sebelum'],after:['新快照','After snapshot','Petikan selepas'],orderId:['住宿项','Stay','Penginapan'],guest:['联系人','Contact','Kenalan'],phone:['电话','Phone','Telefon'],email:['邮箱','Email','E-mel'],country:['国家','Country','Negara'],start:['入住日','Arrival','Ketibaan'],end:['离店日','Departure','Pelepasan'],status:['状态','Status','Status'],charge:['账页费用（MYR）','Folio charges (MYR)','Caj folio (MYR)'],paid:['住宿净实收（MYR）','Net accommodation receipts (MYR)','Terimaan penginapan bersih (MYR)'],due:['待收 / 负数待退（MYR）','Due / negative refund owed (MYR)','Baki / negatif perlu dipulang (MYR)'],deposit:['押金余额（MYR）','Deposit held (MYR)','Deposit dipegang (MYR)'],key:['日期 / 来源','Date / source','Tarikh / sumber'],total:['总费用（MYR）','Total charges (MYR)','Jumlah caj (MYR)'],roomFee:['房费（MYR）','Room charges (MYR)','Caj bilik (MYR)'],extras:['附加费、钟点及取消费（MYR）','Extras, hourly charges and penalties (MYR)','Tambahan, caj jam dan penalti (MYR)'],unitNights:['单位夜','Unit nights','Malam unit'],method:['收付方式','Method','Kaedah'],payment:['收款（MYR）','Payments (MYR)','Bayaran (MYR)'],refund:['退款（MYR）','Refunds (MYR)','Pulangan (MYR)'],deposit_in:['收押金（MYR）','Deposits in (MYR)','Deposit masuk (MYR)'],deposit_out:['退押金（MYR）','Deposits out (MYR)','Deposit keluar (MYR)'],netAccommodation:['住宿净收（MYR）','Net receipts (MYR)','Terimaan bersih (MYR)'],netDeposit:['押金净额（MYR）','Net deposits (MYR)','Deposit bersih (MYR)'],bookingKind:['预订类型','Booking type','Jenis tempahan'],companyName:['公司','Company','Syarikat'],revenue:['房费营收（MYR）','Room revenue (MYR)','Hasil bilik (MYR)'],soldNights:['已售单位夜','Sold unit nights','Malam unit dijual'],sellableNights:['可售单位夜','Sellable unit nights','Malam unit boleh dijual'],occupancy:['入住率（比例）','Occupancy ratio','Nisbah penghunian'],adr:['ADR（MYR）','ADR (MYR)','ADR (MYR)'],revpar:['RevPAR（MYR）','RevPAR (MYR)','RevPAR (MYR)'],businessDate:['营业日','Business date','Hari perniagaan'],text:['原文','Original text','Teks asal'],kind:['账项类型','Line kind','Jenis baris'],name:['项目','Item','Item'],amount:['账项金额（MYR）','Line amount (MYR)','Amaun baris (MYR)']
 };
@@ -1217,9 +1287,91 @@ Object.assign(parityLabels,{
  paymentCount:['收款笔数','Payments (count)','Bilangan bayaran'],refundCount:['退款笔数','Refunds (count)','Bilangan pulangan'],
  depositInCount:['收押金笔数','Deposits in (count)','Bilangan deposit diterima'],depositOutCount:['退押金笔数','Deposits out (count)','Bilangan deposit dipulangkan'],
  reverses:['冲销原流水','Original transaction','Transaksi asal'],reversesBatchId:['冲销原批次','Original batch','Kumpulan asal'],
- receiptBatch:['收款批次','Receipt batch','Kumpulan terimaan'],transactionRows:['流水行数','Transaction rows','Baris transaksi']
+ receiptBatch:['收款批次','Receipt batch','Kumpulan terimaan'],transactionRows:['流水行数','Transaction rows','Baris transaksi'],
+ singleStayBatch:['单房多笔','Single stay','Satu penginapan'],combinedReceiptBatch:['合并收款','Combined payment','Bayaran gabungan'],
+ rateDate:['价格日期','Rate date','Tarikh kadar'],rateAt:['操作时间 (MYT)','Changed at (MYT)','Masa perubahan (MYT)'],
+ rateBefore:['调整前','Before','Sebelum'],rateAfter:['调整后','After','Selepas'],
+ rateMode:['调整类型','Adjustment type','Jenis pelarasan'],parentCode:['母计划','Parent plan','Pelan induk']
 });
-export function parityWorkspacePage({state,propertyId,lang,date,kind='dailyInventory',escape:esc}){
+function rateOperationTime(at){
+  const stamp=rateOperationStamp(at);
+  return stamp.day?stamp.text+' MYT':'—';
+}
+function rateItemLabels(lang){
+  const L=(zh,en,ms)=>({zh,en,ms}[lang]||en);
+  return {amount:L('价格','Price','Harga'),minStay:L('最小入住','Minimum stay','Penginapan minimum'),
+    maxStay:L('最大入住','Maximum stay','Penginapan maksimum'),sale:L('停售','Stop sell','Henti jualan'),
+    cta:L('禁止抵达 (CTA)','Closed to arrival (CTA)','Tutup ketibaan (CTA)'),ctd:L('禁止离店 (CTD)','Closed to departure (CTD)','Tutup pelepasan (CTD)')};
+}
+function rateChangeMode(change,lang){
+  const L=(zh,en,ms)=>({zh,en,ms}[lang]||en);
+  const labels={derived:L('派生','Derived','Terbitan'),fixed:L('固定金额','Fixed amount','Jumlah tetap'),
+    percent:L('百分比','Percentage','Peratus'),delta:L('差额','Difference','Perbezaan')};
+  const {priceMode,adjustment}=change||{};
+  if(!Object.hasOwn(labels,priceMode))return '';
+  const label=labels[priceMode];
+  if(!['delta','percent'].includes(priceMode)||!Number.isSafeInteger(adjustment))return label;
+  const amount=(adjustment>0?'+':'')+(adjustment/100).toFixed(2);
+  return label+' '+(priceMode==='percent'?amount+'%':'MYR '+amount);
+}
+function rateSnapshot(value,lang){
+  if(!value)return '—';
+  let row=value;
+  if(typeof row==='string'){try{row=JSON.parse(row);}catch{return '—';}}
+  if(!row||typeof row!=='object')return '—';
+  row=rateHistoryDisplayTerms(row);
+  const L=(zh,en,ms)=>({zh,en,ms}[lang]||en);
+  const source=row.source==='default'?' · '+L('默认价','Default rate','Kadar lalai'):'';
+  const amount=Number.isSafeInteger(row.amount)?'MYR '+(row.amount/100).toFixed(2)+source:'—';
+  const sale=row.sale==='closed'?L('停售','Closed','Ditutup'):row.sale==='open'?L('开售','Open','Dibuka'):'—';
+  const limit=n=>n===0?L('不限','No limit','Tiada had'):Number.isSafeInteger(n)?String(n):'—';
+  const allowed=v=>v===true?L('禁止','Blocked','Disekat'):v===false?L('允许','Allowed','Dibenarkan'):'—';
+  return [amount,sale,L('最短','Min','Min')+' '+limit(row.minStay),L('最长','Max','Maks')+' '+limit(row.maxStay),
+    'CTA '+allowed(row.cta),'CTD '+allowed(row.ctd)].join(' · ');
+}
+// The calendar uses Intl (e.g. RM 1,234.56), while report and CSV show
+// MYR 1234.56. Compare complete amounts as text without parsing raw snapshots.
+export function rateHistoryMatcher(report,scope,lang,search){
+  const query=search.trim().toLowerCase();
+  const amount=/^(?:(?:myr|rm)[ \u00a0\u202f]*)?([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2})$/.exec(query)?.[1].replaceAll(',','');
+  const parts=/^([+-]?\d+)(?:\.(\d{1,2}))?\s*%$/.exec(query);
+  const percent=parts&&parts[1]+'.'+(parts[2]||'').padEnd(2,'0');
+  const wanted=amount||percent;
+  if(wanted){
+    // Never fall through to substring search in an operator, plan name or
+    // percentage. A negative change must not match the same positive number.
+    const keys=report.columns.filter(k=>k==='rateMode'||(amount&&(k==='before'||k==='after')));
+    const pattern=percent?/([+-]?\d+\.\d{2})%$/:/\bMYR ([+-]?\d+\.\d{2})\b/;
+    return row=>keys.some(key=>{
+      const value=pattern.exec(reportCell(report,key,row[key],scope,lang))?.[1];
+      return value===wanted||value==='+'+wanted;
+    });
+  }
+  return row=>String(row.batchId).toLowerCase()===query||report.columns.some(key=>
+    String(reportCell(report,key,row[key],scope,lang)).toLowerCase().includes(query));
+}
+function ratePlanLabels(state,propertyId){
+  const plans=new Map();
+  for(const p of state.ratePlans||[])if(p.propertyId===propertyId){
+    // Changes store a plan code, not a link to a particular duplicate.
+    // A scoped view may carry the conflict without the other definition.
+    const unique=!plans.has(p.code)&&!p.codeConflict;
+    plans.set(p.code,unique&&p.name&&p.name!==p.code?p.name+' ('+p.code+')':p.code);
+  }
+  for(const row of state.rateChanges||[]){
+    if(!rateChangeInProperty(row,propertyId))continue;
+    const code=row.after?.planCode;
+    if(code&&!plans.has(code))plans.set(code,code);
+  }
+  return plans;
+}
+// Older room types have product and gender keys but no translated name.
+// Keep the same fallback in the picker, lookup text, printed results and CSV.
+function rateRoomLabel(type,lang,translate=String,fallback=type?.id||'—'){
+  return typeName(type,lang,[type?.productId,type?.gender].filter(Boolean).map(key=>translate(key)).join(' · ')||fallback);
+}
+export function parityWorkspacePage({state,propertyId,lang,date,kind='dailyInventory',escape:esc,t}){
+ const pricePlans=ratePlanLabels(state,propertyId),changeItems=rateItemLabels(lang);
  const L=(zh,en,ms)=>({zh,en,ms}[lang]||en),label=k=>parityLabel(k,lang);
  const methods=[...new Set(['cash','card','bank',...state.orders.filter(o=>o.propertyId===propertyId).flatMap(o=>(o.transactions||[]).map(r=>r.method||'unspecified'))])];
  const dates=`<label hidden>${L('日期口径','Date basis','Asas tarikh')}<select name="dateType" disabled>
@@ -1229,7 +1381,7 @@ export function parityWorkspacePage({state,propertyId,lang,date,kind='dailyInven
   <option value="transaction">${L('交易日（马来西亚）','Transaction day (Malaysia)','Hari transaksi (Malaysia)')}</option>
  </select></label>`;
  const receipts=`<div class="panel-head" data-transaction-nav>${['transactionSummary','transactionDetail'].map(k=>`<button type="button" data-transaction-view="${k}">${label(k)}</button>`).join('')}</div>`;
- return `<section class="panel" data-parity-workspace><h2>${label('parityWorkspace')}</h2><p>${L('只读查询。营收、销售及备注按记录的营业日；交易按马来西亚自然日。金额为 MYR，押金不计营收。空白表示未记录。库存按当前目录计算，各房型是共享空间的独立销售选择，不能相加。','Read-only. Revenue, sales and notes use recorded business dates; transactions use Malaysia local days. Amounts are MYR; deposits are not revenue. Blank means unrecorded. Inventory uses the current catalogue; types are alternative uses of shared space and cannot be added.','Baca sahaja. Hasil, jualan dan nota mengikut hari perniagaan direkod; transaksi mengikut hari Malaysia. Amaun dalam MYR; deposit bukan hasil. Kosong bermakna tidak direkod. Inventori menggunakan katalog semasa; jenis berkongsi ruang tidak boleh dijumlah.')}</p>${receipts}<form data-parity-query><label>${L('视图','View','Paparan')}<select name="kind">${parityKinds.map(k=>`<option value="${k}" ${k===kind?'selected':''}>${label(k)}</option>`).join('')}</select></label>${dates}<label>${L('从','From','Dari')}<input name="from" type="date" value="${esc(date)}" required></label><label>${L('至（库存及日历最多31天，其他366天）','To (inventory and calendar: 31 days; others: 366)','Hingga (inventori dan kalendar: 31 hari; lain: 366)')}<input name="to" type="date" value="${esc(date)}" required></label><label>${L('搜索结果字段','Search result fields','Cari medan hasil')}<input name="search" maxlength="200"></label><label>${L('房型','Room type','Jenis bilik')}<select name="roomTypeId"><option value="">—</option>${state.roomTypes.filter(r=>r.propertyId===propertyId&&!r.archived).map(r=>`<option value="${esc(r.id)}">${esc(r.names?.[lang]||r.id)}</option>`).join('')}</select></label><label>${L('渠道（库存容量始终是门店总量）','Channel (inventory capacity remains property wide)','Saluran (kapasiti inventori seluruh premis)')}<select name="source"><option value="all">—</option>${[...new Set([...state.orders.filter(o=>o.propertyId===propertyId).map(o=>o.source),'internal','website'])].map(v=>`<option value="${esc(v)}">${esc(label(v))}</option>`).join('')}</select></label><label>${L('操作员','Operator','Petugas')}<input name="actor"></label><label>${L('付款方式','Payment method','Kaedah bayaran')}<select name="method"><option value="">—</option>${methods.map(v=>`<option value="${esc(v)}">${esc(label(v))}</option>`).join('')}</select></label><label>${L('交班快照班次（仅含时间记录）','Handover shift (timestamped records only)','Syif serahan (rekod bermasa sahaja)')}<select name="shiftTypeId"><option value="">—</option>${(state.shiftTypes||[]).filter(r=>r.propertyId===propertyId).map(r=>`<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('')}</select></label><label>${L('未来库存布局','Future inventory layout','Susun atur inventori masa depan')}<select name=layout><option value=rows>${L('逐日分项','Daily breakdown','Pecahan harian')}</option><option value=matrix>${L('横向日期矩阵','Date matrix','Matriks tarikh')}</option></select></label><label>${L('状态筛选（餐食明细 / 失败清单）','Status (meal detail / failures)','Status (butiran hidangan / kegagalan)')}<select name=status><option value="">—</option>${['confirmed','checked_in','checked_out','cancelled','declined','failed','expired','withdrawn'].map(v=>`<option value="${v}">${parityLabel(v,lang)}</option>`).join('')}</select></label><label>${L('报表分页','Report section','Bahagian laporan')}<select name=section><option value=historicalUndated>${L('历史未注明日期（不按日期区间筛选）','Historical undated (outside date-range filtering)','Sejarah tanpa tarikh (tanpa penapis julat)')}</option><option value=detail selected>${L('明细','Detail','Butiran')}</option><option value=cashierSummary>${L('收银汇总','Cashier summary','Ringkasan juruwang')}</option><option value=actorSummary>${L('操作员汇总','Operator summary','Ringkasan petugas')}</option><option value=sourceSummary>${L('渠道汇总','Source summary','Ringkasan sumber')}</option><option value=receptionSummary>${L('接待动作汇总','Reception action summary','Ringkasan tindakan penerimaan')}</option><option value=handoverWindows>${L('已完成交班窗口','Completed handover windows','Jendela serahan selesai')}</option><option value=reception>${L('接待记录','Reception records','Rekod penerimaan')}</option><option value=roomCards>${L('房卡（未接通）','Room cards (unconnected)','Kad bilik (belum disambung)')}</option><option value=staySummary>${L('完整住宿账簿','Full stay ledger','Lejar penginapan penuh')}</option></select></label><label>${L('操作日起','Operation date from','Tarikh operasi dari')}<input name=operationFrom type=date></label><label>${L('操作日止','Operation date to','Tarikh operasi hingga')}<input name=operationTo type=date></label><label>${L('价格计划','Rate plan','Pelan kadar')}<input name=planCode></label><label>${L('分组维度（住宿汇总支持日期/房型/产品/房间/渠道）','Group (accommodation: date/type/product/room/channel)','Kumpulan (penginapan: tarikh/jenis/produk/bilik/saluran)')}<select name=dimension><option value=>—</option>${['date','source','roomTypeId','productId','resourceId','ratePlanCode','bookingKind','companyName','country','createdBy','actor','method','category'].map(v=>`<option value="${v}">${parityLabel(v,lang)}</option>`).join('')}</select></label><label>${L('第二维度（营收/交易/渠道/销售）','Second group (revenue/transactions/channels/sales)','Kumpulan kedua (hasil/transaksi/saluran/jualan)')}<select name=dimension2><option value=>—</option>${['date','source','roomTypeId','productId','resourceId','ratePlanCode','bookingKind','companyName','country','createdBy','actor','method','category'].map(v=>`<option value="${v}">${parityLabel(v,lang)}</option>`).join('')}</select></label>${['createdFrom','createdTo','completedFrom','completedTo'].map(k=>`<label>${parityLabel(k,lang)}<input name="${k}" type=date></label>`).join('')}<label>${L('账项类型','Line kind','Jenis baris')}<select name=lineKind><option value=>—</option>${['room','hourly','charge','discount','cancellation','payment','refund','deposit_in','deposit_out','ar_transfer','folio_transfer'].map(v=>`<option value="${v}">${esc(String(parityLabel(v,lang)).replace(/\s*[（(]MYR[)）]/g,''))}</option>`).join('')}</select></label><label>${L('独立客户编号','Customer profile ID','ID profil pelanggan')}<select name=customerId><option value=>—</option>${directoryEntries(state,propertyId,'customer').map(r=>`<option value="${esc(r.entryId)}">${esc(r.name)}</option>`).join('')}</select></label><label>${L('房价变更项目','Rate adjustment item','Item perubahan kadar')}<select name=adjustmentItem><option value="">—</option>${['amount','minStay','maxStay','sale','cta','ctd'].map(v=>`<option>${v}</option>`).join('')}</select></label><button>${L('查询','Query','Cari')}</button><button type="button" data-parity-csv disabled>CSV</button><output role="status"></output></form><div data-receipt-group hidden></div><p data-parity-note></p><div data-parity-results></div><div data-report-ical><h3>iCal</h3><p>${L('仅离线文件：导出无个人资料的占用区间；粘贴全天 ICS 预览。不会抓取网址、保存导入或占用库存；不支持重复事件。','Offline files only: export occupancy without personal data; paste all-day ICS for preview. No URL fetch, saved import or inventory changes; recurring events are unsupported.','Fail luar talian sahaja: eksport penghunian tanpa data peribadi; tampal ICS sepanjang hari untuk pratonton. Tiada capaian URL, simpan import atau perubahan inventori; acara berulang tidak disokong.')}</p><form data-parity-ical><label>${L('房间 / 床位','Room / bed','Bilik / katil')}<select name="resourceId">${state.resources.filter(r=>r.propertyId===propertyId&&!r.archived).map(r=>`<option value="${esc(r.id)}">${esc(r.label)}</option>`).join('')}</select></label><button type="button" data-parity-ical-export>${L('导出所选日期区间','Export selected date range','Eksport julat tarikh dipilih')}</button><label>ICS<textarea name="ics" maxlength="100000" rows="5"></textarea></label><button>${L('仅预览粘贴文件','Preview pasted fixture','Pratonton fail ditampal')}</button><output role="status"></output><pre data-ical-preview></pre></form></div></section>`;
+ return `<section class="panel" data-parity-workspace><h2>${label('parityWorkspace')}</h2><p>${L('只读查询。营收、销售及备注按记录的营业日；交易按马来西亚自然日。金额为 MYR，押金不计营收。空白表示未记录。库存按当前目录计算，各房型是共享空间的独立销售选择，不能相加。','Read-only. Revenue, sales and notes use recorded business dates; transactions use Malaysia local days. Amounts are MYR; deposits are not revenue. Blank means unrecorded. Inventory uses the current catalogue; types are alternative uses of shared space and cannot be added.','Baca sahaja. Hasil, jualan dan nota mengikut hari perniagaan direkod; transaksi mengikut hari Malaysia. Amaun dalam MYR; deposit bukan hasil. Kosong bermakna tidak direkod. Inventori menggunakan katalog semasa; jenis berkongsi ruang tidak boleh dijumlah.')}</p>${receipts}<form data-parity-query><label>${L('视图','View','Paparan')}<select name="kind">${parityKinds.map(k=>`<option value="${k}" ${k===kind?'selected':''}>${label(k)}</option>`).join('')}</select></label>${dates}<label>${L('从','From','Dari')}<input name="from" type="date" value="${esc(date)}" required></label><label><span data-report-to-label>${L('至','To','Hingga')}</span><input name="to" type="date" value="${esc(date)}" required></label><label>${L('搜索结果字段','Search result fields','Cari medan hasil')}<input name="search" maxlength="200"></label><label>${L('房型','Room type','Jenis bilik')}<select name="roomTypeId"><option value="">—</option>${state.roomTypes.filter(r=>r.propertyId===propertyId&&!r.archived).map(r=>`<option value="${esc(r.id)}">${esc(rateRoomLabel(r,lang,t))}</option>`).join('')}</select></label><label>${L('渠道（库存容量始终是门店总量）','Channel (inventory capacity remains property wide)','Saluran (kapasiti inventori seluruh premis)')}<select name="source"><option value="all">—</option>${[...new Set([...state.orders.filter(o=>o.propertyId===propertyId).map(o=>o.source),'internal','website'])].map(v=>`<option value="${esc(v)}">${esc(label(v))}</option>`).join('')}</select></label><label>${L('操作员','Operator','Petugas')}<input name="actor"></label><label>${L('付款方式','Payment method','Kaedah bayaran')}<select name="method"><option value="">—</option>${methods.map(v=>`<option value="${esc(v)}">${esc(label(v))}</option>`).join('')}</select></label><label>${L('交班快照班次（仅含时间记录）','Handover shift (timestamped records only)','Syif serahan (rekod bermasa sahaja)')}<select name="shiftTypeId"><option value="">—</option>${(state.shiftTypes||[]).filter(r=>r.propertyId===propertyId).map(r=>`<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('')}</select></label><label>${L('未来库存布局','Future inventory layout','Susun atur inventori masa depan')}<select name=layout><option value=rows>${L('逐日分项','Daily breakdown','Pecahan harian')}</option><option value=matrix>${L('横向日期矩阵','Date matrix','Matriks tarikh')}</option></select></label><label>${L('状态筛选（餐食明细 / 失败清单）','Status (meal detail / failures)','Status (butiran hidangan / kegagalan)')}<select name=status><option value="">—</option>${['confirmed','checked_in','checked_out','cancelled','declined','failed','expired','withdrawn'].map(v=>`<option value="${v}">${parityLabel(v,lang)}</option>`).join('')}</select></label><label>${L('报表分页','Report section','Bahagian laporan')}<select name=section><option value=historicalUndated>${L('历史未注明日期（不按日期区间筛选）','Historical undated (outside date-range filtering)','Sejarah tanpa tarikh (tanpa penapis julat)')}</option><option value=detail selected>${L('明细','Detail','Butiran')}</option><option value=cashierSummary>${L('收银汇总','Cashier summary','Ringkasan juruwang')}</option><option value=actorSummary>${L('操作员汇总','Operator summary','Ringkasan petugas')}</option><option value=sourceSummary>${L('渠道汇总','Source summary','Ringkasan sumber')}</option><option value=receptionSummary>${L('接待动作汇总','Reception action summary','Ringkasan tindakan penerimaan')}</option><option value=handoverWindows>${L('已完成交班窗口','Completed handover windows','Jendela serahan selesai')}</option><option value=reception>${L('接待记录','Reception records','Rekod penerimaan')}</option><option value=roomCards>${L('房卡（未接通）','Room cards (unconnected)','Kad bilik (belum disambung)')}</option><option value=staySummary>${L('完整住宿账簿','Full stay ledger','Lejar penginapan penuh')}</option></select></label><label>${L('操作日起','Operation date from','Tarikh operasi dari')} (MYT)<input name=operationFrom type=date></label><label>${L('操作日止','Operation date to','Tarikh operasi hingga')} (MYT)<input name=operationTo type=date></label><label>${L('价格计划','Rate plan','Pelan kadar')}<input name=planCode><template data-rate-plan-control><select name="planCode"><option value="">${L('全部','All','Semua')}</option>${[...pricePlans].map(([code,name])=>`<option value="${esc(code)}">${esc(name)}</option>`).join('')}</select></template></label><label>${L('分组维度（住宿汇总支持日期/房型/产品/房间/渠道）','Group (accommodation: date/type/product/room/channel)','Kumpulan (penginapan: tarikh/jenis/produk/bilik/saluran)')}<select name=dimension><option value=>—</option>${['date','source','roomTypeId','productId','resourceId','ratePlanCode','bookingKind','companyName','country','createdBy','actor','method','category'].map(v=>`<option value="${v}">${parityLabel(v,lang)}</option>`).join('')}</select></label><label>${L('第二维度（营收/交易/渠道/销售）','Second group (revenue/transactions/channels/sales)','Kumpulan kedua (hasil/transaksi/saluran/jualan)')}<select name=dimension2><option value=>—</option>${['date','source','roomTypeId','productId','resourceId','ratePlanCode','bookingKind','companyName','country','createdBy','actor','method','category'].map(v=>`<option value="${v}">${parityLabel(v,lang)}</option>`).join('')}</select></label>${['createdFrom','createdTo','completedFrom','completedTo'].map(k=>`<label>${parityLabel(k,lang)}<input name="${k}" type=date></label>`).join('')}<label>${L('账项类型','Line kind','Jenis baris')}<select name=lineKind><option value=>—</option>${['room','hourly','charge','discount','cancellation','payment','refund','deposit_in','deposit_out','ar_transfer','folio_transfer'].map(v=>`<option value="${v}">${esc(String(parityLabel(v,lang)).replace(/\s*[（(]MYR[)）]/g,''))}</option>`).join('')}</select></label><label>${L('独立客户编号','Customer profile ID','ID profil pelanggan')}<select name=customerId><option value=>—</option>${directoryEntries(state,propertyId,'customer').map(r=>`<option value="${esc(r.entryId)}">${esc(r.name)}</option>`).join('')}</select></label><label>${L('房价变更项目','Rate adjustment item','Item perubahan kadar')}<select name=adjustmentItem><option value="">—</option>${Object.entries(changeItems).map(([key,title])=>`<option value="${key}">${esc(title)}</option>`).join('')}</select></label><button>${L('查询','Query','Cari')}</button><button type="button" data-parity-csv disabled>CSV</button><output role="status"></output></form><div data-receipt-group hidden></div><p data-parity-note></p><div data-parity-results></div><div data-report-ical><h3>iCal</h3><p>${L('仅离线文件：导出无个人资料的占用区间；粘贴全天 ICS 预览。不会抓取网址、保存导入或占用库存；不支持重复事件。','Offline files only: export occupancy without personal data; paste all-day ICS for preview. No URL fetch, saved import or inventory changes; recurring events are unsupported.','Fail luar talian sahaja: eksport penghunian tanpa data peribadi; tampal ICS sepanjang hari untuk pratonton. Tiada capaian URL, simpan import atau perubahan inventori; acara berulang tidak disokong.')}</p><form data-parity-ical><label>${L('房间 / 床位','Room / bed','Bilik / katil')}<select name="resourceId">${state.resources.filter(r=>r.propertyId===propertyId&&!r.archived).map(r=>`<option value="${esc(r.id)}">${esc(r.label)}</option>`).join('')}</select></label><button type="button" data-parity-ical-export>${L('导出所选日期区间','Export selected date range','Eksport julat tarikh dipilih')}</button><label>ICS<textarea name="ics" maxlength="100000" rows="5"></textarea></label><button>${L('仅预览粘贴文件','Preview pasted fixture','Pratonton fail ditampal')}</button><output role="status"></output><pre data-ical-preview></pre></form></div></section>`;
 }
 const staffMoneyKeys=new Set('tourismTax sstBase sstAmount balance ar folioCredit amount charge paid due deposit total roomFee extras payment refund deposit_in deposit_out netAccommodation netDeposit revenue adr revpar unitAmount opening closing payments refunds depositIn depositOut netReceipts depositNet expected actual variance basis periodAmount monthAmount'.split(' '));
 export function staffReportValue(key,value,state={},lang='zh'){
@@ -1254,11 +1406,12 @@ export function staffReportValue(key,value,state={},lang='zh'){
  if(typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(value))return '—';
  return value;
 }
-export function reportScope(state,propertyId){
+export function reportScope(state,propertyId,translate){
  const within=rows=>(rows||[]).filter(r=>r.propertyId===propertyId);
- return {orders:within(state.orders),roomTypes:within(state.roomTypes),resources:within(state.resources),directoryHistory:within(state.directoryHistory)};
+ return {orders:within(state.orders),roomTypes:within(state.roomTypes),resources:within(state.resources),directoryHistory:within(state.directoryHistory),...(translate?{translate}:{})};
 }
 export function reportColumn(report,k){
+ if(report.kind==='rateHistory')return ({at:'rateAt',date:'rateDate',before:'rateBefore',after:'rateAfter'})[k]||k;
  if(report.kind==='mealRedemption'&&k==='id')return 'mealGrantId';
  if(report.kind==='transactionSummary'){
   if(k==='key')return report.dimension||'method';
@@ -1269,6 +1422,34 @@ export function reportColumn(report,k){
  return k;
 }
 export function reportCell(report,k,value,state,lang){
+ if(k==='tasks'&&['housekeepingList','housekeepingCalendar'].includes(report.kind)){
+   // The existing taskId:status is a searchable reference in both output formats.
+   return String(value??'').replace(/:schedule_review(?= \/ |$)/g,' · '+parityLabel('schedule_review',lang));
+ }
+ if(report.kind==='rateHistory'){
+  if(k==='date')return validRateDate(value)?value:'—';
+  if(k==='batchId')return shortReceiptId(value)||'—';
+  if(k==='at')return rateOperationTime(value);
+  if(k==='parentCode')return value||'—';
+  if(k==='rateMode'){
+    if(!value)return '—';
+    try{return rateChangeMode(JSON.parse(value),lang)||'—';}catch{return '—';}
+  }
+  if(k==='before'||k==='after')return rateSnapshot(value,lang);
+  if(k==='roomTypeId'){
+    const type=state.roomTypes?.find(r=>r.id===value);
+    return rateRoomLabel(type,lang,state.translate,staffReportValue(k,value,state,lang));
+  }
+ }
+ if(report.kind==='transactionDetail'&&value&&['batchId','reversesBatchId','id','reverses'].includes(k)){
+  // Table and CSV use the same short reference. Never expose a full command
+  // UUID just because a line number was appended to it.
+  const single=k==='batchId'&&String(value).startsWith('cashier:');
+  const ref=single?value.slice(8):String(value);
+  const short=shortReceiptId(ref);
+  if(k==='batchId')return parityLabel(single?'singleStayBatch':'combinedReceiptBatch',lang)+' · '+short;
+  if(k==='reversesBatchId'||short!==ref&&ref.includes(':'))return short;
+ }
  if(k==='redemption'&&report.kind==='mealRedemption')return parityLabel(({none:'mealNone',partial:'mealPartial',full:'mealFull'})[value]||value,lang);
  if(['transactionSummary','transactionDetail'].includes(report.kind)&&['source','method','kind'].includes(reportColumn(report,k))){
   return String(parityLabel(value,lang)??'').replace(/\s*[（(]MYR[)）]/g,'');
@@ -1282,11 +1463,13 @@ function receiptTotals(report,lang,esc){
 }
 export function parityReportTable(report,lang,esc,state={}){
  const summary=report.kind==='transactionSummary',title={zh:'查看明细',en:'View details',ms:'Lihat butiran'}[lang]||'Details';
- const headers=report.columns.map(k=>`<th>${esc(parityLabel(reportColumn(report,k),lang).replace(/（MYR）|\(cents\)|\(sen\)/g,'(MYR)'))}</th>`).join('');
- const cells=r=>report.columns.map(k=>`<td>${esc(reportCell(report,k,r[k],state,lang))}${k==='orderId'&&r[k]?` <button type="button" data-open-stay="${esc(r[k])}">${{zh:'详情',en:'Details',ms:'Butiran'}[lang]||'Details'}</button>`:''}</td>`).join('');
+ const prices=report.kind==='rateHistory';
+ const labels=report.columns.map(k=>esc(parityLabel(reportColumn(report,k),lang).replace(/（MYR）|\(cents\)|\(sen\)/g,'(MYR)')));
+ const headers=labels.map(label=>`<th>${label}</th>`).join('');
+ const cells=r=>report.columns.map((k,i)=>`<td${prices?` data-price-field="${k==='before'||k==='after'?k:'context'}" data-label="${labels[i]}"`:''}>${esc(reportCell(report,k,r[k],state,lang))}${k==='orderId'&&r[k]?` <button type="button" data-open-stay="${esc(r[k])}">${{zh:'详情',en:'Details',ms:'Butiran'}[lang]||'Details'}</button>`:''}</td>`).join('');
  const rows=report.rows.map((r,i)=>`<tr>${summary?`<td><button type="button" data-transaction-drill="${i}">${title}</button></td>`:''}${cells(r)}</tr>`).join('');
  const totals=report.columns.map(k=>`<td>${esc(staffReportValue(k,report.totals?.[k],state,lang))}</td>`).join('');
- return `<p>${esc(parityLabel(report.kind,lang))} · ${esc(report.from)} → ${esc(report.to)} · ${report.rows.length}</p>${receiptTotals(report,lang,esc)}${report.kind==='holidays'?holidayCalendar(report,lang,esc):''}<div class="table-wrap"><table><thead><tr>${summary?`<th>${title}</th>`:''}${headers}</tr></thead><tbody>${rows}</tbody><tfoot><tr>${summary?'<td></td>':''}${totals}</tr></tfoot></table></div>`;
+ return `<p>${esc(parityLabel(report.kind,lang))} · ${esc(report.from)} → ${esc(report.to)} · ${report.rows.length}</p>${receiptTotals(report,lang,esc)}${report.kind==='holidays'?holidayCalendar(report,lang,esc):''}<div class="table-wrap"${prices?' data-price-report':''}><table><thead><tr>${summary?`<th>${title}</th>`:''}${headers}</tr></thead><tbody>${rows}</tbody>${prices?'':`<tfoot><tr>${summary?'<td></td>':''}${totals}</tr></tfoot>`}</table></div>`;
 }
 
 import {directoryEntries,directoryKinds} from '../src/demo-store.js';
@@ -1314,12 +1497,26 @@ export function directoryPanel({state,propertyId,lang,admin,escape:esc,kinds,tit
 Object.assign(parityLabels,{
  mealRedemption:['餐食权益 / 核销','Meal entitlements / redemption','Hak / penebusan hidangan'],mealSummary:['餐食汇总','Meal summary','Ringkasan hidangan'],holidays:['节假日历','Holiday calendar','Kalendar cuti'],inspections:['清洁检查记录','Inspection records','Rekod pemeriksaan'],failedReservations:['失败及未完成预订','Failed and unfulfilled reservations','Tempahan gagal dan belum dipenuhi'],shiftAccrual:['交班营业日明细','Shift business-date detail','Butiran hari perniagaan syif'],managerBusiness:['经理营业日报表','Manager business-day report','Laporan hari perniagaan pengurus'],ledgerRecords:['统一账簿记录','Unified ledger records','Rekod lejar bersepadu'],accrualOperating:['权责经营明细','Accrual operating detail','Butiran operasi akruan'],guestBalances:['营业日客账余额','Business-date guest balances','Baki tetamu hari perniagaan'],sellable:['可售容量','Sellable capacity','Kapasiti boleh dijual'],staying:['续住占用','Continuing occupancy','Penghunian bersambung'],departing:['离店','Departing','Berlepas'],arriving:['到店','Arriving','Ketibaan'],unassigned:['未分房','Unassigned','Tanpa bilik'],boxed:['暂存','Boxed','Dalam kotak'],cancelled:['取消','Cancelled','Dibatalkan'],hold:['保留关闭','Hold','Tahanan'],maintenance:['维修关闭','Maintenance','Penyelenggaraan'],outOfService:['停用关闭','Out of service','Tidak beroperasi'],linkedClosed:['共享空间关闭','Shared-space closure','Penutupan ruang bersama'],clean:['当前干净','Currently clean','Bersih semasa'],dirty:['当前脏房','Currently dirty','Kotor semasa'],channelOccupied:['所选渠道占用','Selected channel occupancy','Penghunian saluran dipilih'],usageDate:['使用日期','Usage date','Tarikh guna'],mealId:['餐食编号','Meal ID','ID hidangan'],quantity:['数量','Quantity','Kuantiti'],redeemed:['已核销','Redeemed','Ditebus'],remaining:['剩余','Remaining','Baki'],unitAmount:['快照单价（MYR）','Snapshot unit price (MYR)','Harga unit semasa (MYR)'],eventType:['活动类型','Event type','Jenis acara'],heat:['热度','Heat level','Tahap'],active:['显示 / 启用','Display / active','Papar / aktif'],passed:['通过','Passed','Lulus'],requestId:['请求编号','Request ID','ID permintaan'],reason:['原因','Reason','Sebab'],opening:['期初余额','Opening balance','Baki awal'],closing:['期末余额','Closing balance','Baki akhir'],localDate:['马来西亚交易日','Malaysia transaction day','Hari transaksi Malaysia'],ar:['应收转账','AR transfer','Pindahan AR'],folioCredit:['账单转账','Folio transfer','Pindahan folio'],unallocated:['日期未记录','Date unrecorded','Tarikh tiada']
 });
-export function operationsPanel({state,propertyId,lang,admin,escape:esc}){
+export function operationsPanel({state,propertyId,lang,admin,canClean=false,escape:esc}){
  const L=(zh,en,ms)=>({zh,en,ms}[lang]||en),options=(rows,key='id')=>rows.map(r=>`<option value="${esc(r[key])}">${esc(r.name||r.guest||r.label||r.id)}</option>`).join(''),input=(name,type='text',extra='')=>`<input name="${name}" type="${type}" ${extra}>`;
  const meals=directoryEntries(state,propertyId,'meal').filter(m=>m.active!==false),entitlements=mealEntitlements(state,propertyId),history=(state.operationsHistory||[]).filter(r=>r.propertyId===propertyId),items=directoryEntries(state,propertyId,'inspectionItem').filter(r=>r.active!==false);
- const tasks=housekeepingTasks(state,propertyId);
- const form=(type,body)=>`<form data-operations-command="${type}"><h3>${L(...({housekeeping_task:['清洁任务（手动创建 / 更新）','Cleaning task (manual create / update)','Tugas pembersihan (cipta / kemas kini manual)'],reservation_failure_record:['记录内部失败预订','Record internal reservation failure','Rekod kegagalan tempahan dalaman'],meal_grant:['分配餐食权益','Grant meal entitlement','Beri hak hidangan'],meal_redeem:['核销餐食','Redeem meal','Tebus hidangan'],meal_reverse:['撤销核销（保留原记录）','Reverse redemption (retain original)','Balik penebusan (kekal rekod)'],inspection_record:['记录清洁检查','Record inspection','Rekod pemeriksaan']}[type]))}</h3>${body}<button>${L('记录','Record','Rekod')}</button><output role=status></output></form>`;
- return `<section class=panel data-operations-panel><h2>${L('餐食与清洁操作','Meals and inspections','Hidangan dan pemeriksaan')}</h2><p>${L('权益不自动收费。核销仅限马来西亚使用当天；撤销需管理员及原因。检查和任务不会自动更改房态。内部失败清单需人工记录；网站拒绝请求自动汇入，不声称OTA失败推送。节假日为人工内部日历，无官方自动订阅。报表房卡、储值未接入；旧账项缺营业日单列，不按交易日补填。库存干净/脏房列是当前状态，不代表历史。','Entitlements do not charge automatically. Redemption uses today in Malaysia; reversal requires an administrator and reason. Inspections and tasks do not change room status. Internal failures are manually logged; declined website requests are included, without OTA failure feeds. Holidays are a manual internal calendar. Room cards and stored value are unconnected; missing business dates are unallocated, never inferred from transaction days. Clean/dirty counts are current, not historical.','Hak tidak mengenakan caj automatik. Penebusan pada hari guna Malaysia; pembalikan memerlukan pentadbir dan sebab. Pemeriksaan dan tugas tidak mengubah status bilik. Kegagalan dalaman direkod manual; permintaan laman ditolak disertakan tanpa suapan OTA. Cuti ialah kalendar dalaman manual. Kad bilik dan nilai tersimpan belum disambung; hari perniagaan tiada tidak diteka. Bilangan bersih/kotor adalah semasa.')}</p>${admin?form('meal_grant',`<label>${L('住宿','Stay','Penginapan')}<select name=orderId>${options(state.orders.filter(o=>o.propertyId===propertyId))}</select></label><label>${L('餐食','Meal','Hidangan')}<select name=mealId>${options(meals,'entryId')}</select></label><label>${L('使用日期','Usage date','Tarikh guna')}${input('usageDate','date','required')}</label><label>${L('数量','Quantity','Kuantiti')}${input('quantity','number','required min=1 max=1000 value=1')}</label>`):''}${form('meal_redeem',`<label>${L('权益','Entitlement','Hak')}<select name=entitlementId>${options(entitlements)}</select></label><label>${L('数量','Quantity','Kuantiti')}${input('quantity','number','required min=1 max=1000 value=1')}</label>`)}${admin?form('meal_reverse',`<label>${L('核销记录','Redemption record','Rekod penebusan')}<select name=redemptionId>${options(history.filter(r=>r.type==='meal_redeem'))}</select></label><label>${L('原因','Reason','Sebab')}${input('reason','text','required maxlength=500')}</label>`):''}${form('inspection_record',`<label>${L('房间（仅勾选匹配房型的检查项）','Room (only matching checklist items apply)','Bilik (item jenis sepadan sahaja)')}<select name=resourceId>${options(state.resources.filter(r=>r.propertyId===propertyId&&!r.archived))}</select></label>${items.map(i=>`<label>${esc(i.name)}<input type=checkbox name="inspection:${esc(i.entryId)}" data-inspection-item="${esc(i.entryId)}" data-room-type="${esc(i.roomTypeId||'')}"></label>`).join('')}<label>${L('备注','Note','Nota')}${input('note','text','maxlength=500')}</label>`)}${form('reservation_failure_record',`<label>${L('失败日期','Failure date','Tarikh gagal')}${input('date','date','required')}</label><label>${L('内部参考号','Internal reference','Rujukan dalaman')}${input('reference','text','required maxlength=100')}</label><label>${L('原因','Reason','Sebab')}${input('reason','text','required maxlength=500')}</label>`)}${form('housekeeping_task',`<label>${L('新任务（空）/ 更新','New task (blank) / update','Tugas baharu (kosong) / kemas kini')}<select name=taskId><option value=>—</option>${options(tasks,'taskId')}</select></label><label>${L('房间','Room','Bilik')}<select name=resourceId>${options(state.resources.filter(r=>r.propertyId===propertyId&&!r.archived))}</select></label><label>${L('日期','Date','Tarikh')}${input('date','date','required')}</label><label>${L('负责人（空为未分配）','Assignee (blank: unassigned)','Petugas (kosong: belum ditugaskan)')}${input('assignee','text','maxlength=100')}</label><label>${L('状态','Status','Status')}<select name=status>${['open','in_progress','done','cancelled'].map(v=>`<option value="${v}">${parityLabel(v,lang)}</option>`).join('')}</select></label><label>${L('备注','Note','Nota')}${input('note','text','maxlength=500')}</label>`)}<ul>${entitlements.map(e=>`<li>${esc(e.name)} · ${esc(staffReportValue('orderId',e.orderId,state,lang))} · ${esc(e.usageDate)} · ${e.redeemed} / ${e.quantity}</li>`).join('')}</ul><details><summary>${L('追加操作历史','Append-only operation history','Sejarah operasi tambahan')}</summary><pre>${esc(JSON.stringify(history,null,2))}</pre></details></section>`;
+ const rooms=state.resources.filter(r=>r.propertyId===propertyId&&!r.archived);
+ const roomNames=new Map(rooms.map(r=>[r.id,r.label||r.id]));
+ const tasks=canClean?housekeepingTasks(state,propertyId).filter(x=>
+   roomNames.has(x.resourceId)&&!x.scheduleReview&&['open','in_progress'].includes(x.status)):[];
+ const taskTypes={checkout:L('退房清洁','Checkout clean','Pembersihan keluar'),
+   stayover:L('续住清洁','Stay-over clean','Pembersihan penginapan'),other:L('其他','Other','Lain-lain')};
+ const taskFields=`<label>${L('新建或更新任务','Create or update a task','Cipta atau kemas kini tugas')}
+   <select name=taskId><option value="">${L('新任务','New task','Tugas baharu')}</option>
+   ${tasks.map(x=>`<option value="${esc(x.taskId)}">${esc([x.date,roomNames.get(x.resourceId),taskTypes[x.taskType]||taskTypes.other,parityLabel(x.status,lang),x.taskId].join(' · '))}</option>`).join('')}</select></label>
+   <label>${L('房间','Room','Bilik')}<select name=resourceId required><option value="">—</option>${options(rooms)}</select></label>
+   <label>${L('日期','Date','Tarikh')}${input('date','date','required')}</label>
+   <label>${L('负责人（空为未分配）','Assignee (blank: unassigned)','Petugas (kosong: belum ditugaskan)')}${input('assignee','text','maxlength=100')}</label>
+   <label>${L('状态','Status','Status')}<select name=status disabled>${['open','in_progress','done','cancelled'].map(v=>`<option value="${v}">${parityLabel(v,lang)}</option>`).join('')}</select></label>
+   <label>${L('备注','Note','Nota')}${input('note','text','maxlength=500')}</label>`;
+ const form=(type,body)=>!canClean&&['inspection_record','housekeeping_task'].includes(type)?'':
+   `<form data-operations-command="${type}"><h3>${L(...({housekeeping_task:['清洁任务（手动创建 / 更新）','Cleaning task (manual create / update)','Tugas pembersihan (cipta / kemas kini manual)'],reservation_failure_record:['记录内部失败预订','Record internal reservation failure','Rekod kegagalan tempahan dalaman'],meal_grant:['分配餐食权益','Grant meal entitlement','Beri hak hidangan'],meal_redeem:['核销餐食','Redeem meal','Tebus hidangan'],meal_reverse:['撤销核销（保留原记录）','Reverse redemption (retain original)','Balik penebusan (kekal rekod)'],inspection_record:['记录清洁检查','Record inspection','Rekod pemeriksaan']}[type]))}</h3>${body}<button>${L('记录','Record','Rekod')}</button><output role=status></output></form>`;
+ return `<section class=panel data-operations-panel><h2>${L('餐食与清洁操作','Meals and inspections','Hidangan dan pemeriksaan')}</h2><p>${L('权益不自动收费。核销仅限马来西亚使用当天；撤销需管理员及原因。检查和任务不会自动更改房态。内部失败清单需人工记录；网站拒绝请求自动汇入，不声称OTA失败推送。节假日为人工内部日历，无官方自动订阅。报表房卡、储值未接入；旧账项缺营业日单列，不按交易日补填。库存干净/脏房列是当前状态，不代表历史。','Entitlements do not charge automatically. Redemption uses today in Malaysia; reversal requires an administrator and reason. Inspections and tasks do not change room status. Internal failures are manually logged; declined website requests are included, without OTA failure feeds. Holidays are a manual internal calendar. Room cards and stored value are unconnected; missing business dates are unallocated, never inferred from transaction days. Clean/dirty counts are current, not historical.','Hak tidak mengenakan caj automatik. Penebusan pada hari guna Malaysia; pembalikan memerlukan pentadbir dan sebab. Pemeriksaan dan tugas tidak mengubah status bilik. Kegagalan dalaman direkod manual; permintaan laman ditolak disertakan tanpa suapan OTA. Cuti ialah kalendar dalaman manual. Kad bilik dan nilai tersimpan belum disambung; hari perniagaan tiada tidak diteka. Bilangan bersih/kotor adalah semasa.')}</p>${admin?form('meal_grant',`<label>${L('住宿','Stay','Penginapan')}<select name=orderId>${options(state.orders.filter(o=>o.propertyId===propertyId))}</select></label><label>${L('餐食','Meal','Hidangan')}<select name=mealId>${options(meals,'entryId')}</select></label><label>${L('使用日期','Usage date','Tarikh guna')}${input('usageDate','date','required')}</label><label>${L('数量','Quantity','Kuantiti')}${input('quantity','number','required min=1 max=1000 value=1')}</label>`):''}${form('meal_redeem',`<label>${L('权益','Entitlement','Hak')}<select name=entitlementId>${options(entitlements)}</select></label><label>${L('数量','Quantity','Kuantiti')}${input('quantity','number','required min=1 max=1000 value=1')}</label>`)}${admin?form('meal_reverse',`<label>${L('核销记录','Redemption record','Rekod penebusan')}<select name=redemptionId>${options(history.filter(r=>r.type==='meal_redeem'))}</select></label><label>${L('原因','Reason','Sebab')}${input('reason','text','required maxlength=500')}</label>`):''}${form('inspection_record',`<label>${L('房间（仅勾选匹配房型的检查项）','Room (only matching checklist items apply)','Bilik (item jenis sepadan sahaja)')}<select name=resourceId>${options(state.resources.filter(r=>r.propertyId===propertyId&&!r.archived))}</select></label>${items.map(i=>`<label>${esc(i.name)}<input type=checkbox name="inspection:${esc(i.entryId)}" data-inspection-item="${esc(i.entryId)}" data-room-type="${esc(i.roomTypeId||'')}"></label>`).join('')}<label>${L('备注','Note','Nota')}${input('note','text','maxlength=500')}</label>`)}${form('reservation_failure_record',`<label>${L('失败日期','Failure date','Tarikh gagal')}${input('date','date','required')}</label><label>${L('内部参考号','Internal reference','Rujukan dalaman')}${input('reference','text','required maxlength=100')}</label><label>${L('原因','Reason','Sebab')}${input('reason','text','required maxlength=500')}</label>`)}${form('housekeeping_task',taskFields)}<ul>${entitlements.map(e=>`<li>${esc(e.name)} · ${esc(staffReportValue('orderId',e.orderId,state,lang))} · ${esc(e.usageDate)} · ${e.redeemed} / ${e.quantity}</li>`).join('')}</ul><details><summary>${L('追加操作历史','Append-only operation history','Sejarah operasi tambahan')}</summary><pre>${esc(JSON.stringify(history,null,2))}</pre></details></section>`;
 }
 
 Object.assign(parityLabels,{tasks:['任务状态','Task status','Status tugas'],assignees:['负责人','Assignees','Petugas'],lastInspection:['最近检查时间','Last inspection time','Masa pemeriksaan terakhir'],inspectionPassed:['检查通过','Inspection passed','Pemeriksaan lulus'],side:['借贷分类','Debit / credit category','Kategori debit / kredit'],periodAmount:['所选期间','Selected period','Tempoh dipilih'],monthAmount:['自所选月初','From selected month start','Dari awal bulan dipilih']});
@@ -1385,8 +1582,9 @@ export function internalSourcePanel({state,propertyId,lang,admin,sources,escape:
  <div data-message-drafts>${drafts.map(r=>`<article><strong>${esc(r.title)}</strong><p>${esc(r.dueDate)} · ${esc(staffReportValue('orderId',r.orderId,state,lang))} · ${esc(r.status)}</p><pre>${esc(r.text)}</pre></article>`).join('')}</div><details><summary>${L('草稿追加历史','Append-only draft history','Sejarah draf tambah sahaja')}</summary>${(state.deskHistory||[]).filter(r=>r.propertyId===propertyId&&r.type==='message_draft_save').map(r=>`<p>${esc(r.at)} · ${esc(r.actor)} · ${esc(r.title)} · ${esc(r.status)} · ${esc(r.reason)}</p>`).join('')}</details></section>`;
 }
 import {preview as dailyPlan,isDate as boardDate} from '../src/demo-store.js';
-import {queueOrders,localDay,departureDate} from '../src/dashboard.js';
-import {rateItemChanged} from '../src/rates.js';
+import {queueOrders,departureDate} from '../src/dashboard.js';
+import {rateItemChanged,rateHistoryBefore,rateHistoryDisplayTerms,rateChangeInProperty} from '../src/rates.js';
+import {validRateDate,rateOperationStamp} from '../src/rate-dates.js';
 import {saleResources,typeName,overlapsAtoms,isClean} from '../src/catalog.js';
 
 // Compress only consecutive affected dates. Do not fill the gaps between ranges or weekdays.
@@ -1404,17 +1602,15 @@ export function rateHistoryPage({state,propertyId,lang,t,escape:esc,currency,fil
   const L=(zh,en,ms)=>({zh,en,ms}[lang]||en);
   const all=L('全部','All','Semua'),join=lang==='zh'?'、':', ';
   const item=f.item??'amount';
-  const labels={amount:L('价格','Price','Harga'),minStay:L('最小入住','Minimum stay','Penginapan minimum'),
-    maxStay:L('最大入住','Maximum stay','Penginapan maksimum'),sale:L('停售','Stop sell','Henti jualan'),
-    cta:L('禁止抵达 (CTA)','Closed to arrival (CTA)','Tutup ketibaan (CTA)'),ctd:L('禁止离店 (CTD)','Closed to departure (CTD)','Tutup pelepasan (CTD)')};
+  const labels=rateItemLabels(lang);
   const keys=Object.keys(labels);
   const days=[L('周一','Mon','Isn'),L('周二','Tue','Sel'),L('周三','Wed','Rab'),L('周四','Thu','Kha'),L('周五','Fri','Jum'),L('周六','Sat','Sab'),L('周日','Sun','Ahd')];
   const scoped=r=>r.propertyId===propertyId;
-  const types=new Map((state.roomTypes||[]).filter(scoped).map(r=>[r.id,typeName(r,lang,[r.productId,r.gender].filter(Boolean).map(t).join(' · ')||r.id)]));
-  const plans=new Map((state.ratePlans||[]).filter(scoped).map(p=>[p.code,p.name&&p.name!==p.code?p.name+' ('+p.code+')':p.code]));
+  const types=new Map((state.roomTypes||[]).filter(scoped).map(r=>[r.id,rateRoomLabel(r,lang,t,staffReportValue('roomTypeId',r.id))]));
+  const plans=ratePlanLabels(state,propertyId);
   const actors=new Map(),groups=new Map(),timestamps=new Map(),prices=new Map();
-  const time=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kuala_Lumpur',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
-  const invalid=(f.atFrom&&f.atTo&&f.atFrom>f.atTo)||(f.from&&f.to&&f.from>f.to);
+  const badDate=[f.atFrom,f.atTo,f.from,f.to].some(d=>d&&!validRateDate(d));
+  const invalid=badDate||(f.atFrom&&f.atTo&&f.atFrom>f.atTo)||(f.from&&f.to&&f.from>f.to);
   function display(key,value){
     if(value==null)return '—';
     if(key==='amount'){
@@ -1426,41 +1622,42 @@ export function rateHistoryPage({state,propertyId,lang,t,escape:esc,currency,fil
     if(key==='cta'||key==='ctd')return value?L('禁止','Blocked','Disekat'):L('允许','Allowed','Dibenarkan');
     return value===0?L('不限','No limit','Tiada had'):String(value);
   }
-  function mode(r){
-    const label={derived:L('派生','Derived','Terbitan'),fixed:L('固定金额','Fixed amount','Jumlah tetap'),
-      percent:L('百分比','Percentage','Peratus'),delta:L('差额','Difference','Perbezaan')}[r.priceMode];
-    if(r.priceMode==='derived')return [label,r.parentCode].filter(Boolean).join(' ← ');
-    if(['delta','percent'].includes(r.priceMode)&&Number.isSafeInteger(r.adjustment)){
-      return label+' '+(r.adjustment>0?'+':'')+(r.priceMode==='percent'?(r.adjustment/100).toFixed(2)+'%':currency(r.adjustment));
-    }
-    return label||'';
-  }
   // Match the operation date, affected date AND requested field on the same price cell.
   for(const r of state.rateChanges||[]){
-    if(!scoped(r)||!r.after)continue;
-    const {date,roomTypeId,planCode}=r.after;
+    if(!rateChangeInProperty(r,propertyId))continue;
+    const {roomTypeId,planCode}=r.after;
+    const date=validRateDate(r.after.date)?r.after.date:'';
     if(r.actor)actors.set(r.actor,r.actor);
-    if(roomTypeId&&!types.has(roomTypeId))types.set(roomTypeId,roomTypeId);
+    if(roomTypeId&&!types.has(roomTypeId))types.set(roomTypeId,staffReportValue('roomTypeId',roomTypeId));
     if(planCode&&!plans.has(planCode))plans.set(planCode,planCode);
     if(invalid||f.roomTypeId&&roomTypeId!==f.roomTypeId||f.planCode&&planCode!==f.planCode||f.actor&&r.actor!==f.actor)continue;
     if(f.from&&(!date||date<f.from)||f.to&&(!date||date>f.to))continue;
-    if(!timestamps.has(r.at)){
-      const day=r.at?localDay(r.at):'';
-      timestamps.set(r.at,{day,ms:day?Date.parse(r.at):-Infinity,text:day?day+' '+time.format(new Date(r.at)):'—'});
-    }
+    if(!timestamps.has(r.at))timestamps.set(r.at,rateOperationStamp(r.at));
     const stamp=timestamps.get(r.at);
     if(f.atFrom&&(!stamp.day||stamp.day<f.atFrom)||f.atTo&&(!stamp.day||stamp.day>f.atTo))continue;
-    const changed=keys.filter(k=>rateItemChanged(r.before,r.after,k));
+    const recordedBefore=rateHistoryBefore(r);
+    const changed=keys.filter(k=>rateItemChanged(recordedBefore,r.after,k));
     if(item&&!changed.includes(item))continue;
     // Older snapshots may have no batch identifier. Do not merge unrelated saves.
     const key=r.batchId?JSON.stringify([r.batchId,planCode,roomTypeId,r.at,r.actor]):r;
-    if(!groups.has(key))groups.set(key,{stamp,planCode,roomTypeId,actor:r.actor,mode:mode(r),dates:[],items:new Set(),changes:new Map()});
+    if(!groups.has(key)){
+      const mode=[rateChangeMode(r,lang),r.parentCode].filter(Boolean).join(' ← ');
+      groups.set(key,{stamp,planCode,roomTypeId,actor:r.actor,batch:shortReceiptId(r.batchId),mode,dates:[],items:new Set(),changes:new Map()});
+    }
     const group=groups.get(key);
     group.dates.push(date||'—');
-    const detail=changed.map(k=>{
+    const prior=rateHistoryDisplayTerms(recordedBefore),current=rateHistoryDisplayTerms(r.after);
+    const details=changed.map(k=>{
       group.items.add(k);
-      return labels[k]+' '+display(k,r.before?.[k])+' → '+display(k,r.after[k]);
-    }).join(join)||L('无变化（重复保存）','No change (saved again)','Tiada perubahan');
+      const source=k==='amount'&&prior?.source==='default'?' ('+L('默认价','Default rate','Kadar lalai')+')':'';
+      return labels[k]+' '+display(k,prior?.[k])+source+' → '+display(k,current[k]);
+    });
+    // A dated override can keep the effective price. Keep the default as
+    // context in the audit detail without labelling it an amount change.
+    if(prior?.source==='default'&&!changed.includes('amount')){
+      details.unshift(L('默认价','Default rate','Kadar lalai')+' '+display('amount',prior.amount));
+    }
+    const detail=details.join(join)||L('无变化（重复保存）','No change (saved again)','Tiada perubahan');
     if(!group.changes.has(detail))group.changes.set(detail,[]);
     group.changes.get(detail).push(date||'—');
   }
@@ -1469,17 +1666,18 @@ export function rateHistoryPage({state,propertyId,lang,t,escape:esc,currency,fil
     const weekdays=[...new Set(g.dates.map(d=>new Date(d+'T00:00:00Z').getUTCDay()).filter(Number.isInteger).map(d=>(d+6)%7))].sort();
     const fields=keys.filter(k=>g.items.has(k)).map(k=>labels[k]);
     const detail=[...g.changes].map(([text,dates])=>esc((g.changes.size>1?rateDateRuns(dates)+' · ':'')+text)).join('<br>');
-    return `<tr data-rate-history-row><td>${esc(types.get(g.roomTypeId)||'—')}</td><td>${esc(plans.get(g.planCode)||'—')}</td>
-      <td data-history-dates>${esc(rateDateRuns(g.dates))}</td><td>${esc(weekdays.length===7?all:weekdays.map(d=>days[d]).join(join)||'—')}</td>
-      <td>${esc([g.mode,fields.join(join)].filter(Boolean).join(' · ')||'—')}</td><td data-history-detail>${detail}</td>
-      <td>${esc(g.actor||'—')}</td><td data-history-time>${esc(g.stamp.text)}</td></tr>`;
+    return `<tr data-rate-history-row><td data-label="${esc(headers[0])}">${esc(types.get(g.roomTypeId)||'—')}</td><td data-label="${esc(headers[1])}">${esc(plans.get(g.planCode)||'—')}</td>
+      <td data-label="${esc(headers[2])}" data-history-dates>${esc(rateDateRuns(g.dates))}</td><td data-label="${esc(headers[3])}">${esc(weekdays.length===7?all:weekdays.map(d=>days[d]).join(join)||'—')}</td>
+      <td data-label="${esc(headers[4])}">${esc([g.mode,fields.join(join)].filter(Boolean).join(' · ')||'—')}</td><td data-label="${esc(headers[5])}" data-history-detail>${detail}</td>
+      <td data-label="${esc(headers[6])}">${esc(g.actor||'—')}</td><td data-label="${esc(headers[7])}" data-history-time>${esc(g.stamp.text)}${g.batch?`<small data-history-batch> · ${esc(parityLabel('batchId',lang))} ${esc(g.batch)}</small>`:''}</td></tr>`;
   }
   const headers=[L('本地房型','Local room type','Jenis bilik tempatan'),L('PMS 价格计划','PMS rate plan','Pelan kadar PMS'),
     L('价格日期','Rate dates','Tarikh kadar'),L('适用周几','Weekdays','Hari terpakai'),L('调整类型','Adjustment type','Jenis pelarasan'),
     L('调整记录','Change record','Rekod pelarasan'),L('操作人','Changed by','Diubah oleh'),L('操作时间','Changed at','Masa perubahan')];
   const select=(label,name,options,value=f[name])=>`<label>${label}<select name="${name}"><option value="">${all}</option>${[...options].map(([v,l])=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(l)}</option>`).join('')}</select></label>`;
   const datePair=(label,start,end)=>`<label>${label}<span class="range"><input type="date" name="${start}" value="${esc(f[start]||'')}">${L('至','to','hingga')}<input type="date" name="${end}" value="${esc(f[end]||'')}"></span></label>`;
-  const empty=invalid?L('起始日期不能晚于结束日期','Start date cannot follow end date','Tarikh mula tidak boleh selepas tarikh akhir'):L('暂无改价记录','No matching rate changes','Tiada perubahan kadar yang sepadan');
+  const empty=badDate?L('请选择有效日期','Choose a valid date','Pilih tarikh yang sah'):
+    invalid?L('起始日期不能晚于结束日期','Start date cannot follow end date','Tarikh mula tidak boleh selepas tarikh akhir'):L('暂无改价记录','No matching rate changes','Tiada perubahan kadar yang sepadan');
   return `<section class="panel rate-history"><div class="panel-head"><h2>${t('rateHistory')}</h2><span class="muted">${rows.length}</span></div>
     <form id="rate-history-filter" class="filter-bar">
       ${datePair(L('操作日期','Operation date','Tarikh operasi')+' (MYT)','atFrom','atTo')}${datePair(headers[2],'from','to')}
@@ -1498,7 +1696,9 @@ export function roomTypeSummary({state,propertyId,date,plan,lang,t,escape:esc}){
  const active=plan.filter(onDay);
  const blocks=state.blocks.filter(b=>b.propertyId===propertyId&&onDay(b));
  const assigned=new Map(active.map(p=>[p.demandId,p.resourceId]));
- const current=state.orders.filter(o=>o.propertyId===propertyId&&!isBoxed(o)&&o.start<=date&&departureDate(o)>=date);
+ const clock=inventoryBusinessDate(state,propertyId,date);
+ const current=state.orders.filter(o=>o.propertyId===propertyId&&!isBoxed(o)&&o.start<=date&&
+   (departureDate(o)>=date||o.status==='checked_in'&&overdueOn(o,date,clock)));
  const groupByType=new Map();
  for(const r of units){
    if(!groupByType.has(r.roomTypeId))groupByType.set(r.roomTypeId,[]);
@@ -1525,9 +1725,9 @@ export function roomTypeSummary({state,propertyId,date,plan,lang,t,escape:esc}){
  }).join('');
  return `<section class="panel" data-room-type-summary><h2>${t('propertySummary')} · ${esc(date)}</h2>
    <div class="table-wrap"><table><thead><tr>${titles.map(label=>`<th scope="col">${esc(label)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
-   <p class="muted">${L('可售数按房态日历扣除占用和关房，含未排房占位。房间、床位与整套可能共用库存，请勿相加。在住含当日预离，清洁为当前状态。',
-    'Availability excludes occupied, held and blocked units. Rooms, beds and suites may share inventory. In-house includes departures due today. Cleaning status is current.',
-    'Ketersediaan menolak unit ditempah, dipegang dan disekat. Bilik, katil dan suite boleh berkongsi inventori. Penginap termasuk yang akan berlepas hari ini. Kebersihan ialah status semasa.')}</p></section>`;
+   <p class="muted">${L('可售数按房态日历扣除占用和关房，含未排房占位。房间、床位与整套可能共用库存，请勿相加。在住含当日预离和逾期未退，清洁为当前状态。',
+    'Availability excludes occupied, held and blocked units. Rooms, beds and suites may share inventory. In-house includes departures due today and overdue guests who have not checked out. Cleaning status is current.',
+    'Ketersediaan menolak unit ditempah, dipegang dan disekat. Bilik, katil dan suite boleh berkongsi inventori. Penginap termasuk yang dijadualkan keluar hari ini dan yang lewat daftar keluar. Kebersihan ialah status semasa.')}</p></section>`;
 }
 // A view selects its grouping independently. Both views use the property's
 // existing display ranks. Never sort the inventory or the preference lists in place.
@@ -1582,8 +1782,8 @@ function roomDayIndex(state,propertyId,plan){
  const stays=state.orders.filter(o=>o.propertyId===propertyId&&!isBoxed(o)&&o.status!=='cancelled');
  const booked=new Map(stays.map(o=>[o.id,o]));
  const blocks=state.blocks.filter(b=>b.propertyId===propertyId);
- const shared=(state.sharedOccupancy||[]).filter(p=>p.propertyId===propertyId);
- const assigned=(plan??dailyPlan(state,propertyId)).filter(p=>booked.has(p.demandId));
+ const ordinary=plan??dailyPlan(state,propertyId);
+ const floating=stays.some(o=>!o.resourceId&&o.status==='confirmed');
  const cleanById=new Map(rooms.map(r=>[r.id,isClean(state,r)?'clean':'dirty']));
  const cleaning=r=>r?cleanById.get(r.id)||'':'';
  // One atom may affect both a standalone room and one or more suites.
@@ -1606,7 +1806,8 @@ function roomDayIndex(state,propertyId,plan){
      flags.get(r.id).add('blocked').add(blockType(b));
    }
    for(const r of rooms)if(r.productId==='suite')flags.get(r.id).add('bundle');
-   for(const p of shared)if(onDay(p)||p.inHouse&&p.end<=date){
+   const snapshot=inventoryAt(state,propertyId,inventoryBusinessDate(state,propertyId,date));
+   for(const p of snapshot.sharedOccupancy||[])if(p.propertyId===propertyId&&(onDay(p)||p.inHouse&&p.end<=date)){
      for(const r of affected(p))flags.get(r.id).add('shared');
    }
    for(const o of stays){
@@ -1622,8 +1823,11 @@ function roomDayIndex(state,propertyId,plan){
        flags.get(r.id).add(r.id===unit.id?(end===date?'dueOut':'overdue'):'shared');
      }
    }
-   for(const p of assigned)if(onDay(p)){
+   const dated=floating?calendarInventory(state,propertyId,date,nextDay(date),date,ordinary):ordinary;
+   for(const p of dated)if(onDay(p)){
+     if(p.allocationConflict)for(const r of affected(p))flags.get(r.id).add('shared');
      const order=booked.get(p.demandId);
+     if(!order)continue;
      plannedType.set(p.demandId,units.get(p.resourceId)?.roomTypeId);
      for(const r of affected(p)){
        const list=flags.get(r.id);
@@ -1828,21 +2032,29 @@ export function roomBoardPage(report,filters,page,esc,t){
    <p class="muted board-help">${boardExplanation(L)}</p>
  </section>`;
 }
+import {orderCashStatus} from '../src/order-filters.js';
 export function dailyStayPage({state,propertyId,date,dailyGroup='product',showOccupant=false,query='',status='',roomType='',roomGroup='',source='',roomState='',queue='',lang,escape:esc,t=k=>k,plan}){
  const L=(zh,en,ms)=>({zh,en,ms}[lang]||en);
- const all=L('全部','All','Semua'),states=roomFlagLabels(L);
+ const all=L('全部','All','Semua'),states={...roomFlagLabels(L),
+   vacant:L('空房','Vacant','Kosong'),unpaid:L('欠费','Outstanding','Belum dibayar penuh'),overpaid:L('盈余','Overpaid','Terlebih bayar')};
+ const balanceFilter=roomState==='unpaid'||roomState==='overpaid';
  const {rooms,types,groups,groupOf,stays,cleaning,day}=roomDayIndex(state,propertyId,plan);
  const {selectedUnit,plannedType,flags}=day(date);
  const typeLabel=r=>typeName(r,lang,[r.productId,r.gender].filter(Boolean).map(t).join(' · ')||'—');
  const term=query.trim().toLowerCase();
  const matchesTerm=values=>!term||values.some(v=>String(v||'').toLowerCase().includes(term));
+ const matchesState=list=>roomState==='vacant'?list?.has('vacantClean')||list?.has('vacantDirty'):list?.has(roomState);
  const matchesUnit=(r,typeId)=>(!roomType||typeId===roomType)
    &&(!roomGroup||r&&(groupOf(r)?.id||'ungrouped')===roomGroup)
-   &&(!roomState||flags.get(r?.id)?.has(roomState));
+   &&(!roomState||balanceFilter||matchesState(flags.get(r?.id)));
  const filtered=stays.filter(o=>{
+   if(o.start>date||departureDate(o)<date&&o.status!=='checked_in')return false;
    const r=selectedUnit(o);
+   // A departure and the next arrival can share a room on the same date.
+   // Filter each current folio separately before deriving the matching cards.
    return (!status||o.status===status)&&(!source||o.source===source)
       &&matchesUnit(r,r?.roomTypeId||o.roomTypeId||plannedType.get(o.id))
+      &&(!balanceFilter||orderCashStatus(folio(o).due)===roomState)
       &&matchesTerm([o.id,o.reservationId,o.guest,stayDisplayName(o,showOccupant),o.email,o.phone,o.notes,o.channelOrderId,o.source,o.resourceId,r?.label]);
  });
  const selectedDay=filtered.filter(o=>o.start<=date&&departureDate(o)>=date);
@@ -1851,7 +2063,7 @@ export function dailyStayPage({state,propertyId,date,dailyGroup='product',showOc
  const queues=new Map(Object.keys(queueLabels).map(key=>[key,queueOrders({orders:selectedDay},propertyId,date,key)]));
  const orders=queues.get(queue)||selectedDay;
  const matchedRooms=new Set(orders.map(o=>selectedUnit(o)?.id).filter(Boolean));
- const cards=rooms.filter(r=>matchesUnit(r,r.roomTypeId)&&(matchedRooms.has(r.id)||(!source&&!status&&!queue&&matchesTerm([r.label,r.id])))).sort(roomDisplayOrder(state,propertyId,dailyGroup));
+ const cards=rooms.filter(r=>matchesUnit(r,r.roomTypeId)&&(matchedRooms.has(r.id)||(!balanceFilter&&!source&&!status&&!queue&&matchesTerm([r.label,r.id])))).sort(roomDisplayOrder(state,propertyId,dailyGroup));
  const select=(name,label,items,value)=>`<label>${label}<select name="${name}"><option value="">${all}</option>${items.map(([key,title])=>`<option value="${esc(key)}" ${key===value?'selected':''}>${esc(title)}</option>`).join('')}</select></label>`;
  const unitLabel=r=>typeLabel(types.find(type=>type.id===r.roomTypeId)||r);
  const queueButton=(key,label,count)=>`<button type="submit" form="daily-stay-query" data-daily-queue="${key}" aria-pressed="${queue===key}">${label} <strong>${count}</strong></button>`;
@@ -1886,6 +2098,7 @@ export function dailyStayPage({state,propertyId,date,dailyGroup='product',showOc
     <label>${L('搜索','Search','Cari')}<input name="query" maxlength="100" value="${esc(query)}"></label>
     <button type="submit" class="primary">${L('查询','Query','Cari')}</button>
    </form>
+   ${balanceFilter?'<p class="muted">'+L('按每条住宿的当前余额筛选，押金单独计算。','Filters use the current balance of each stay. Deposits are separate.','Tapisan mengikut baki semasa setiap penginapan. Deposit dikira berasingan.')+'</p>':''}
    <div class="daily-cards">${cards.map(dailyCard).join('')}</div>
    <p>${L('住宿','Stays','Penginapan')} · ${orders.length}</p>
    <div class="table-wrap"><table><thead><tr>${[L('住宿','Stay','Penginapan'),L('住客','Guest','Tetamu'),L('资源','Unit','Unit'),L('来源','Source','Sumber'),L('到离','Arrival / departure','Tiba / berlepas'),L('状态','Status','Status'),L('当前清洁','Current cleaning','Kebersihan semasa')].map(k=>`<th>${k}</th>`).join('')}</tr></thead>
@@ -1923,7 +2136,7 @@ export function stayMorePanel({order,resource,lastClosed,lang,escape:esc,currenc
  const L=(zh,en,ms)=>({zh,en,ms}[lang]||en),f=folio(order);
  const flags=[[L('订单状态','Stay status','Status penginapan'),parityLabel(order.status,lang)],[L('资源','Unit','Unit'),resource?.label||'—'],[L('分房锁定（不是门锁）','Allocation locked (not a door lock)','Peruntukan dikunci (bukan kunci pintu)'),order.locked?L('是','Yes','Ya'):L('否','No','Tidak')],[L('库存','Inventory','Inventori'),isBoxed(order)?L('暂存，恢复需重新校验','Boxed; restore revalidates','Disimpan; pemulihan disemak semula'):L('按当前状态核算','Uses current stay state','Mengikut status semasa')],[L('账单关闭','Folio closed','Folio ditutup'),order.folioClosed?L('是','Yes','Ya'):L('否','No','Tidak')],[L('拆账 / AR / 账单转账记录数','Split / AR / folio transfer counts','Bilangan pecahan / AR / pindahan folio'),[order.splitBills?.length||0,order.arMoves?.length||0,order.folioTransfers?.length||0].join(' / ')],[L('最近已夜审日','Last audited business date','Hari perniagaan diaudit terakhir'),lastClosed||'—']];
  return `<details data-stay-more-review><summary>${L('更多：操作前核对','More: review before acting','Lagi: semak sebelum bertindak')}</summary><table><tbody>${flags.map(([title,value])=>`<tr><th>${title}</th><td>${esc(value)}</td></tr>`).join('')}</tbody></table><p>${L('待收 / 待退 / 持有押金（分开核对）','Outstanding / refund owed / held deposits (separate)','Tertunggak / pulangan / deposit dipegang (berasingan)')}: ${currency(Math.max(0,f.due))} / ${currency(Math.max(0,-f.due))} / ${currency(f.deposit)}</p>
- <p>${L('当前快照不承诺操作可执行。改期/取消、暂存恢复、AR、结账和收退款继续由原表单及服务端检查角色、共享库存、夜审、余额与原因；不自动重报价、不移动附加费用，不批量历史结算。','This snapshot does not promise an action is allowed. Date changes/cancellation, box restore, AR, settlement and receipts/refunds still use existing forms and server checks for role, shared inventory, audited dates, balances and reasons. No automatic re-quote, moving extras or historical batch settlement.','Petikan ini tidak menjanjikan tindakan dibenarkan. Perubahan tarikh/pembatalan, pemulihan simpanan, AR, penyelesaian dan bayaran masih menggunakan borang serta semakan pelayan bagi peranan, inventori kongsi, audit, baki dan sebab. Tiada sebut harga automatik, pindahan caj tambahan atau penyelesaian kelompok sejarah.')}</p><div class=actions>${[['details',L('住宿与修改','Stay and amendment','Penginapan dan pindaan')],['bill',L('账项与收退款','Folio and receipts','Folio dan bayaran')],['audit',L('日志与原因','History and reasons','Sejarah dan sebab')],['channel',L('人工来源参考','Manual source reference','Rujukan sumber manual')]].map(([tab,title])=>`<button type=button data-detail-go="${tab}">${title}</button>`).join('')}</div></details>`;
+ <p>${L('当前快照不承诺操作可执行。改期/取消、暂存恢复、AR、结账和收退款继续由原表单及服务端检查角色、共享库存、夜审、余额与原因；不自动重报价、不移动附加费用，不批量历史结算。','This snapshot does not promise an action is allowed. Date changes/cancellation, box restore, AR, settlement and receipts/refunds still use existing forms and server checks for role, shared inventory, audited dates, balances and reasons. No automatic re-quote, moving extras or historical batch settlement.','Petikan ini tidak menjanjikan tindakan dibenarkan. Perubahan tarikh/pembatalan, pemulihan simpanan, AR, penyelesaian dan bayaran masih menggunakan borang serta semakan pelayan bagi peranan, inventori kongsi, audit, baki dan sebab. Tiada sebut harga automatik, pindahan caj tambahan atau penyelesaian kelompok sejarah.')}</p><div class=actions>${[['details',order.hourly?L('住宿信息','Stay details','Butiran penginapan'):L('住宿与修改','Stay and amendment','Penginapan dan pindaan')],['bill',L('账项与收退款','Folio and receipts','Folio dan bayaran')],['audit',L('日志与原因','History and reasons','Sejarah dan sebab')],['channel',L('人工来源参考','Manual source reference','Rujukan sumber manual')]].map(([tab,title])=>`<button type=button data-detail-go="${tab}">${title}</button>`).join('')}</div></details>`;
 }
 // Reports added for SmartOrder parity (企业充值 / 抵扣明细、财务异动、记一笔明细).
 Object.assign(parityLabels,{

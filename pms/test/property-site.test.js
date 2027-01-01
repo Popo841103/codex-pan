@@ -157,6 +157,34 @@ test('the public page escapes everything, carries no script and states its limit
   assert.doesNotMatch(injected,/<script>x/,'a hostile query value is escaped too');
 });
 
+test('room cards render localized capacity, inventory and missing prices without interpreting property text as markup',()=>{
+  const store=open();
+  try{
+    publish(store,admin(store));
+    const site=store.publicSite('kl-site');
+    const requested={from:'2029-01-03',to:'2029-01-04',guests:'2'};
+    const bed={id:'bed',names:{en:'<i>Bed & Breakfast</i>'},descriptions:{en:'<b>Bed</b>'},
+      fitsGuests:false,maxGuests:1,available:1,total:null,unknown:false};
+    const availability={roomTypes:[bed,{...bed,id:'sold',fitsGuests:true,available:0,maxGuests:'<b>2</b>'},
+      {...bed,id:'uncertain',fitsGuests:true,maxGuests:2,unknown:true}]};
+    for(const [language,capacity,noPrice,sold,unavailable] of [
+      ['zh','人数超出','暂未公布价格','已订满','暂时无法确认库存'],
+      ['en','Too many guests','No published price','Sold out','Availability cannot be confirmed'],
+      ['ms','Terlalu ramai tetamu','Tiada harga diterbitkan','Habis dijual','Ketersediaan tidak dapat disahkan']
+    ]){
+      const html=renderPropertySite({site,language,requested,availability,error:null});
+      const cards=html.split('<li class="room').slice(1).map(part=>part.split('</li>')[0]);
+      assert.equal(cards.length,3);
+      for(const [index,message] of [[0,capacity],[0,noPrice],[1,sold],[2,unavailable]])
+        assert(cards[index].includes('<span class="none">'+message),language+' '+message);
+      assert.doesNotMatch(html,/&lt;span class=|<i>Bed|<b>Bed|<b>2<\/b>/);
+      assert.match(cards[0],/&lt;i&gt;Bed &amp; Breakfast&lt;\/i&gt;/);
+      assert.match(cards[0],/&lt;b&gt;Bed&lt;\/b&gt;/);
+      assert.match(cards[1],/&lt;b&gt;2&lt;\/b&gt;/);
+    }
+  }finally{store.close();}
+});
+
 test('the language is chosen from the request and falls back safely',()=>{
   assert.equal(pickSiteLanguage('zh',''),'zh');
   assert.equal(pickSiteLanguage('ms','en'),'ms','an explicit choice always wins');

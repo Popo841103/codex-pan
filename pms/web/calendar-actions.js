@@ -39,7 +39,7 @@ export function bindCalendarActions({root,getState,getProperty,getPlan,businessD
   const dates=range=>`<div class="form-row"><label>${t('arrival')}<input type="date" name="start" value="${range.start}" required></label><label>${t('departure')}<input type="date" name="end" value="${range.end}" required></label></div><p class="muted">${t('rangeRule')}</p>`;
   const confirm=()=>`<label class="check-label"><input name="confirmed" type="checkbox" required>${t('confirmRange')}</label>`;
   function trackNights(form){form.addEventListener('change',()=>{const node=form.querySelector('[data-range-nights]');if(node){try{node.textContent=stayDays(form.elements.start.value,form.elements.end.value).length;}catch{node.textContent='—';}}});}
-  function checked(range,allowBlocks=false){return validateSelection(getState(),getProperty(),range,getPlan(),{allowBlocks});}
+  function checked(range,allowBlocks=false){return validateSelection(getState(),getProperty(),range,getPlan(range),{allowBlocks});}
   async function save(form,command) {
     const controls=[...form.querySelectorAll('input,select,textarea,button')].map(node=>[node,node.disabled]);controls.forEach(([node])=>node.disabled=true);
     try{await commit(command);closeUtility();clear();}catch(err){error(err);}finally{controls.forEach(([node,disabled])=>node.disabled=disabled);}

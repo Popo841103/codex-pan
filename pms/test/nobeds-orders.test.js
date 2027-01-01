@@ -59,4 +59,65 @@ test('过渡期：同一张 OTA 单已从 SmartOrder 镜像进来，就不重复
  bookings=[bk()];
  const r=await runNobedsOrders(store,propertyId,{fetchImpl,now});
  assert.equal(r.created,0);assert.deepEqual(r.duplicates,[{orderId:501,existing:'so-x'}]);assert.equal(orders().length,0);
+ assert.equal(r.reviewCount,0);assert.deepEqual(r.reviews,[]);
+});
+
+function duplicateFixture(t,others=[]){
+ const {store,user}=setup(t);
+ saveNobedsRoomMap(store,user,{propertyId,map:[{nobedsRoomId:101,roomTypeId:ROOM},
+   {nobedsRoomId:102,roomTypeId:'TEST-KL-legacy-bed-female'}]});
+ setNobedsOrdersEnabled(store,user,{propertyId,enabled:true});
+ const snapshot=()=>store.db.prepare('SELECT body,revision FROM properties WHERE id=?').get(propertyId);
+ const body=JSON.parse(snapshot().body);
+ const base={id:'so-x',propertyId,guest:'Synthetic Guest',status:'confirmed',start:'2026-12-10',end:'2026-12-12',
+   source:'booking',channelOrderId:' BDC-111 ',roomTypeId:ROOM,external:{provider:'smartorder',id:'X:1',released:true},
+   nightly:14000,nightlyRates:[{date:'2026-12-10',amount:14000},{date:'2026-12-11',amount:16000}],
+   transactions:[{kind:'payment',amount:3100},{kind:'deposit_in',amount:10000}]};
+ body.orders.push(base,...others.map((patch,i)=>({...base,id:'test-'+i,...patch})));
+ store.db.prepare('UPDATE properties SET body=? WHERE id=?').run(JSON.stringify(body),propertyId);
+ return {snapshot,run:dryRun=>runNobedsOrders(store,propertyId,{dryRun,user,fetchImpl,now}),
+   saved:()=>nobedsOrdersStatus(store,user,propertyId).report};
+}
+
+test('duplicate changes are review-only in preview and sync, including released stays and payments',async t=>{
+ const {run,snapshot,saved}=duplicateFixture(t,[{propertyId:'TEST-PG'},{source:'agoda'},{status:'cancelled'},
+   {external:{provider:'nobeds'}},{channelOrderId:'BDC-222',external:null,nightlyRates:undefined,nightly:15000}]);
+ const before=snapshot();
+ bookings=[bk({prepay:0}),bk({order_id:502,canceled:true}),bk({order_id:503,checkout:'2026-12-13',room_id:102,status:'checked in',total:450}),
+   bk({order_id:504,total:undefined,price:undefined}),bk({order_id:505,referral_order_id:'BDC-222',total:305}),
+   bk({order_id:506,total:'',price:undefined}),bk({order_id:507,total:0})];
+ for(const dry of [true,false]){
+   const r=await run(dry);
+   assert.deepEqual(r.reviews,[{orderId:502,fields:['cancel']},{orderId:503,fields:['dates','roomType','status','price']},
+     {orderId:505,fields:['price']},{orderId:507,fields:['price']}]);
+   assert.equal(r.reviewCount,4);
+   assert.deepEqual(r.duplicates,bookings.map(b=>({orderId:b.order_id,existing:b.order_id===505?'test-4':'so-x'})));
+   assert.deepEqual(saved().reviews,r.reviews);
+   assert.equal(r.wouldWrite||0,0);assert.equal(r.created+r.updated,0);
+   assert.deepEqual(snapshot(),before);
+ }
+});
+
+test('multiple matching stays are ambiguous, with independent review count and no first-stay comparisons',async t=>{
+ const {run,snapshot,saved}=duplicateFixture(t,[{external:null}]);
+ const before=snapshot();
+ bookings=Array.from({length:52},(_,i)=>bk({order_id:601+i,room_id:102,total:42,canceled:i===0}));
+ const r=await run(false);
+ assert.equal(r.reviewCount,52);assert.equal(r.reviews.length,50);
+ assert.deepEqual(r.reviews,bookings.slice(0,50).map((b,i)=>({orderId:b.order_id,fields:i===0?['cancel','multiple']:['multiple']})));
+ assert.equal(r.duplicates.length,50);assert.deepEqual(r.duplicates[0],{orderId:601,existing:'so-x'});
+ assert.equal(saved().reviewCount,52);assert.deepEqual(snapshot(),before);
+});
+
+test('incomplete or malformed legacy schedules never turn a review into a price estimate or stop the run',async t=>{
+ const {run,snapshot}=duplicateFixture(t,[
+   {channelOrderId:'BDC-222',nightlyRates:[{date:'2026-12-10',amount:10000}]},
+   {channelOrderId:'BDC-333',start:'2026-12-10T00:00:00Z',nightlyRates:[
+     {date:'2026-12-10T00:00:00Z',amount:10000},{date:'2026-12-11',amount:10000}]}
+ ]);
+ const before=snapshot();
+ bookings=[bk({referral_order_id:'BDC-222'}),bk({order_id:502,referral_order_id:'BDC-333'}),bk({order_id:503,status:'checked out'})];
+ const r=await run(true);
+ assert.deepEqual(r.reviews,[{orderId:502,fields:['dates']},{orderId:503,fields:['status']}]);
+ assert.equal(r.reviewCount,2);assert.deepEqual(snapshot(),before);
 });

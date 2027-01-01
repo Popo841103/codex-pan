@@ -44,6 +44,83 @@ test('bulk commands use one transaction, receipt and audit event; finance cannot
  assert.equal(JSON.stringify(store.read(admin)),before);assert.ok(result.id);
  }finally{store.close();}
 });
+
+const multiBlock=extra=>command('bulk_block',{
+  resourceIds:['TEST-KL-R1','TEST-KL-R2'],blockType:'out_of_service',reason:'TEST service',
+  ranges:[{start:'2028-03-04',end:'2028-03-08'},{start:'2028-02-28',end:'2028-03-03'},{start:'2028-02-29',end:'2028-03-04'}],
+  weekdays:[1,2,4],...extra
+});
+test('operational holds check the occupied resource at the selected property only',()=>{
+  const state=seed(),id='TEST-KL-R1';
+  const pg=state.resources.find(r=>r.id==='TEST-PG-R1');
+  pg.id=id;
+  state.orders.push({propertyId:'TEST-PG',id:'pending-out',resourceId:id,productId:'room',status:'checked_in',
+    start:'2027-01-08',end:'2027-01-10',gender:'any'});
+  const single=command('block',{resourceId:id,start:'2027-01-11',end:'2027-01-13',reason:'TEST'});
+  const batch=multiBlock({resourceIds:[id]});
+  for(const c of [single,batch]){
+    assert(apply(state,c).blocks.every(b=>b.propertyId==='TEST-KL'&&!b.atoms.includes(pg.atoms[0])));
+    assert.throws(()=>apply(state,{...c,propertyId:'TEST-PG'}),/occupied/);
+  }
+});
+test('multiple closure periods use a weekday union, log only closed nights and leave gaps open',()=>{
+  const first=seed(),before=structuredClone(first);
+  const expected=[['2028-02-28','2028-03-01'],['2028-03-02','2028-03-03'],['2028-03-06','2028-03-08']];
+  const state=apply(first,multiBlock());
+  assert.deepEqual(state.blocks.map(b=>[b.start,b.end]),expected);
+  assert.equal(new Set(state.blocks.map(b=>b.id)).size,3);
+  assert(state.blocks.every(b=>b.atoms.length===2&&b.reason==='TEST service'));
+  assert.deepEqual(state.audit[0].roomStatusRows.map(r=>[r.resourceId,r.action,r.start,r.end]),
+    expected.flatMap(([a,b])=>[1,2].map(n=>['TEST-KL-R'+n,'out_of_service',a,b])));
+  assert.deepEqual(first,before);
+  book(state,{start:'2028-03-01',end:'2028-03-02'});
+  assert.throws(()=>book(state,{start:'2028-03-02',end:'2028-03-03'}));
+  const released=apply(state,command('bulk_unblock',{id:'part',resourceIds:['TEST-KL-R1'],blockIds:[state.blocks[1].id],start:'2028-03-01',end:'2028-03-05'}));
+  book(released,{start:'2028-03-02',end:'2028-03-03'});
+  assert.throws(()=>book(released,{resourceId:'TEST-KL-R2',start:'2028-03-02',end:'2028-03-03'}));
+  assert.throws(()=>book(released,{start:'2028-03-06',end:'2028-03-07'}));
+  assert.deepEqual(released.audit[1],state.audit[0]);
+});
+test('malformed, empty, mixed or oversized closure periods and stale in-house rooms fail closed',()=>{
+  const s=seed(),range={start:'2028-02-29',end:'2028-03-01'};
+  const invalid=[
+    {ranges:[]},{ranges:null},{ranges:[range,null]},{ranges:[range,{...range,end:range.start}]},
+    {ranges:[{...range,start:'2028-02-30'}]},{ranges:Array(21).fill(range)},
+    {weekdays:[0]},{weekdays:[2.5]},{weekdays:[]},{weekdays:['1']},{weekdays:null},
+    {ranges:[range],weekdays:[1]},{start:range.start,end:range.end},{ranges:[range],weekdays:undefined},
+    {ranges:[{start:'2028-01-01',end:'2029-01-01'},range,{start:'2029-01-03',end:'2029-01-04'}],weekdays:[1,2,3,4,5,6,7]}
+  ];
+  for(const fields of invalid)assert.throws(()=>apply(s,multiBlock(fields)),/date_range/);
+  assert.throws(()=>apply(s,multiBlock({type:'bulk_unblock',...range})),/date_range/);
+  const taken=apply(book(s),command('checkin',{orderId:'reservation'}));
+  assert.throws(()=>apply(taken,multiBlock()),/occupied/);
+});
+test('a conflict on the final selected night leaves no partial blocks, audit, claims or receipt',()=>{
+  const store=new Store(':memory:');
+  try{
+    store.seedTestProperties();
+    const admin=store.createUser({username:'test-blocks',password:'test-password-only',role:'admin',propertyIds:['TEST-KL']});
+    store.command(admin,{key:'fixed-test-0001',expectedRevision:0,command:command('create',{
+      productId:'room',resourceId:'TEST-KL-R2',start:'2028-03-07',end:'2028-03-08',guest:'TEST',gender:'any'
+    })});
+    const before=store.read(admin),request={key:'blocks-test-0002',expectedRevision:1,command:multiBlock()};
+    const counts=()=>store.db.prepare("SELECT COUNT(DISTINCT atom || ':' || substr(night,1,10)) n FROM claims").get().n;
+    assert.throws(()=>store.command(admin,request),/inventory_conflict/);
+    assert.deepEqual(store.read(admin),before);
+    assert.equal(counts(),1);
+    request.command=multiBlock({resourceIds:['TEST-KL-R1','TEST-KL-R3']});
+    store.command(admin,request);
+    assert.equal(store.command(admin,request).replayed,true);
+    const state=store.read(admin);
+    assert.equal(state.revisions['TEST-KL'],2);
+    assert.equal(state.audit.filter(row=>row.type==='bulk_block').length,1);
+    const log=state.audit.find(row=>row.type==='bulk_block');
+    assert.equal(log.roomStatusRows.length,6);
+    assert.equal(log.blockChange.after.length,3);
+    assert.equal(counts(),11);
+    assert.deepEqual(state.orders,before.orders);
+  }finally{store.close();}
+});
 test('guest metadata, manual reference, custom color and Trip.com persist without implying a live channel',()=>{
  const s=book(seed(),{source:'tripcom',email:'test@example.invalid',phone:'TEST ONLY',color:'blue',channelOrderId:'TEST-REF'});
  assert.equal(s.orders[0].source,'tripcom');assert.equal(s.orders[0].color,'blue');assert.equal(s.orders[0].channelOrderId,'TEST-REF');

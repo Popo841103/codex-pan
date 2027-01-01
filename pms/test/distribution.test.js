@@ -44,6 +44,30 @@ test('distribution drafts are isolated by property and signed-in user', () => {
   assert.deepEqual(readDistributionDraft(storage,'test-other','TEST-A').seo,{});
 });
 
+test('an old local screen cannot overwrite a newer site setting or a damaged draft', () => {
+  let raw;
+  const storage = {getItem:()=>raw,setItem:(_,value)=>{raw=value;}};
+  const read = ()=>readDistributionDraft(storage,'user','TEST-KL');
+  const previous = read();
+  const save = (site,expected)=>saveDistributionDraft(storage,'user','TEST-KL',draft=>{
+    draft.sites[site]={enabled:true};
+  },expected);
+  save('bookingEngineSetup',previous);
+  const current = raw;
+  assert.throws(()=>save('chinese',previous),/conflict/);
+  assert.equal(raw,current);
+  save('chinese',read());
+  assert.deepEqual(Object.keys(read().sites),['bookingEngineSetup','chinese']);
+  for(const value of ['{','null','[]','{"sites":[]}','{"fees":{}}']){
+    raw=value;
+    assert.throws(()=>save('red',previous));
+    assert.equal(raw,value);
+  }
+  const unreadable={getItem(){throw Error('unavailable')},setItem(){raw='overwritten'}};
+  assert.throws(()=>saveDistributionDraft(unreadable,'user','TEST-KL',()=>{}));
+  assert.notEqual(raw,'overwritten');
+});
+
 test('iCal accepts only eligible property rooms, active configured sources and synthetic HTTPS URLs', () => {
   const type = {id:'type',propertyId:'TEST-A'};
   const room = {id:'room',propertyId:'TEST-A',roomTypeId:type.id,productId:'room'};

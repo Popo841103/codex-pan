@@ -1,7 +1,17 @@
 // Pure test-environment planner. Production writes require database transactions.
 export class InventoryConflict extends Error {}
 const fail = message => { throw new InventoryConflict(message); };
-const overlaps = (a, b) => {
+const clock = value => typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+function overlapsHandoff(leaving, arriving) {
+  // An hourly booking's exclusive end date is an inventory boundary. Its
+  // actual departure is on the usage day, never on the following morning.
+  if (leaving.hourly || !clock(leaving.departureTime)) return false;
+  const start = arriving.hourly?.inventoryPolicy === 'hour_slots' ? arriving.hourly.startTime : arriving.arrivalTime;
+  return clock(start) && start < leaving.departureTime;
+}
+export const overlaps = (a, b) => {
+  if (a.end === b.start) return overlapsHandoff(a, b);
+  if (b.end === a.start) return overlapsHandoff(b, a);
   if (!(a.start < b.end && b.start < a.end)) return false;
   // Only explicitly timed hourly bookings may share a local day. Legacy stays,
   // overnight accommodation and operational blocks keep the full-day boundary.
@@ -24,7 +34,7 @@ function validateInterval(item) {
 }
 // Each demand is a single room or bed for a continuous stay. Shared physical atoms
 // make whole-dorm and individual-bed products mutually exclusive.
-export function planInventory({ propertyId, resources, demands, blocks = [] }) {
+export function planInventory({ propertyId, resources, demands, blocks = [], eligible }) {
   if (!propertyId) fail('Property required');
   const ids = new Set();
   for (const r of resources) {
@@ -47,7 +57,7 @@ export function planInventory({ propertyId, resources, demands, blocks = [] }) {
   const candidates = new Map(demands.map(d => [d.id, resources.filter(r =>
     !r.archived && r.productId === d.productId && (!d.roomTypeId || r.roomTypeId === d.roomTypeId) && (!d.fixedResourceId || r.id === d.fixedResourceId) &&
     (!r.gender || r.gender === 'any' || r.gender === d.gender) &&
-    !blocks.some(b => overlaps(d, b) && shares(r, b))
+    !blocks.some(b => overlaps(d, b) && shares(r, b)) && (!eligible || eligible(d,r))
   ).sort((a, b) => a.id.localeCompare(b.id))]));
   const pending = [...demands].sort((a, b) => candidates.get(a.id).length - candidates.get(b.id).length || a.id.localeCompare(b.id));
   const chosen = [];

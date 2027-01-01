@@ -271,6 +271,52 @@ try{
   assert(!$('#hk-gen [name=date]').disabled);
   assert(!$('#hk-gen button[type=submit]').disabled);
   click('#utility-close');
+  // A manager moves an assigned departure while a cleaner has the list open.
+  const generatedPair=saved.find(t=>t.taskId!==concurrentTask);
+  assert.equal(generatedPair.scheduleSource,'calendar');
+  const moved=read().orders.find(o=>o.resourceId===generatedPair.resourceId&&o.start===arrival);
+  const destination=kl+'-R8';
+  send(kl,{type:'assign',orderId:moved.id,resourceId:destination});
+  click('#refresh');
+  await waitFor(()=>find('[data-hk-review-jump]'),'schedule review');
+  const reviews=new Set();
+  for(const lang of ['zh','en','ms']){
+    set('#language',lang);
+    go('hkCalendar');
+    reset();
+    assert(find(open(generatedPair.taskId)+' [data-hk-review]'));
+    assert(!find(open(concurrentTask)+' [data-hk-review]'));
+    click('[data-hk-review-jump]');
+    const id=generatedPair.taskId;
+    assert.deepEqual(rows(),[id]);
+    const label=$(row(id)+' [data-hk-status]').textContent;
+    reviews.add(label);
+    assert(!find(row(id)+' [data-hk-done],'+row(id)+' [data-hk-assign],'+row(id)+' [data-hk-set=in_progress]'));
+    click('[data-hk-csv]');
+    assert((await downloads.at(-1).text()).includes(label));
+  }
+  assert.equal(reviews.size,3);
+  const beforeCancel=read();
+  click(row(generatedPair.taskId)+' [data-hk-set=cancelled]');
+  await waitFor(()=>!find('[data-hk-review-jump]')&&tasks().find(t=>t.taskId===generatedPair.taskId).status==='cancelled','retire mismatch');
+  for(const k of ['orders','resources','blocks'])assert.deepEqual(read()[k],beforeCancel[k]);
+  reset();
+  click('[data-hk-generate]');
+  set('#hk-gen [name=date]',departure);
+  assert.equal(previewRows().length,2);
+  assert(previewRows().some(s=>s.includes('R08')));
+  click('#utility-close');
+  // Revoke the assignee's access but retain the task. Guidance must include a way out.
+  send(kl,{type:'member_save',username:cleaner,active:false});
+  click('#refresh');
+  await waitFor(()=>!find('#refresh:disabled')&&find(row(selected)),'revoked account refresh');
+  set('#language','en');
+  go('hkList');
+  reset();
+  click(row(selected)+' [data-hk-set=in_progress]');
+  await waitFor(()=>find('#hk-error')?.textContent.trim(),'assignee rejected');
+  assert.match($('#hk-error').textContent,/account.*unassign/i);
+  assert.equal(tasks().find(t=>t.taskId===selected).status,'open');
   assert.deepEqual(errors,[]);
   console.log('PASS housekeeping calendar, scoped task list, three locales, CSV, private preview, assignment, completion and concurrent recheck');
 }finally{

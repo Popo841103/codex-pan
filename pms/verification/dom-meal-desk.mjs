@@ -52,6 +52,18 @@ const cancelled=stay(kl,3,'TEST cancelled'),boxed=stay(kl,4,'TEST boxed');
 const cancelledGrant=grant(cancelled,lunch),boxedGrant=grant(boxed,lunch);
 send(kl,{type:'cancel',orderId:cancelled,reason:'TEST cancellation',finalCharge:0});
 send(kl,{type:'box_stays',orderIds:[boxed],reason:'TEST temporary'});
+// A shortening retains the issuance ledger but excludes that night from redemption.
+const planType=read().resources.find(r=>r.id===kl+'-R5').roomTypeId;
+send(kl,{type:'rate_plan_save',code:'BB',name:'TEST BB',roomTypeIds:[planType],defaultAmount:10000});
+send(kl,{type:'rate_plan_update',planCode:'BB',name:'TEST BB',roomTypeIds:[planType],defaultAmount:10000,
+  inclusions:[{mealId:lunch,quantity:1,per:'room'}]});
+send(kl,{type:'rates_bulk_update',planCode:'BB',roomTypeIds:[planType],amount:10000,ranges:[{from:yesterday,to:today}],weekdays:[1,2,3,4,5,6,7]});
+send(kl,{type:'create_reservation',date:yesterday,guest:'TEST Short',source:'direct',bookingKind:'individual',mode:'checkin',autoAssign:false,
+  stays:[{productId:'room',roomTypeId:planType,resourceId:kl+'-R5',gender:'any',start:yesterday,end:tomorrow,adults:1,
+    occupants:[{name:'TEST Short',gender:'any'}],ratePlanCode:'BB'}]});
+const short=read().orders.find(o=>o.guest==='TEST Short');
+const clipped=mealEntitlements(read(),kl).find(r=>r.orderId===short.id&&r.usageDate===today).id;
+send(kl,{type:'edit',date:yesterday,orderId:short.id,guest:short.guest,source:'direct',start:yesterday,end:today,nightly:10000});
 // Historical entitlements must use their own catalogue and price snapshots.
 send(kl,{type:'directory_entry_save',kind:'meal',entryId:meal,name:'TEST Changed',
   pricingMethod:'room',unitAmount:8800,categoryId});
@@ -145,6 +157,9 @@ try{
     assert.equal(remaining(active),3);
     assert.equal(remaining(full),0);
     assert(find(redeem(active)+':enabled'));
+    assert.equal(remaining(clipped),1);
+    assert(!find(redeem(clipped)),'unused plan meals outside the stay cannot be redeemed');
+    assert($(row(clipped)+' [data-meal-outside]').textContent.trim());
     for(const id of [full,cancelledGrant,boxedGrant])assert(!find(redeem(id)+':enabled'));
     set(field('mealId'),meal);
     assert(!$('[data-meal-pending]').hidden);

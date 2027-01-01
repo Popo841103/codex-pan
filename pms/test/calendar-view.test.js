@@ -5,6 +5,8 @@ import vm from 'node:vm';
 import {seed,preview,apply,folio} from '../src/demo-store.js';
 import {isBoxed,blockType} from '../src/inventory-actions.js';
 import {typeName} from '../src/catalog.js';
+import {guestPeriodText,orderChannelName} from '../web/order-columns.js';
+import {recordedChannelLabel} from '../src/reservations.js';
 import {roomDisplayOrder,stayDisplayName} from '../web/workspace-ui.js';
 // Execute the actual renderer with deterministic state; no copied rendering logic.
 const source=readFileSync(new URL('../web/app.js',import.meta.url),'utf8');
@@ -13,12 +15,23 @@ const rendererEnd=source.indexOf("\n$('#content').addEventListener('change'",ren
 assert(rendererStart>=0&&rendererEnd>rendererStart,'Calendar renderer boundaries must enclose the real function');
 const renderer=source.slice(rendererStart,rendererEnd);
 function render(state,options={}){
- const context=vm.createContext({roomDisplayOrder,stayDisplayName,showOccupant:false,calendarColors:{},calendarTone:"light",state,isBoxed,blockType,propertyId:'TEST-KL',lang:'zh',calendarSpan:7,calendarProduct:'all',calendarGender:'all',calendarQuery:'',calendarGroup:'product',calendarStatus:'all',calendarSource:'all',displaySource:true,displayBalance:true,displayAvailability:true,compactRows:false,view:'calendar',sourceValues:['direct','walkin','booking','airbnb','agoda','tripcom','other'],businessDate:()=> '2027-01-30',folio,t:k=>k,can:()=>true,currency:n=>String(n),escape:s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),nextDay:d=>new Date(Date.parse(d+'T00:00:00Z')+86400000).toISOString().slice(0,10),...options});
+ const context=vm.createContext({guestPeriodText,orderChannelName,recordedChannelLabel,roomDisplayOrder,stayDisplayName,showOccupant:false,calendarColors:{},calendarTone:"light",state,isBoxed,blockType,propertyId:'TEST-KL',lang:'zh',calendarSpan:7,calendarProduct:'all',calendarGender:'all',calendarQuery:'',calendarGroup:'product',calendarStatus:'all',calendarSource:'all',displaySource:true,displayBalance:true,displayAvailability:true,compactRows:false,view:'calendar',sourceValues:['direct','walkin','booking','airbnb','agoda','tripcom','other'],businessDate:()=> '2027-01-30',folio,t:k=>k,can:()=>true,currency:n=>String(n),escape:s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),nextDay:d=>new Date(Date.parse(d+'T00:00:00Z')+86400000).toISOString().slice(0,10),...options});
  context.typeName=typeName;context.calendarRoomType=options.calendarRoomType||'all';
  vm.runInContext(renderer,context);
  return context.calendar(state.resources.filter(r=>r.propertyId==='TEST-KL'),state.orders,preview(state,'TEST-KL'),'2027-01-30');
 }
 function book(state,id,start,end,resourceId,guest=id){return apply(state,{type:'create',id,propertyId:'TEST-KL',productId:'room',gender:'any',start,end,resourceId,guest,at:'2027-01-01T00:00:00Z'});}
+test('calendar identifies an explicit Hotels.com label without relabelling all other sources',()=>{
+ let state=book(seed(),'labelled','2027-01-30','2027-02-01','TEST-KL-R1');
+ state=book(state,'unknown','2027-01-30','2027-02-01','TEST-KL-R2');
+ Object.assign(state.orders.find(o=>o.id==='labelled'),{source:'other',importedChannel:'Hotels.com'});
+ Object.assign(state.orders.find(o=>o.id==='unknown'),{source:'other'});
+ const html=render(state,{calendarQuery:'HOTELS.COM'});
+ assert.match(html,/data-id="labelled"/);
+ assert.match(html,/Hotels\.com · other/);
+ assert.doesNotMatch(html,/data-id="unknown"/);
+ assert.doesNotMatch(render(state,{displaySource:false}),/Hotels\.com/);
+});
 test('calendar clips a cross-month booking once and allows the departure-day booking',()=>{
  let state=book(seed(),'first','2027-01-28','2027-02-02','TEST-KL-R1');
  state=book(state,'second','2027-02-02','2027-02-04','TEST-KL-R1');

@@ -38,10 +38,17 @@ window.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open'
 window.HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');};
 Object.assign(global,{window,document:window.document,FormData:window.FormData,localStorage:window.localStorage});
 let cookie='',nextGate=null,simulateTimeout=false;
+const realInterval=global.setInterval;
+let tick,reads=0;
+global.setInterval=(callback,duration,...args)=>{
+  if(duration===60000&&!tick){tick=callback;return null;}
+  return realInterval(callback,duration,...args);
+};
 global.fetch=async(path,options={})=>{
   const url=new URL(path,base);
   assert.equal(url.origin,base);
   const isState=url.pathname==='/api/state';
+  if(isState)reads++;
   if(isState&&simulateTimeout)throw new DOMException('Synthetic timeout','TimeoutError');
   const gate=isState?nextGate:null;
   if(gate)nextGate=null;
@@ -102,6 +109,12 @@ async function signIn(account){
 try{
   await import(new URL('../web/app.js?desk-refresh='+randomUUID(),import.meta.url).href);
   await signIn(login);
+  $('#global-nav [data-view="calendar"]').click();
+  $('[data-cal-tool="display"]').click();
+  $('#display-form [name=defaultView]').value='dailyStays';
+  $('#display-form .primary').click();
+  $('#global-nav [data-view="dailyStays"]').click();
+  assert(find('[data-daily-stays]'));
   openAR();hasAR();
 
   await holdRefresh({},async()=>{
@@ -161,6 +174,7 @@ try{
   store.createUser({...supervisor,role:'admin',propertyIds});
   send({type:'member_save',username:supervisor.username,propertyRoles:{[pg]:role}});
   await signIn(supervisor);
+  assert(find('#global-nav [data-view="calendar"]'),'the previous account must not set the new operator’s default');
   openAR();hasAR();
   $('#global-nav [data-view="customers"]').click();
   assert(find('[data-directory-save]'),'an administrator starts with directory controls');
@@ -176,11 +190,49 @@ try{
   send({type:'member_save',username:supervisor.username,propertyRoles:{[pg]:'viewer'}});
   await refresh();
   noAR();
+  // No new notifications are required to retire access at an already open desk.
+  assert.equal(typeof tick,'function');
+  const count=reads;
+  await tick();await tick();
+  assert.equal(reads,count,'unchanged access and unread count do not reload an active desk');
+  $('#global-nav [data-view="customers"]').click();
+  $('#customer-query').value='PG-only synthetic query';
+  $('#customer-query').dispatchEvent(new window.Event('change',{bubbles:true}));
+  assert.equal($('#customer-query').value,'PG-only synthetic query');
+  $('#choose-property').click();
+  assert(find('#property-dialog[open]'));
+  const member=()=>store.read(admin).members.find(m=>m.username===supervisor.username);
+  send({type:'member_save',username:supervisor.username,expectedMemberVersion:member().memberVersion,removePropertyIds:[pg]});
+  await tick();
+  assert.equal(reads,count+1,'access alone triggers one fresh snapshot');
+  assert(!find('#property-dialog[open]'));
+  assert.equal($('#property').value,kl);
+  assert(!find('#property option[value="TEST-PG"]'));
+  assert.equal(document.body.dataset.view,'home');
+  $('#global-nav [data-view="customers"]').click();
+  assert.equal($('#customer-query').value,'','revoking a hotel must clear its current search');
+  await tick();
+  assert.equal(reads,count+1);
+  // A role-definition edit can change the visible types with no new member event.
+  const type=store.read(admin).resources.find(r=>r.id===kl+'-R1').roomTypeId;
+  const r=send({type:'role_save',propertyId:kl,name:'Limited',actions:['checkin'],roomTypeIds:[type]});
+  send({type:'member_save',propertyId:kl,username:supervisor.username,propertyRoles:{[kl]:r.id}});
+  await tick();
+  assert.equal(reads,count+2);
+  const version=member().memberVersion;
+  send({type:'role_save',propertyId:kl,roleId:r.id,name:'Limited',actions:['checkin'],roomTypeIds:[]});
+  assert.equal(member().memberVersion,version);
+  simulateTimeout=true;
+  try{await tick();}finally{simulateTimeout=false;}
+  assert(errorVisible(),'a known role change without a fresh snapshot must block stale actions');
+  await refresh();
+  assert(!errorVisible());
+  assert.equal($('#property').value,kl);
   assert.deepEqual(store.read(admin).revisions,revisions,'desk reads must not change property data');
   assert.deepEqual(errors,[]);
   console.log('PASS desk refresh: reversed snapshots, stale/current 401, property switch, timeout, retry and account demotion');
 }finally{
-  global.fetch=realFetch;
+  global.setInterval=realInterval;global.fetch=realFetch;
   server.closeAllConnections();
   await new Promise(done=>server.close(done));
   store.close();window.close();

@@ -4,8 +4,8 @@ import {randomUUID} from 'node:crypto';
 import {Store} from '../server/store.js';
 import {preview,folio} from '../src/demo-store.js';
 import {occupancyIcal,parityReport} from '../src/financial-reports.js';
-import {dailyStayPage} from '../web/workspace-ui.js';
-import {rateAvailability} from '../src/rate-availability.js';
+import {dailyStayPage,roomBoardReport} from '../web/workspace-ui.js';
+import {calendarInventory,createChannelAvailabilityReader,createDailyAvailabilityReader,rateAvailability} from '../src/rate-availability.js';
 const propertyId='TEST-KL',roomTypeId='TEST-KL-legacy-room-any',start='2027-03-05',end='2027-03-06';
 function example(t){
   const db=new Store(':memory:');t.after(()=>db.close());db.seedTestProperties();
@@ -95,7 +95,7 @@ test('limited viewers retain their own folio credit without sibling identifiers 
   assert.deepEqual(db.read(admin),before);
 });
 
-test('a hidden unassigned suite can move to a free alternate but must occupy scoped rooms when that alternate fills',t=>{
+function scopedSuites(t){
   const {db,staff,admin,send}=example(t);
   const suiteType=send({type:'room_type_save',names:{en:'TEST suite choices'},productId:'suite',gender:'any',maxGuests:4});
   const suites=[['TEST-KL-R1','TEST-KL-R2'],['TEST-KL-R3','TEST-KL-R4']].map((roomIds,i)=>{
@@ -109,6 +109,48 @@ test('a hidden unassigned suite can move to a free alternate but must occupy sco
   const role=send({type:'role_save',name:'TEST scoped desk',actions:['create'],roomTypeIds:[visible.id]});
   send({type:'member_save',username:staff.username,propertyRoles:{[propertyId]:role.id}});
   const suite={type:'create',productId:'suite',roomTypeId:suiteType.id,gender:'any',start,end,nightly:25000};
+  return {db,staff,admin,send,first,alternate,visible,suite};
+}
+
+test('a projected daily suite count cannot authorize a timed one-night stay or channel quote',t=>{
+  const {db,staff,admin,send,first,visible,suite}=scopedSuites(t);
+  send({...suite,guest:'TEST anonymous fixed',resourceId:first.id,start:'2027-03-04',end:start,departureTime:'18:00'});
+  send({...suite,guest:'TEST anonymous pending',arrivalTime:'19:00'});
+  const full=db.read(admin),limited=db.read(staff);
+  assert.equal(limited.orders.length,0);
+  assert(limited.sharedAvailability.some(r=>r.roomTypeId===visible.id&&r.start<=start&&start<r.end));
+  for(const state of [full,limited]){
+    assert.equal(createDailyAvailabilityReader(state,propertyId,start)(visible.id,start),2);
+  }
+  // A 15:00 arrival collides with the 18:00 departure, even if the pending
+  // suite can move elsewhere. The anonymous daily count has no clock.
+  const quote=state=>createChannelAvailabilityReader(state,propertyId,start,{17:visible.id})(visible.id,start);
+  assert.equal(quote(full),0);
+  assert.equal(rateAvailability(full,propertyId,visible.id,start,start,end),0);
+  assert.throws(()=>quote(limited),/scope/);
+  assert.throws(()=>rateAvailability(limited,propertyId,visible.id,start,start,end),/scope/);
+  assert.deepEqual(db.read(admin),full);
+
+  // Scoped staff can still ask the server about a specific room. The
+  // timestamp check must run on full inventory, without revealing the suite.
+  const attempt=arrivalTime=>db.command(staff,{key:randomUUID(),expectedRevision:full.revisions[propertyId],
+    command:{propertyId,type:'create',start,end,arrivalTime,roomTypeId:visible.id,resourceId:first.roomIds[0],
+      productId:'room',gender:'any',guest:'TEST desk booking',nightly:12550}});
+  for(const time of ['15:00','17:59']){
+    assert.throws(()=>attempt(time),/inventory_conflict/);
+    assert.deepEqual(db.read(admin),full);
+  }
+  attempt('18:00');
+  const after=db.read(staff);
+  assert.equal(db.read(admin).orders.length,full.orders.length+1);
+  assert.equal(after.orders.length,1);
+  assert.equal(after.orders[0].arrivalTime,'18:00');
+  assert.equal(after.orders[0].resourceId,first.roomIds[0]);
+  assert(!JSON.stringify(after).includes('TEST anonymous'));
+});
+
+test('a hidden unassigned suite can move to a free alternate but must occupy scoped rooms when that alternate fills',t=>{
+  const {db,staff,admin,send,alternate,visible,suite}=scopedSuites(t);
   const pending=send({...suite,guest:'TEST anonymous pending'});
   const counts=()=>{
     const full=db.read(admin),limited=db.read(staff);
@@ -138,3 +180,102 @@ test('a hidden unassigned suite can move to a free alternate but must occupy sco
     assert.equal(rateAvailability(state,propertyId,visible.id,start,start),0);
   }
 });
+
+test('a hidden pending suite must consume the visible alternative tomorrow when its first choice is overdue',
+  t=>checkPendingSuite(t,'single'));
+test('a separate overfull room type must not hide the only feasible placement of a pending suite',
+  t=>checkPendingSuite(t,'independent'));
+test('two pending suites cannot expose a third suite as free when both preferred suites are overdue',
+  t=>checkPendingSuite(t,'same-type'));
+
+function checkPendingSuite(t,shortage){
+  const {db,staff,admin,send}=example(t);
+  const previous='2027-03-03',today='2027-03-04';
+  const kind=send({type:'room_type_save',names:{en:'TEST private suites'},productId:'suite',gender:'any',maxGuests:4});
+  const pairs=[['TEST-KL-R1','TEST-KL-R2'],['TEST-KL-R3','TEST-KL-R4']];
+  if(shortage==='same-type')pairs.push(['TEST-KL-R5','TEST-KL-R6']);
+  const suites=pairs.map((roomIds,i)=>{
+    const {id}=send({type:'suite_save',roomTypeId:kind.id,roomIds,label:'TEST private suite '+i});
+    return {id,roomIds};
+  }).sort((a,b)=>a.id.localeCompare(b.id));
+  // Only the rooms making up the last-choice suite are visible to this desk.
+  const alternative=suites.pop(),[hidden,second]=suites;
+  const visible=send({type:'room_type_save',names:{en:'TEST visible rooms'},productId:'room',gender:'any',maxGuests:2});
+  alternative.roomIds.forEach((resourceId,i)=>send({type:'resource_update',resourceId,roomTypeId:visible.id,label:'TEST visible '+i}));
+  const role=send({type:'role_save',name:'TEST visible desk',actions:['create'],roomTypeIds:[visible.id]});
+  send({type:'member_save',username:staff.username,propertyRoles:{[propertyId]:role.id}});
+  const suite={type:'create',productId:'suite',roomTypeId:kind.id,gender:'any',nightly:25000,date:previous};
+  const pending=send({...suite,guest:'TEST private pending',start,end});
+  const secrets=['TEST private',kind.id,alternative.id,...suites.flatMap(s=>[s.id,...s.roomIds])];
+  let other,resourceId;
+  if(shortage==='independent'){
+    const type=send({type:'room_type_save',names:{en:'TEST private separate'},productId:'room',gender:'any',maxGuests:2});
+    resourceId='TEST-KL-R5';
+    send({type:'resource_update',resourceId,roomTypeId:type.id,label:'TEST private R5'});
+    other={...suite,productId:'room',roomTypeId:type.id};
+    secrets.push(type.id,resourceId);
+  }else if(second){
+    other=suite;
+    resourceId=second.id;
+  }
+  const pendingIds=[pending.id];
+  if(other)pendingIds.push(send({...other,guest:'TEST private other pending',start,end}).id);
+  const late=send({...suite,guest:'TEST private overdue',resourceId:hidden.id,start:previous,end:today});
+  send({type:'checkin',orderId:late.id,date:previous});
+  secrets.push(...pendingIds,late.id);
+  let otherLate;
+  if(other){
+    otherLate=send({...other,guest:'TEST private other overdue',resourceId,start:previous,end:today});
+    send({type:'checkin',orderId:otherLate.id,date:previous});
+    secrets.push(otherLate.id);
+  }
+
+  function check(expected,viewDate=today,limited=db.read(staff)){
+    const full=db.read(admin);
+    assert.equal(limited.orders.length,0);
+    for(const value of secrets)assert(!JSON.stringify(limited).includes(value),'the scoped projection must remain anonymous');
+    for(const id of pendingIds)assert.equal(full.orders.find(o=>o.id===id).resourceId,null);
+    const channel=createChannelAvailabilityReader(full,propertyId,viewDate,{17:visible.id});
+    assert.equal(channel(visible.id,start),expected);
+    const counts=[full,limited].map(state=>{
+      const calendar=calendarInventory(state,propertyId,start,end,viewDate);
+      const rooms=state.resources.filter(r=>r.roomTypeId===visible.id);
+      const free=rooms.filter(r=>!calendar.some(p=>p.start<=start&&p.end>start&&p.atoms.some(a=>r.atoms.includes(a))));
+      const report=parityReport(state,{kind:'futureInventory',propertyId,roomTypeId:visible.id,from:start,to:start,businessDate:viewDate});
+      const read=createDailyAvailabilityReader(state,propertyId,viewDate);
+      assert.equal(read(visible.id,end),2,'the pending stay does not occupy its departure night');
+      return [read(visible.id,start),report.rows[0].available,free.length];
+    });
+    assert.deepEqual(counts,[[expected,expected,expected],[expected,expected,expected]],'rate, report and calendar agree across scopes');
+    assert.deepEqual(db.read(admin),full,'projection does not assign the pending stay or persist holds');
+  }
+  // Before the clock is configured, changing the desk date must change
+  // the anonymous placement without requiring a new server snapshot.
+  const snapshot=db.read(staff),before=structuredClone(snapshot);
+  check(2,previous,snapshot);
+  check(0,today,snapshot);
+  check(2,previous,snapshot);
+  const cards=dailyStayPage({state:snapshot,propertyId,date:start,roomState:'shared',lang:'en',escape:String});
+  assert.equal((cards.match(/data-daily-unit=/g)||[]).length,2);
+  for(const state of [snapshot,db.read(admin)]){
+    const board=roomBoardReport({state,propertyId,from:start,to:end,roomTypeId:visible.id});
+    assert.deepEqual(board.rows.map(r=>[r.date,r.occupancy,r.guest,r.orderId]),[
+      [start,'shared','',''],[start,'shared','',''],[end,'vacant','',''],[end,'vacant','','']
+    ],'room board hides pending guest data and respects the departure boundary');
+  }
+  const calendarFile=()=>occupancyIcal(snapshot,{propertyId,resourceId:alternative.roomIds[0],from:start,to:start});
+  assert.throws(calendarFile,/ical_unresolved/,'a possible provisional placement cannot be exported as a vacant room');
+  assert.deepEqual(snapshot,before);
+  send({type:'business_date_init',date:today});
+  check(0);
+  function release(orderId){
+    send({type:'payment',orderId,kind:'payment',method:'cash',amount:25000,date:today});
+    send({type:'checkout',orderId,date:today});
+  }
+  if(otherLate){
+    release(otherLate.id);
+    check(0); // Still need the visible suite until the first overdue guest leaves.
+  }
+  release(late.id);
+  check(2);
+}

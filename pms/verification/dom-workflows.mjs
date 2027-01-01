@@ -47,7 +47,11 @@ try {
   $('#composer-bulk [data-command="bulk-stage"]').click();
   assert.equal(document.querySelectorAll('#reservation-dialog [data-row]').length,1);
   assert($('#reservation-error').textContent.length>0);
+  assert.match($('#reservation-error').textContent,/30/);
+  assert($('#composer-bulk [data-command="bulk-stage"]').disabled);
+  assert($('#composer-bulk [data-command="bulk-assign"]').disabled);
   set('#composer-bulk [data-bulk="quantity"]','1');
+  assert.equal($('#reservation-error').textContent,'');
   set('#composer-bulk [data-bulk="nightly"]','50.00');
   set('#composer-bulk [data-bulk="end"]','2027-01-11');
   $('#composer-bulk [data-command="bulk-assign"]').click();
@@ -163,6 +167,7 @@ try {
 
   set('#reservation-dialog [data-row="0"] [data-field="end"]','2027-01-15');
   $('#reservation-dialog [data-command="add"]').click();assert.equal($('#reservation-dialog [data-row="1"] [data-field="end"]').value,'2027-01-15');set('#reservation-dialog [data-row="1"] [data-field="resourceId"]','TEST-KL-R3');
+  for(const i of [0,1])set('#reservation-dialog [data-row="'+i+'"] [data-field="nightly"]','70');
   $('#reservation-dialog [type="submit"][value="reserve"]').click();
   await until(()=>$('#reservation-error').textContent.length>0,'conflict error shown');
   assert($('#reservation-dialog').open);assert.equal($('#reservation-dialog [data-field="guestFirst"]').value,'TEST conflict');

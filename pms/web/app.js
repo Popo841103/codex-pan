@@ -1,55 +1,115 @@
 import {distributionWords,mountDistribution} from './distribution-ui.js';
 import {rateDates} from '../src/rate-dates.js';
-import {planDefaultAmount,previewRateBatch} from '../src/rates.js';
+import {activeDefaultPlan,createRatePlanReader,previewRateBatch,createRateDisplayReader,rateHistoryBefore,rateHistoryDisplayTerms,rateItemChanged,rateChangeInProperty} from '../src/rates.js';
 import {wholeDeskAction,smartLockBrands,ttLockBrand,smartLockConfig,stayLocks,smartLockName} from '../src/demo-store.js';
 import {bookingPreparationPanel,stayMorePanel} from './workspace-ui.js';
 import {auditReadPanel,rateHistoryPage} from './workspace-ui.js';
 import {boardPageSize,roomBoardReport,roomBoardPage,roomBoardCsv,roomBoardPreview,roomDisplayOrder,stayDisplayName,internalSourcePanel,dailyStayPage,roomTypeSummary,directorySettingPage,bindFrontDeskTabs} from './workspace-ui.js';
 import {channelSources,messageDrafts,isDate,importLog} from '../src/demo-store.js';
 import {importKinds,importTemplates,parseCsv,toCsv,buildImport,splitImport} from '../src/import-center.js';
-import {deskReplies,deskSettings,deskTasks,hourlyInventory,housekeepingTasks,housekeepingSchedule,housekeepingStays,frontDeskRules,lateCheckoutMinutes,taxSettings,tourismTaxStatus,printSettings,invoiceSettings,invoices,nextInvoiceNumber,printPapers,printDocuments} from '../src/demo-store.js';
+import {deskReplies,deskSettings,deskTasks,hourlyInventory,housekeepingTasks,housekeepingSchedule,housekeepingStays,frontDeskRules,lateCheckoutMinutes,taxSettings,tourismTaxStatus,arrivalTaxQuote,printSettings,invoiceSettings,invoices,nextInvoiceNumber,printPapers,printDocuments} from '../src/demo-store.js';
 import {deskPanel,completionPanel,operationsPanel} from './workspace-ui.js';
 import {directoryPanel} from './workspace-ui.js';
-import {directoryEntries,cashNotes,corporateBalance,corporateLedger,convertToMyr} from '../src/demo-store.js';
-import {parityReport,parityCsv,occupancyIcal,previewIcal,overviewPresetRange,matchOverviewPreset} from '../src/financial-reports.js';
-import {parityWorkspacePage,parityReportTable,parityLabel,reportScope,reportCell,reportColumn,staffReportValue} from './workspace-ui.js';
+import {directoryEntries,cashNotes,corporateBalance,corporateLedger,convertToMyr,cashierLineLimit} from '../src/demo-store.js';
+import {parityReport,parityCsv,occupancyIcal,previewIcal,overviewPresetRange,matchOverviewPreset,reportRangeLimit} from '../src/financial-reports.js';
+import {parityWorkspacePage,parityReportTable,parityLabel,reportScope,reportCell,reportColumn,staffReportValue,rateHistoryMatcher} from './workspace-ui.js';
 import {internalOperationsPanel} from './workspace-ui.js';
 import {operationsReports,reminderForAccount} from '../src/demo-store.js';
 import {defaultComparisonPeriods} from '../src/financial-reports.js';
-import {rateAvailability} from '../src/rate-availability.js';
+import {createDailyAvailabilityReader,inventoryBusinessDate,calendarInventory} from '../src/rate-availability.js';
 import {previewCancellation} from '../src/cancellation-policy.js';
-import {rateCalendar,handleRateCalendarChange} from './rate-calendar.js';
+import {rateCalendar,handleRateCalendarChange,validRateWindow,ratePolicyWarning} from './rate-calendar.js';
 document.addEventListener('change',handleRateCalendarChange);
+document.addEventListener('input',e=>{if(e.target.matches?.('[data-rate-plan-search]'))handleRateCalendarChange(e);});
 import {countryOptions,languageOptions} from './guest-locales.js';
 import {financialPage,financialWords,renderFolioHistory,comparisonPage,managerReportPage,guestLedgerPage,roomChargePage,roomBusinessPage,roomMovementPage,extraChargePage,cancellationPenaltyPage,roomOccupantPage,registrationRecordPage,commissionPage,arLedgerPage,arPostForm,arReportsPage,commissionPeriodPanel,dataCenterPage} from './financial-ui.js';
-import {filterOrders,orderTabs} from '../src/order-filters.js';
-import {settlementStatus,columns,columnsWords,defaultColumns,loadColumns,saveColumns,columnLabel,renderOrderTable} from './order-columns.js';
-import {icon,shellWords,navigation,customersPage,channelsPage,channelWords,nightAuditWords,nightAuditPage,handoverWindow,teamAccessPage,teamWords,operationsDisplayWords,bindOperationsDisplay,preferenceOptions,propertySitePage,siteWords,bookingRequestsPage,requestWords,notificationsPage,noticeWords,dataMaintenancePage,cleanupWords} from './workspace-ui.js';
+import {filterOrders,orderTabs,orderRoomId} from '../src/order-filters.js';
+import {settlementStatus,columns,columnsWords,orderChannelName,contactLocaleLabel,orderContact,defaultColumns,loadColumns,saveColumns,columnLabel,renderOrderTable,renderStaySummary,stayPeriod,guestPeriodText} from './order-columns.js';
+import {icon,shellWords,navigation,customersPage,channelsPage,channelWords,nightAuditWords,nightAuditPage,handoverWindow,teamAccessPage,teamWords,operationsDisplayWords,bindOperationsDisplay,preferenceOptions,propertySitePage,siteWords,bookingRequestsPage,requestBreakdown,requestWords,notificationsPage,noticeWords,dataMaintenancePage,cleanupPreview,cleanupWarning,cleanupWords} from './workspace-ui.js';
 import {checkinWords,createCheckinAdmin} from './checkin-admin-ui.js';
 import {communicationWords,createCommunications} from './communication-ui.js';
 import { isBoxed, blockType, inventoryState } from '../src/inventory-actions.js';
 import { calendarActionWords, bindCalendarActions } from './calendar-actions.js';
 import { Backend } from './backend.js';
-import { seed, apply, assignmentChoices, preview, folio, folioSplitLines } from '../src/demo-store.js';
+import { seed, apply, blockPeriods, assignmentChoices, preview, folio, folioSplitLines, previewStayAmendment } from '../src/demo-store.js';
 import { upgradeCatalog, saleResources, typeName } from '../src/catalog.js';
 import { catalogWords, catalogPage, bindCatalog } from './catalog-ui.js';
 import { dashboardWords, dashboardPage, shortcuts, bindShortcutEditor, todayOverview } from './dashboard-ui.js';
 import { queueOrders, localDay, departureDate } from '../src/dashboard.js';
-import { reservationSummary } from '../src/reservations.js';
-import { reservationWords, createComposer } from './reservation-ui.js';
+import { reservationSummary, validContactEmail, recordedChannelLabel } from '../src/reservations.js';
+import { reservationWords, createComposer, ratePolicyText, rateTerms } from './reservation-ui.js';
 const words = {
  zh: { overview:'房态总览', orders:'订单管理', tasks:'清洁与维修', audit:'操作记录', local:'本地测试模式', team:'开发 · 运营 · 现场协作', test:'测试工作区', notice:'全部为合成数据，不代表实际房型库存。未连接 OTA、支付或生产系统。', date:'测试工具：模拟操作日期', new:'＋ 新建测试订单', footer:'仅当前浏览器保存 · 请勿录入真实客人资料', total:'销售单位', booked:'当晚已订', available:'当晚可售', pending:'待分配', units:'房间 / 床位', rooms:'独立房间', beds:'宿舍床位', guest:'测试客人', product:'销售类型', gender:'分区资格', arrival:'入住日期', departure:'退房日期', group:'强制同房组编号（选填）', single:'每次创建一间或一床，相同组编号强制同房。房费与收付均为测试记录，不处理真实资金。', save:'确认测试订单', room:'房间', bed:'床位', female:'女士', male:'男士', any:'不限 / 未指定', clean:'已清洁', dirty:'待清洁', blocked:'维修停用', busy:'已预订', free:'可用', confirmed:'待入住', checked_in:'在住', checked_out:'已退房', assign:'分配 / 换床', checkin:'办理入住', checkout:'办理退房', finish:'完成清洁', block:'停用当日', unblock:'解除停用', empty:'暂无记录，创建一笔测试订单开始。', status:'状态', allocation:'已分配资源', action:'操作', saved:'测试操作已保存', noResource:'请选择资源', search:'搜索客人或订单', conflict:'库存、分区、同房或连续住宿条件不满足。', scope:'门店或资源不匹配。', state:'当前状态不能执行此操作。', occupied:'该资源仍有在住客人。', dateError:'请核对实际操作日期及住宿区间。', input:'请检查输入。', dirtyError:'目标资源尚未清洁。', time:'操作时间', create:'新建订单', cleanAction:'完成清洁', blockAction:'维修停用', snapshot:'本地演示 · 非实时库存', storage:'浏览器保存失败，操作未提交。', guestError:'请填写测试客人姓名。', duplicate:'订单编号重复。' },
  en: { overview:'Property overview', orders:'Reservations', tasks:'Housekeeping', audit:'Activity log', local:'Local test mode', team:'Development · Operations · On-site', test:'TEST WORKSPACE', notice:'Synthetic data only. No live inventory, OTA, payments or production connection.', date:'Test tool: simulated operation date', new:'+ Test reservation', footer:'Saved in this browser only · Do not enter real guest data', total:'Sales units', booked:'Booked tonight', available:'Available tonight', pending:'Unassigned', units:'Rooms / Beds', rooms:'Private rooms', beds:'Dormitory beds', guest:'Test guest', product:'Product', gender:'Zone eligibility', arrival:'Arrival', departure:'Departure', group:'Required same-room group (optional)', single:'One room or bed per reservation. Matching group IDs require the same room. Charges and payments are test records only.', save:'Confirm test reservation', room:'Room', bed:'Bed', female:'Female', male:'Male', any:'Any / unspecified', clean:'Clean', dirty:'Needs cleaning', blocked:'Out of service', busy:'Reserved', free:'Available', confirmed:'Expected', checked_in:'In house', checked_out:'Checked out', assign:'Assign / move', checkin:'Check in', checkout:'Check out', finish:'Mark clean', block:'Block this date', unblock:'Remove block', empty:'No records yet. Create a test reservation to begin.', status:'Status', allocation:'Assigned resource', action:'Actions', saved:'Test operation saved', noResource:'Choose resource', search:'Search guest or reservation', conflict:'Inventory, zone, same-room or continuous-stay constraint failed.', scope:'Property or resource mismatch.', state:'Action unavailable in current state.', occupied:'A guest is still occupying this resource.', dateError:'Check in within the stay; set the simulated date to departure for checkout.', input:'Check your input.', dirtyError:'Target resource needs cleaning.', time:'Time', create:'Create reservation', cleanAction:'Mark clean', blockAction:'Maintenance block', snapshot:'Local demo · Not live inventory', storage:'Browser storage failed. Operation not committed.', guestError:'Enter a test guest name.', duplicate:'Duplicate reservation ID.' },
  ms: { overview:'Gambaran hartanah', orders:'Tempahan', tasks:'Pembersihan', audit:'Log aktiviti', local:'Mod ujian setempat', team:'Pembangunan · Operasi · Pasukan tapak', test:'RUANG KERJA UJIAN', notice:'Data rekaan sahaja. Tiada sambungan inventori sebenar, OTA, bayaran atau produksi.', date:'Tarikh operasi simulasi', new:'+ Tempahan ujian', footer:'Disimpan dalam pelayar ini sahaja · Jangan masukkan data tetamu sebenar', total:'Unit jualan', booked:'Ditempah malam ini', available:'Tersedia malam ini', pending:'Belum ditetapkan', units:'Bilik / Katil', rooms:'Bilik persendirian', beds:'Katil asrama', guest:'Tetamu ujian', product:'Produk', gender:'Kelayakan zon', arrival:'Ketibaan', departure:'Berlepas', group:'Kumpulan wajib sebilik (pilihan)', single:'Satu bilik atau katil setiap tempahan. ID kumpulan sama mesti sebilik. Caj dan bayaran ialah rekod ujian sahaja.', save:'Sahkan tempahan ujian', room:'Bilik', bed:'Katil', female:'Wanita', male:'Lelaki', any:'Bebas / tidak ditetapkan', clean:'Bersih', dirty:'Perlu dibersihkan', blocked:'Tidak beroperasi', busy:'Ditempah', free:'Tersedia', confirmed:'Dijangka tiba', checked_in:'Menginap', checked_out:'Sudah keluar', assign:'Tetapkan / pindah', checkin:'Daftar masuk', checkout:'Daftar keluar', finish:'Tandakan bersih', block:'Sekat tarikh ini', unblock:'Buang sekatan', empty:'Tiada rekod. Cipta tempahan ujian untuk bermula.', status:'Status', allocation:'Unit ditetapkan', action:'Tindakan', saved:'Tindakan ujian disimpan', noResource:'Pilih unit', search:'Cari tetamu atau tempahan', conflict:'Syarat inventori, zon, sebilik atau penginapan berterusan gagal.', scope:'Hartanah atau unit tidak sepadan.', state:'Tindakan tidak tersedia untuk status ini.', occupied:'Tetamu masih menggunakan unit ini.', dateError:'Daftar masuk dalam tempoh penginapan; gunakan tarikh berlepas untuk daftar keluar.', input:'Semak input.', dirtyError:'Unit sasaran belum bersih.', time:'Masa', create:'Cipta tempahan', cleanAction:'Tandakan bersih', blockAction:'Sekatan penyelenggaraan', snapshot:'Demo setempat · Bukan inventori langsung', storage:'Simpanan pelayar gagal. Tindakan tidak disimpan.', guestError:'Masukkan nama tetamu ujian.', duplicate:'ID tempahan berulang.' }
 };
 const more = {
-zh:{secret_required:'请填写 Client Secret',not_configured:'还没有保存 SmartOrder 设置',sync_running:'正在同步，请稍后再试',integration_key_missing:'服务器缺少加密密钥文件，无法保存密钥',integration_key_mismatch:'服务器密钥文件变了，请重新填写 Client Secret',sync_user_inactive:'保存设置的管理员账号已停用，请重新保存',external_locked:'这张单来自 SmartOrder：改期、改价、改房型、取消请在 SmartOrder 操作',external_room_type:'SmartOrder 的订单只能换到同一房型的房间',sync_enabled:'请先关掉自动同步并保存，再转为本地订单',room_type_scope:'你的角色只能操作指定房型，这个操作涉及其他房型',import_undo_unavailable:'这次导入之后已经有其他操作，不能再整批撤销',import_sequence:'导入批次顺序不对，请重新选择文件导入',invoice_disabled:'请先在“发票设置”里开启发票并填写开票方名称',invoice_exists:'这张订单已有有效发票；如需重开，请先作废原发票',invoice_seller:'开启发票时必须填写开票方名称',tourism_country:'已开启旅游税：请先在订单里填写客人国籍再办理入住',cleaning_note:'前台设置已开启"脏 / 净房备注"，请在原因 / 备注里填写说明',dirty_room:'这是脏房，请先转为净房再办理入住（前台设置已开启"脏房不允许办理入住"）',enterpriseDetail:'企业客户详情',corporate:'企业储值',roomBusy:'占用',cancelSelectAll:'选择全部房间',cancelPicked:'已选',cancelTotal:'取消金额',cancelPickRoom:'请至少选择一间要取消的房间',calendar:'多日房态',details:'订单详情',nightly:'每晚房费（MYR）',source:'订单来源',notes:'运营备注',direct:'直接预订',walkin:'现场散客',booking:'Booking.com',airbnb:'Airbnb',agoda:'Agoda',other:'其他',due:'还需付款（负数为应退）',charge:'订单金额',paid:'已付金额',deposit:'押金余额',edit:'修改 / 续住',payment:'记录收款',refund:'记录退款',deposit_in:'收押金',deposit_out:'退押金',kind:'记录类型',amount:'金额（MYR）',method:'收付方式',cash:'现金',bank:'银行转账',card:'银行卡',ota:'OTA代收',record:'保存记录',transactions:'收付记录',cancelled:'已取消',cancel:'取消订单',reason:'取消原因',finalCharge:'取消后最终住宿费用（MYR）',cancelNote:'取消释放库存，不会自动退款。收退款须单独记录；最终费用按已确认政策填写。',locked:'房间已锁定，先解锁再换房。',lock:'锁定 / 解锁房间',lockedLabel:'已锁定',amountError:'请输入有效金额，最多两位小数。',refundError:'退款或退押金超过现有余额。',balance:'请先处理房费余额、超收退款和押金，再退房。',provisional:'内部预留，尚未人工分配',timelineHint:'点击空格建单，点击订单查看详情。虚线为内部预留；尚无拖拽和历史换床时间段视图。',emptyCell:'新建预订',close:'关闭',apply:'保存修改',financialNote:'仅记录测试收付，不扣款、不退款、不向OTA发送信息。',roomLocked:'已锁定房间',export:'导出测试订单CSV',unassigned:'未分配',dateError:'请核对实际操作日期及住宿区间。'},
-en:{secret_required:'Enter the client secret',not_configured:'SmartOrder sync is not set up yet',sync_running:'A sync is already running; try again shortly',integration_key_missing:'The server has no encryption key file, so the secret cannot be stored',integration_key_mismatch:'The server key changed; enter the client secret again',sync_user_inactive:'The administrator who saved the settings is inactive; save them again',external_locked:'This stay comes from SmartOrder: change dates, price, room type or cancel it in SmartOrder.',external_room_type:'SmartOrder stays can only move to a room of the same type.',room_type_scope:'Your role is limited to certain room types, and this change touches another one.',import_undo_unavailable:'Something else has changed since this import, so it can no longer be undone as a whole.',import_sequence:'Import parts arrived out of order. Choose the file and import again.',invoice_disabled:'Turn on invoicing and enter the seller name in Invoice settings first.',invoice_exists:'This booking already has a valid invoice. Void it before issuing a new one.',invoice_seller:'Enter the seller name to turn on invoicing.',tourism_country:'Tourism tax is on: enter the guest nationality before check-in.',cleaning_note:'A note is required when changing clean status (front-desk rule is on).',dirty_room:'This room is dirty. Mark it clean before check-in (front-desk rule is on).',enterpriseDetail:'Corporate client',corporate:'Corporate stored value',roomBusy:'Occupied',cancelSelectAll:'Select all rooms',cancelPicked:'Selected',cancelTotal:'Cancelled amount',cancelPickRoom:'Select at least one room to cancel',calendar:'Reservation calendar',details:'Reservation details',nightly:'Nightly room rate (MYR)',source:'Booking source',notes:'Operations notes',direct:'Direct',walkin:'Walk-in',booking:'Booking.com',airbnb:'Airbnb',agoda:'Agoda',other:'Other',due:'Due / negative means refund owed',charge:'Accommodation charge',paid:'Net room payments',deposit:'Deposit held',edit:'Edit / extend stay',payment:'Record payment',refund:'Record refund',deposit_in:'Receive deposit',deposit_out:'Return deposit',kind:'Record type',amount:'Amount (MYR)',method:'Payment method',cash:'Cash',bank:'Bank transfer',card:'Card',ota:'Collected by OTA',record:'Save record',transactions:'Payment records',cancelled:'Cancelled',cancel:'Cancel reservation',reason:'Cancellation reason',finalCharge:'Final accommodation charge after cancellation (MYR)',cancelNote:'Cancellation releases inventory but does not refund money. Record refunds separately; use the agreed cancellation policy.',locked:'Room locked. Unlock before moving.',lock:'Lock / unlock room',lockedLabel:'Locked',amountError:'Enter a valid amount with up to two decimals.',refundError:'Refund exceeds available paid or deposit balance.',balance:'Resolve room balance, refunds and deposit before checkout.',provisional:'Internal hold; not assigned by staff',timelineHint:'Click a free cell to reserve; click a booking for details. Dashed cells are internal holds. No drag-and-drop or historical room-move segments yet.',emptyCell:'New reservation',close:'Close',apply:'Save changes',financialNote:'Test records only. No real charge, refund or OTA messages.',roomLocked:'Room locked',export:'Export test reservations CSV',unassigned:'Unassigned'},
-ms:{secret_required:'Masukkan rahsia klien',not_configured:'Segerak SmartOrder belum ditetapkan',sync_running:'Segerak sedang berjalan',integration_key_missing:'Pelayan tiada fail kunci',integration_key_mismatch:'Kunci pelayan berubah; masukkan semula rahsia',sync_user_inactive:'Pentadbir tidak aktif; simpan semula',external_locked:'Penginapan dari SmartOrder: tukar tarikh, harga atau batal di SmartOrder.',external_room_type:'Hanya boleh tukar ke bilik jenis yang sama.',room_type_scope:'Peranan anda terhad kepada jenis bilik tertentu.',import_undo_unavailable:'Import ini tidak boleh dibatalkan lagi.',import_sequence:'Turutan import salah.',invoice_disabled:'Aktifkan invois dan isi nama penjual dalam Tetapan invois dahulu.',invoice_exists:'Tempahan ini sudah ada invois sah. Batalkan dahulu sebelum mengeluarkan semula.',invoice_seller:'Isi nama penjual untuk mengaktifkan invois.',tourism_country:'Cukai pelancongan aktif: isi kewarganegaraan tetamu dahulu.',cleaning_note:'Nota diperlukan untuk tukar status bersih.',dirty_room:'Bilik ini kotor. Bersihkan dahulu sebelum daftar masuk.',enterpriseDetail:'Pelanggan korporat',corporate:'Simpanan korporat',roomBusy:'Diduduki',cancelSelectAll:'Pilih semua bilik',cancelPicked:'Dipilih',cancelTotal:'Jumlah dibatalkan',cancelPickRoom:'Pilih sekurang-kurangnya satu bilik untuk dibatalkan',calendar:'Kalendar tempahan',details:'Butiran tempahan',nightly:'Kadar semalam (MYR)',source:'Sumber tempahan',notes:'Nota operasi',direct:'Terus',walkin:'Walk-in',booking:'Booking.com',airbnb:'Airbnb',agoda:'Agoda',other:'Lain-lain',due:'Baki / negatif bermakna perlu pulangan',charge:'Caj penginapan',paid:'Bayaran bersih',deposit:'Deposit dipegang',edit:'Edit / lanjut penginapan',payment:'Rekod bayaran',refund:'Rekod pulangan',deposit_in:'Terima deposit',deposit_out:'Pulangkan deposit',kind:'Jenis rekod',amount:'Amaun (MYR)',method:'Kaedah bayaran',cash:'Tunai',bank:'Pindahan bank',card:'Kad',ota:'Dikutip OTA',record:'Simpan rekod',transactions:'Rekod bayaran',cancelled:'Dibatalkan',cancel:'Batalkan tempahan',reason:'Sebab pembatalan',finalCharge:'Caj akhir selepas pembatalan (MYR)',cancelNote:'Pembatalan melepaskan inventori, bukan memulangkan wang. Rekod pulangan secara berasingan mengikut polisi.',locked:'Bilik dikunci. Buka kunci sebelum pindah.',lock:'Kunci / buka kunci bilik',lockedLabel:'Dikunci',amountError:'Masukkan amaun sah dengan maksimum dua perpuluhan.',refundError:'Pulangan melebihi baki bayaran atau deposit.',balance:'Selesaikan baki, pulangan dan deposit sebelum daftar keluar.',provisional:'Pegangan dalaman; belum ditetapkan staf',timelineHint:'Klik petak kosong untuk tempahan, klik tempahan untuk butiran. Garis putus ialah pegangan dalaman. Belum menyokong seret atau sejarah pindah mengikut masa.',emptyCell:'Tempahan baharu',close:'Tutup',apply:'Simpan perubahan',financialNote:'Rekod ujian sahaja. Tiada caj, pulangan atau mesej OTA sebenar.',roomLocked:'Bilik dikunci',export:'Eksport tempahan ujian CSV',unassigned:'Belum ditetapkan'}
+zh:{sync_review:'请重新试运行，核对差异后再切换。',secret_required:'请填写 Client Secret',not_configured:'还没有保存 SmartOrder 设置',sync_running:'正在同步，请稍后再试',integration_key_missing:'服务器缺少加密密钥文件，无法保存密钥',integration_key_mismatch:'服务器密钥文件变了，请重新填写 Client Secret',sync_user_inactive:'保存设置的管理员账号已停用，请重新保存',external_locked:'这张单来自 SmartOrder：改期、改价、改房型、取消请在 SmartOrder 操作',external_room_type:'SmartOrder 的订单只能换到同一房型的房间',sync_enabled:'请先关掉自动同步并保存，再转为本地订单',room_type_scope:'你的角色只能操作指定房型，这个操作涉及其他房型',import_undo_unavailable:'这次导入之后已经有其他操作，不能再整批撤销',import_sequence:'导入批次顺序不对，请重新选择文件导入',invoice_disabled:'请先在“发票设置”里开启发票并填写开票方名称',invoice_exists:'这张订单已有有效发票；如需重开，请先作废原发票',invoice_seller:'开启发票时必须填写开票方名称',tourism_country:'已开启旅游税：请先在订单里填写客人国籍再办理入住',cleaning_note:'前台设置已开启"脏 / 净房备注"，请在原因 / 备注里填写说明',dirty_room:'这是脏房，请先转为净房再办理入住（前台设置已开启"脏房不允许办理入住"）',enterpriseDetail:'企业客户详情',corporate:'企业储值',roomBusy:'占用',cancelSelectAll:'选择全部房间',cancelPicked:'已选',cancelTotal:'取消金额',cancelPickRoom:'请至少选择一间要取消的房间',calendar:'多日房态',details:'订单详情',nightly:'每晚房费（MYR）',source:'订单来源',notes:'运营备注',direct:'直接预订',walkin:'现场散客',booking:'Booking.com',airbnb:'Airbnb',agoda:'Agoda',other:'其他',due:'还需付款（负数为应退）',charge:'订单金额',paid:'已付金额',deposit:'押金余额',edit:'修改 / 续住',payment:'记录收款',refund:'记录退款',deposit_in:'收押金',deposit_out:'退押金',kind:'记录类型',amount:'金额（MYR）',method:'收付方式',cash:'现金',bank:'银行转账',card:'银行卡',ota:'OTA代收',record:'保存记录',transactions:'收付记录',cancelled:'已取消',cancel:'取消订单',reason:'取消原因',finalCharge:'取消后最终住宿费用（MYR）',cancelNote:'取消释放库存，不会自动退款。收退款须单独记录；最终费用按已确认政策填写。',locked:'房间已锁定，先解锁再换房。',lock:'锁定 / 解锁房间',lockedLabel:'已锁定',amountError:'请输入有效金额，最多两位小数。',refundError:'退款或退押金超过现有余额。',balance:'请先处理房费余额、超收退款和押金，再退房。',provisional:'内部预留，尚未人工分配',timelineHint:'点击空格建单，点击订单查看详情。虚线为内部预留；尚无拖拽和历史换床时间段视图。',emptyCell:'新建预订',close:'关闭',apply:'保存修改',financialNote:'仅记录测试收付，不扣款、不退款、不向OTA发送信息。',roomLocked:'已锁定房间',export:'导出测试订单CSV',unassigned:'未分配',dateError:'请核对实际操作日期及住宿区间。'},
+en:{sync_review:'Repeat the trial and resolve differences before conversion.',secret_required:'Enter the client secret',not_configured:'SmartOrder sync is not set up yet',sync_running:'A sync is already running; try again shortly',integration_key_missing:'The server has no encryption key file, so the secret cannot be stored',integration_key_mismatch:'The server key changed; enter the client secret again',sync_user_inactive:'The administrator who saved the settings is inactive; save them again',external_locked:'This stay comes from SmartOrder: change dates, price, room type or cancel it in SmartOrder.',external_room_type:'SmartOrder stays can only move to a room of the same type.',room_type_scope:'Your role is limited to certain room types, and this change touches another one.',import_undo_unavailable:'Something else has changed since this import, so it can no longer be undone as a whole.',import_sequence:'Import parts arrived out of order. Choose the file and import again.',invoice_disabled:'Turn on invoicing and enter the seller name in Invoice settings first.',invoice_exists:'This booking already has a valid invoice. Void it before issuing a new one.',invoice_seller:'Enter the seller name to turn on invoicing.',tourism_country:'Tourism tax is on: enter the guest nationality before check-in.',cleaning_note:'A note is required when changing clean status (front-desk rule is on).',dirty_room:'This room is dirty. Mark it clean before check-in (front-desk rule is on).',enterpriseDetail:'Corporate client',corporate:'Corporate stored value',roomBusy:'Occupied',cancelSelectAll:'Select all rooms',cancelPicked:'Selected',cancelTotal:'Cancelled amount',cancelPickRoom:'Select at least one room to cancel',calendar:'Reservation calendar',details:'Reservation details',nightly:'Nightly room rate (MYR)',source:'Booking source',notes:'Operations notes',direct:'Direct',walkin:'Walk-in',booking:'Booking.com',airbnb:'Airbnb',agoda:'Agoda',other:'Other',due:'Due / negative means refund owed',charge:'Accommodation charge',paid:'Net room payments',deposit:'Deposit held',edit:'Edit / extend stay',payment:'Record payment',refund:'Record refund',deposit_in:'Receive deposit',deposit_out:'Return deposit',kind:'Record type',amount:'Amount (MYR)',method:'Payment method',cash:'Cash',bank:'Bank transfer',card:'Card',ota:'Collected by OTA',record:'Save record',transactions:'Payment records',cancelled:'Cancelled',cancel:'Cancel reservation',reason:'Cancellation reason',finalCharge:'Final accommodation charge after cancellation (MYR)',cancelNote:'Cancellation releases inventory but does not refund money. Record refunds separately; use the agreed cancellation policy.',locked:'Room locked. Unlock before moving.',lock:'Lock / unlock room',lockedLabel:'Locked',amountError:'Enter a valid amount with up to two decimals.',refundError:'Refund exceeds available paid or deposit balance.',balance:'Resolve room balance, refunds and deposit before checkout.',provisional:'Internal hold; not assigned by staff',timelineHint:'Click a free cell to reserve; click a booking for details. Dashed cells are internal holds. No drag-and-drop or historical room-move segments yet.',emptyCell:'New reservation',close:'Close',apply:'Save changes',financialNote:'Test records only. No real charge, refund or OTA messages.',roomLocked:'Room locked',export:'Export test reservations CSV',unassigned:'Unassigned'},
+ms:{sync_review:'Ulangi percubaan dan selesaikan perbezaan sebelum penukaran.',secret_required:'Masukkan rahsia klien',not_configured:'Segerak SmartOrder belum ditetapkan',sync_running:'Segerak sedang berjalan',integration_key_missing:'Pelayan tiada fail kunci',integration_key_mismatch:'Kunci pelayan berubah; masukkan semula rahsia',sync_user_inactive:'Pentadbir tidak aktif; simpan semula',external_locked:'Penginapan dari SmartOrder: tukar tarikh, harga atau batal di SmartOrder.',external_room_type:'Hanya boleh tukar ke bilik jenis yang sama.',room_type_scope:'Peranan anda terhad kepada jenis bilik tertentu.',import_undo_unavailable:'Import ini tidak boleh dibatalkan lagi.',import_sequence:'Turutan import salah.',invoice_disabled:'Aktifkan invois dan isi nama penjual dalam Tetapan invois dahulu.',invoice_exists:'Tempahan ini sudah ada invois sah. Batalkan dahulu sebelum mengeluarkan semula.',invoice_seller:'Isi nama penjual untuk mengaktifkan invois.',tourism_country:'Cukai pelancongan aktif: isi kewarganegaraan tetamu dahulu.',cleaning_note:'Nota diperlukan untuk tukar status bersih.',dirty_room:'Bilik ini kotor. Bersihkan dahulu sebelum daftar masuk.',enterpriseDetail:'Pelanggan korporat',corporate:'Simpanan korporat',roomBusy:'Diduduki',cancelSelectAll:'Pilih semua bilik',cancelPicked:'Dipilih',cancelTotal:'Jumlah dibatalkan',cancelPickRoom:'Pilih sekurang-kurangnya satu bilik untuk dibatalkan',calendar:'Kalendar tempahan',details:'Butiran tempahan',nightly:'Kadar semalam (MYR)',source:'Sumber tempahan',notes:'Nota operasi',direct:'Terus',walkin:'Walk-in',booking:'Booking.com',airbnb:'Airbnb',agoda:'Agoda',other:'Lain-lain',due:'Baki / negatif bermakna perlu pulangan',charge:'Caj penginapan',paid:'Bayaran bersih',deposit:'Deposit dipegang',edit:'Edit / lanjut penginapan',payment:'Rekod bayaran',refund:'Rekod pulangan',deposit_in:'Terima deposit',deposit_out:'Pulangkan deposit',kind:'Jenis rekod',amount:'Amaun (MYR)',method:'Kaedah bayaran',cash:'Tunai',bank:'Pindahan bank',card:'Kad',ota:'Dikutip OTA',record:'Simpan rekod',transactions:'Rekod bayaran',cancelled:'Dibatalkan',cancel:'Batalkan tempahan',reason:'Sebab pembatalan',finalCharge:'Caj akhir selepas pembatalan (MYR)',cancelNote:'Pembatalan melepaskan inventori, bukan memulangkan wang. Rekod pulangan secara berasingan mengikut polisi.',locked:'Bilik dikunci. Buka kunci sebelum pindah.',lock:'Kunci / buka kunci bilik',lockedLabel:'Dikunci',amountError:'Masukkan amaun sah dengan maksimum dua perpuluhan.',refundError:'Pulangan melebihi baki bayaran atau deposit.',balance:'Selesaikan baki, pulangan dan deposit sebelum daftar keluar.',provisional:'Pegangan dalaman; belum ditetapkan staf',timelineHint:'Klik petak kosong untuk tempahan, klik tempahan untuk butiran. Garis putus ialah pegangan dalaman. Belum menyokong seret atau sejarah pindah mengikut masa.',emptyCell:'Tempahan baharu',close:'Tutup',apply:'Simpan perubahan',financialNote:'Rekod ujian sahaja. Tiada caj, pulangan atau mesej OTA sebenar.',roomLocked:'Bilik dikunci',export:'Eksport tempahan ujian CSV',unassigned:'Belum ditetapkan'}
 };
 for(const language of Object.keys(more)) Object.assign(words[language],more[language],operationsDisplayWords[language]);
 const backend=new Backend();
 let writing=false, pendingMutation=null;
+let deskSessionChannel,sessionChangedWhileWriting=false;
+function watchDeskSession(){
+  // Only a change signal travels between tabs. Each tab must sign in for
+  // itself. The server still verifies the actor when this API is absent.
+  if(!window.BroadcastChannel)return;
+  try{
+    deskSessionChannel=new window.BroadcastChannel('jovian.desk.session');
+    deskSessionChannel.onmessage=event=>{
+      if(event.data!=='changed'||!backend.user)return;
+      if(writing)sessionChangedWhileWriting=true;
+      else endDeskSession();
+    };
+  }catch{}
+}
+function notifyDeskSession(){
+  try{deskSessionChannel?.postMessage('changed');}catch{}
+}
+// Keep only the opaque idempotency key and its property revision in this
+// browser tab. Never persist a command, guest, amount or authentication data.
+const deskReceiptNotices=new Map(),deskPendingByActor=new Map();
+const receiptSlot=user=>'jovian.desk.pending.'+user.id;
+function deskPending(user){
+  if(!user?.id)return new Map();
+  if(!deskPendingByActor.has(user.id)){
+    const map=new Map();
+    try{
+      const raw=JSON.parse(window.sessionStorage.getItem(receiptSlot(user)));
+      // Older tabs have a single pending store, newer ones can have several.
+      for(const entry of Array.isArray(raw)?raw:[raw]){
+        if(entry&&/^[a-f0-9-]{36}$/i.test(entry.key)&&typeof entry.propertyId==='string'&&
+          /^[a-z0-9_-]{1,100}$/i.test(entry.propertyId)&&Number.isSafeInteger(entry.revision)&&entry.revision>=0)
+          map.set(entry.propertyId,entry);
+      }
+    }catch{}
+    deskPendingByActor.set(user.id,map);
+  }
+  return deskPendingByActor.get(user.id);
+}
+function recordDeskWrite(user,pid,entry){
+  const map=deskPending(user);
+  if(entry)map.set(pid,{key:entry.key,propertyId:pid,revision:entry.revision});
+  else map.delete(pid);
+  try{
+    if(map.size)window.sessionStorage.setItem(receiptSlot(user),JSON.stringify([...map.values()]));
+    else window.sessionStorage.removeItem(receiptSlot(user));
+  }catch{} // In-memory protection remains when tab storage is unavailable.
+}
+function showDeskReceipt(){
+  $('[data-desk-receipt]')?.remove();
+  const notice=deskReceiptNotices.get(propertyId);
+  if(!notice||notice.userId!==backend.user?.id||notice.propertyId!==propertyId||deskReadFailed)return;
+  const el=document.createElement('p');
+  el.className='panel';el.setAttribute('role','status');
+  el.dataset.deskReceipt=notice.saved?'saved':'missing';
+  el.textContent=notice.saved?
+    rateLabel('上次操作已保存，已刷新记录。请勿重复提交。','Previous action saved. Records refreshed. Do not submit it again.','Tindakan terdahulu telah disimpan. Rekod dikemas kini. Jangan hantar semula.'):
+    rateLabel('暂未查到上次操作的回执。核对最新记录后再操作。','No receipt found yet. Review the latest records before continuing.','Resit belum ditemui. Semak rekod terkini sebelum meneruskan.');
+  $('#message').after(el);
+}
 let calendarInteractions,communications,selfCheckinUI;
 function leaveDialogs(){if(communications?.isBusy()||selfCheckinUI?.isBusy())return false;return (selfCheckinUI?.leave()??true)&&(communications?.leave()??true);}
 const key = 'cohub-pms-demo-v1';
@@ -67,7 +127,7 @@ const calendarSchemes=['status','channel','statusOnly','channelOnly'];
 const displayStatuses=['confirmed','checked_in','maintenance','out_of_service','hold'];
 const statusPalette=['default','aqua','green','peach','violet','red','slate'];
 let displayPrice=false,calendarScheme='status',calendarTone='light',dailyGroup='product',showOccupant=false;
-let calendarColors={},lastDisplayKey='';
+let calendarColors={},lastDisplayKey='',defaultRoomView='calendar';
 function displayKey(){return 'jovian.calendar.v2.'+JSON.stringify([backend.user?.id||'local',propertyId]);}
 function loadCalendarDisplay(){
   const key=displayKey();
@@ -79,6 +139,7 @@ function loadCalendarDisplay(){
     saved=JSON.parse(localStorage.getItem(key))||{};
   }catch{}
   const validGroup=value=>['product','room','group'].includes(value)?value:'product';
+  defaultRoomView=saved.defaultView==='dailyStays'?'dailyStays':'calendar';
   calendarGroup=validGroup(saved.group);dailyGroup=validGroup(saved.dailyGroup);
   calendarSpan=[7,14,30].includes(saved.span)?saved.span:30;
   calendarScheme=[saved.scheme,legacyScheme,'status'].find(s=>calendarSchemes.includes(s));
@@ -98,6 +159,7 @@ function openCalendarDisplay(){
   const flags=[['price',displayPrice,t('showPrice')],['occupants',showOccupant,L('优先显示入住人','Prefer occupant name','Utamakan nama penghuni')],['source',displaySource,t('source')],['balance',displayBalance,t('due')],['availability',displayAvailability,t('dailyAvailable')],['compact',compactRows,t('compactRows')]];
   openUtility('displaySettings',`<form id="display-form" data-calendar-preferences>
     <div class="display-pairs">
+    ${select('defaultView',L('默认视图','Default view','Paparan lalai'),defaultRoomView,[['calendar',t('navCalendar')],['dailyStays',t('singleDay')]])}
     ${select('group',L('日历排序','Calendar order','Susunan kalendar'),calendarGroup,grouping)}
     ${select('dailyGroup',L('单日排序','Day view order','Susunan harian'),dailyGroup,grouping)}
     ${select('scheme',t('colourScheme'),calendarScheme,calendarSchemes.map(v=>[v,t('scheme_'+v)]))}
@@ -124,14 +186,14 @@ function openCalendarDisplay(){
   form.onsubmit=e=>{
     e.preventDefault();
     if(key!==displayKey())return $('#utility-dialog').close();
-    const next={span:Number(f.span.value),group:f.group.value,dailyGroup:f.dailyGroup.value,scheme:f.scheme.value,tone:f.tone.value,
+    const next={defaultView:f.defaultView.value,span:Number(f.span.value),group:f.group.value,dailyGroup:f.dailyGroup.value,scheme:f.scheme.value,tone:f.tone.value,
       colors:Object.fromEntries(displayStatuses.map(k=>[k,f['color-'+k].value])),
       ...Object.fromEntries(flags.map(([name])=>[name,f[name].checked]))};
     try{localStorage.setItem(key,JSON.stringify(next));}catch{$('#utility-error').textContent=t('storage');return;}
     lastDisplayKey='';loadCalendarDisplay();
     $('#utility-dialog').close();
     const daily=view==='dailyStays'&&$('[data-daily-query]');
-    if(daily)daily.requestSubmit();else render();
+    if(daily){renderNavigation();daily.requestSubmit();}else render();
   };
 }
 let boardQuery=null,boardPage=0;
@@ -139,6 +201,9 @@ let calendarSpan=30, calendarProduct='all', calendarGender='all', calendarRoomTy
 const $ = s => document.querySelector(s);
 const t = k => words[lang][k] || k;
 const distributionScreen = {};
+// Distribution drafts have a separate revision per operator and property.
+// A remount in this tab must not read an older draft while its save is in flight.
+const distributionWrites = new Map();
 const distributionViews = ['bookingEngineSetup','bookingPayments','icalWorkspace'];
 for(const [locale, labels] of Object.entries(distributionWords)){
   for(const key of distributionViews)words[locale][key]=labels[key];
@@ -146,15 +211,29 @@ for(const [locale, labels] of Object.entries(distributionWords)){
 function renderDistribution(){
   $('#content').innerHTML='<div class="distribution-workspace"></div>';
   const draftUrl = '/api/distribution-draft?' + new URLSearchParams({propertyId});
+  const root = $('.distribution-workspace');
+  const actor = backend.user;
+  const key = JSON.stringify([actor?.id, propertyId]);
   const csrf = backend.csrf;
   const remote = backend.shared ? {
-    load: () => backend.request(draftUrl),
-    save: (revision, draft) => backend.request(draftUrl, {
-      method:'POST', headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
-      body:JSON.stringify({revision,draft}),
-    }),
+    async load() {
+      const pending = distributionWrites.get(key);
+      if (pending) await pending;
+      if (!root.isConnected || backend.user !== actor) throw Error('stale');
+      return backend.request(draftUrl, {cache:'no-store'});
+    },
+    async save(revision, draft) {
+      if (!root.isConnected || backend.user !== actor || distributionWrites.has(key)) throw Error('conflict');
+      const pending = backend.request(draftUrl, {
+        method:'POST', headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
+        body:JSON.stringify({revision,draft}),
+      });
+      distributionWrites.set(key,pending);
+      try { return await pending; }
+      finally { distributionWrites.delete(key); }
+    },
   } : null;
-  mountDistribution($('.distribution-workspace'), {
+  mountDistribution(root, {
     view,state,propertyId,userId:backend.user?.id||'local',editable:can('site_save'),
     storage:remote ? null : localStorage,remote,lang,t,escape,currency,sources:channelSources(state,propertyId),
     openUtility,dialog:$('#utility-dialog'),formError:$('#utility-error'),goView,
@@ -215,15 +294,30 @@ const nextDay = d => new Date(Date.parse(`${d}T00:00:00Z`)+86400000).toISOString
 function errorText(error) { const map = { dirty:'dirtyError', date:'dateError', guest:'guestError', amount:'amountError', refund:'refundError' }; return t(map[error.message] || (words[lang][error.message] ? error.message : 'conflict')); }
 // Role changes need not increment a property revision. Only the latest
 // snapshot requested by this login may update the shared desk.
-let deskRead=0,deskReadFailed=false;
+let deskRead=0,deskReadFailed=false,noticeCount=null;
+const openRateReviews=new WeakMap();
 function accessKey(source,id){
   if(!source?.deskAccess)return null;
   const access=source.deskAccess;
-  return JSON.stringify([id,access.role,access.propertyRoles?.[id],(access.allowedActionsByProperty?.[id]||[]).slice().sort(),
+  return JSON.stringify([id,(access.propertyIds||[]).slice().sort(),access.role,access.propertyRoles?.[id],(access.allowedActionsByProperty?.[id]||[]).slice().sort(),
     source.roomScopeLimited?.includes(id)||false,
     source.roomScopeLimited?.includes(id)?source.roomTypes.filter(t=>t.propertyId===id).map(t=>t.id).sort():null]);
 }
+function deskBillChanged(before,after){
+  const different=read=>JSON.stringify(read(before))!==JSON.stringify(read(after));
+  const changedStay=id=>id&&different(s=>s.orders?.find(o=>o.id===id&&o.propertyId===propertyId));
+  if($('#detail-dialog').open&&changedStay(detailId))return true;
+  if(!$('#utility-dialog').open)return false;
+  const parentId=$('#utility-body [data-bill-parent]')?.dataset.billParent;
+  if(!parentId)return !!changedStay($('#checkout-review')?.dataset.billStay);
+  return different(s=>{
+    const parent=s.reservations?.find(r=>r.id===parentId&&r.propertyId===propertyId);
+    return parent&&[parent,reservationSummary(s,parent,folio).stays];
+  });
+}
 function clearDeskOverlays(){
+  // A keyboard hotel switch doesn't trigger the calendar's outside pointer handler.
+  $('#cell-popover #range-cancel')?.click();
   for(const id of ['utility','order','detail','property']){
     const dialog=$('#'+id+'-dialog');
     if(dialog.open)dialog.close();
@@ -232,35 +326,83 @@ function clearDeskOverlays(){
   $('#detail-body').replaceChildren();
   $('#property-cards').replaceChildren();
   if(composer.isOpen())composer.close();
-  detailId=null;
+  detailId=null;settlePending=null;
   boardQuery=null;boardPage=0;resetHk();resetMealDesk();resetListFilters('all');
 }
 function showReadFailure(){
+  $('[data-desk-receipt]')?.remove();
   $('#content').innerHTML=`<section class="panel" role="alert" data-desk-refresh-error>
     <h2>${rateLabel('暂时无法核对门店权限','Unable to verify property access','Akses premis tidak dapat disahkan')}</h2>
     <p>${rateLabel('页面已暂停操作。请检查网络后重新刷新。','Actions are paused. Check the connection and refresh.','Tindakan dijeda. Semak sambungan dan muat semula.')}</p>
     <button class="primary" type="button" data-desk-retry>${t('refresh')}</button></section>`;
   $('[data-desk-retry]').onclick=()=>$('#refresh').click();
+  if(deskPending(backend.user).size){
+    $('[data-desk-refresh-error] h2').textContent=rateLabel('请先核对上次操作','Check the previous action','Semak tindakan terdahulu');
+    $('[data-desk-refresh-error] p').textContent=rateLabel('网络中断，暂时无法确认保存结果。请刷新核对回执，不要重复收款。','The save result could not be confirmed. Refresh to check the receipt. Do not collect again.','Simpanan belum disahkan. Muat semula untuk menyemak resit. Jangan kutip lagi.');
+  }
+  $('#refresh').hidden=!backend.user;
+  $('#logout').hidden=!backend.user;
   $('#nav').replaceChildren();$('#global-nav').replaceChildren();
   for(const id of ['new','guest-messages','self-checkin'])$('#'+id).disabled=true;
   if($('#staff-context'))$('#staff-context').textContent='';
 }
-async function refreshShared(){
+// A successful write can refresh its own form. If the clerk switched tabs,
+// reopened a stay or returned to a parent, that replacement form was built
+// against the old balance and must follow the normal stale-bill protection.
+function activeBillPanel(){
+  return $('#utility-dialog[open] [data-bill-parent],#utility-dialog[open] #checkout-review')||
+    $('#detail-dialog[open] #detail-panel');
+}
+async function refreshShared({writtenPanel}={}){
   const seq=++deskRead,user=backend.user;
   const active=()=>seq===deskRead&&backend.user===user;
+  const pending=writing?[]:[...deskPending(user).values()];
   let fresh;
   try{
-    fresh=await backend.state();
+    // Publish nothing from a read superseded by a newer desk or login.
+    const checked=[];
+    for(const entry of pending){
+      fresh=await backend.request('/api/state',{cache:'no-store',headers:{
+        'X-Jovian-Receipt':entry.key,'X-Jovian-Property':entry.propertyId
+      }});
+      if(!active())return false;
+      checked.push({entry,reply:fresh.commandReceipt});
+      delete fresh.commandReceipt;
+    }
+    fresh??=await backend.state();
     if(!active())return false;
     if(!fresh.properties.length&&!(fresh.noPropertyYet&&(fresh.deskAccess?.role??user?.role)==='admin'))throw new Error('emptyAccess');
+    for(const {entry,reply} of checked){
+      const revision=fresh.revisions?.[entry.propertyId];
+      if(revision===undefined)continue;
+      if(typeof reply?.saved!=='boolean'||reply.saved&&
+          (!Number.isSafeInteger(reply.revision)||reply.revision>revision))throw Error('uncertain');
+    }
+    for(const {entry,reply} of checked){
+      const pid=entry.propertyId,revision=fresh.revisions?.[pid];
+      if(revision===undefined){deskReceiptNotices.delete(pid);continue;}
+      const retryKey=!reply.saved&&revision===entry.revision?entry.key:null;
+      deskReceiptNotices.set(pid,{userId:user.id,propertyId:pid,saved:reply.saved,retryKey});
+      if(!retryKey)recordDeskWrite(user,pid,null);
+    }
+    if(!writing)pendingMutation=null;
   }catch(error){
     if(!active())return false;
+    if(error.status===401)endDeskSession();
     throw error;
   }
   const previous=accessKey(state,propertyId);
-  if(previous&&previous!==accessKey(fresh,propertyId)){
+  const accessChanged=previous&&previous!==accessKey(fresh,propertyId);
+  const rateGrid=view==='rates'&&previous&&!accessChanged?readRateGrid($('#content')):null;
+  // A conflict also refreshes while writing. Do not attach the new revision
+  // to an old payment, transfer or check-out form.
+  const billChanged=writtenPanel!==activeBillPanel()&&deskBillChanged(state,fresh);
+  if(accessChanged){
     clearDeskOverlays();
+    rateHistoryFilter={};
     if(!fresh.properties.some(p=>p.id===propertyId))view='home';
+  }else if(billChanged){
+    clearDeskOverlays();
   }
   state=fresh;
   deskReadFailed=false;
@@ -273,11 +415,16 @@ async function refreshShared(){
   // access failure: throwing here would leave the administrator unable to reach the
   // control that creates the first property.
   if(!state.properties.length){
-    propertyId=null;
+    setDeskProperty(null);
     if(state.noPropertyYet&&backend.user&&backend.user.role==='admin'){view='resourcesSettings';}
     else throw new Error('emptyAccess');
-  }else if(!state.properties.some(p=>p.id===propertyId))propertyId=state.properties[0]?.id;
+  }else if(!state.properties.some(p=>p.id===propertyId))setDeskProperty(state.properties[0].id);
   render();
+  if(rateGrid&&view==='rates')restoreRateGrid($('#content'),rateGrid);
+  // A notice can refresh the calendar without closing the open price draft.
+  // Never leave its earlier amounts confirmed against a newer shop revision.
+  openRateReviews.get($('#rate-bulk-form'))?.();
+  if(billChanged)$('#message').textContent=t('stale_revision');
   return true;
 }
 // Shared mode returns one merged state for every authorized property, so business-day data is per property.
@@ -300,7 +447,7 @@ async function commit(command) {
   if(deskReadFailed)throw new Error('connection');
   if(writing)throw new Error('busy');
   if(backend.shared)deskRead++;
-  writing=true;let savedResult;
+  writing=true;let savedResult,attempt,retrying=false;
   try{
     if(backend.shared){
       if(!backend.user)throw new Error('login_required');
@@ -308,15 +455,36 @@ async function commit(command) {
       // An explicit date in the command wins; the work date is only a default.
       const payload={propertyId,date:businessDate(),...command}, fingerprint=JSON.stringify(payload);
       if(pendingMutation&&pendingMutation.fingerprint!==fingerprint)throw new Error('uncertain');
-      pendingMutation??={key:crypto.randomUUID(),revision:state.revisions[propertyId],fingerprint};
+      const user=backend.user;
+      const previous=deskReceiptNotices.get(propertyId);
+      const writtenPanel=activeBillPanel();
+      const tracked=['shift_handover','cash_variance_approve','payment','payment_reservation','undo_reservation_payment','transfer_folio_credit',
+        'settle','settle_bill','settle_split','settle_unsplit','settle_undo','settle_reservation','reopen_folio',
+        'checkout','checkin','undo_checkout','undo_checkin','create','create_reservation','create_hourly',
+        'assign','edit','cancel','restore_cancel','tourism_tax_set','rates_bulk_update','ar_post','ar_write_off',
+        'ar_undo_write_off','ar_transfer','item_charge','quick_entry','cash_note','cash_note_void','invoice_issue',
+        'invoice_void','corporate_topup','corporate_topup_refund','import_batch','import_rollback'].includes(command.type)||
+        command.type==='booking_request_decision'&&command.decision==='accept';
+      const recovered=tracked&&previous?.userId===user.id&&deskPending(user).get(propertyId)?.revision===state.revisions[propertyId]
+        ?previous.retryKey:null;
+      pendingMutation??={key:recovered||crypto.randomUUID(),revision:state.revisions[propertyId],fingerprint,
+        userId:user.id,propertyId,tracked};
+      attempt=pendingMutation;
+      if(tracked)recordDeskWrite(user,propertyId,attempt);
       const {key,revision}=pendingMutation;
       let result;
       try{result=await backend.execute(payload,revision,key);}
       catch(e){
-        if(e instanceof TypeError)result=await backend.execute(payload,revision,key);
-        else{if(e.status)pendingMutation=null;throw e;}
+        if(e instanceof TypeError){retrying=true;result=await backend.execute(payload,revision,key);}
+        else throw e;
       }
-      savedResult=result;await refreshShared();pendingMutation=null;
+      savedResult=result;
+      if(!await refreshShared({writtenPanel}))throw Error('uncertain');
+      if(tracked){
+        recordDeskWrite(user,attempt.propertyId,null);
+        deskReceiptNotices.delete(attempt.propertyId);
+      }
+      pendingMutation=null;showDeskReceipt();
     }else{
       const commandId=crypto.randomUUID();const updated=apply(state,{propertyId,id:commandId,at:new Date().toISOString(),date:businessDate(),...command});savedResult={id:commandId};
       try{localStorage.setItem(key,JSON.stringify(updated));}catch{throw new Error('storage');}
@@ -324,11 +492,31 @@ async function commit(command) {
     }
     successFlash();queueDepartureCleaning(command,savedResult);return savedResult;
   }catch(e){
-    if(e.status)pendingMutation=null;
-    if(backend.shared && e.message==='stale_revision')await refreshShared();
-    if(e.status===401){backend.user=null;showLogin();}
+    const lostLogin=e.status===401||e.status===403&&e.message==='csrf';
+    // A failed retry does not negate a first attempt whose response was lost.
+    const unclear=retrying||!!savedResult||!e.status||e.status>=500||e.status===408||e.message==='idempotency_mismatch';
+    const uncertain=attempt?.tracked&&unclear;
+    if(attempt?.tracked&&!uncertain&&!deskReceiptNotices.get(attempt.propertyId)?.retryKey)
+      recordDeskWrite({id:attempt.userId},attempt.propertyId,null);
+    if(e.status||attempt?.tracked)pendingMutation=null;
+    if(lostLogin){
+      if(backend.user)endDeskSession();
+      throw Error(uncertain?'uncertain':'login_required');
+    }
+    if(uncertain){
+      deskReadFailed=true;clearDeskOverlays();showReadFailure();
+      throw Error('uncertain');
+    }
+    if(backend.shared&&['stale_revision','member_stale','forbidden','room_type_scope'].includes(e.message))await refreshShared();
     throw e;
-  }finally{writing=false;if($('#message').textContent===t('busy'))successFlash();}
+  }finally{
+    writing=false;
+    if(sessionChangedWhileWriting){
+      sessionChangedWhileWriting=false;
+      if(backend.user)endDeskSession();
+    }
+    if($('#message').textContent===t('busy'))clearFlash();
+  }
 }
 
 function roomAllocation(o){
@@ -342,7 +530,7 @@ function roomAllocation(o){
   return `<section class="calendar-allocation" data-stay-allocation>
     <h3>${title}</h3>
     <label>${t('roomTypes')}<select disabled><option>${escape(roomType)}</option></select></label>
-    ${moving?`<label>${L('换房起始夜','Move from','Mula pindah')}
+    ${moving?`<label>${o.hourly?L('使用日期','Usage date','Tarikh penggunaan'):L('换房起始夜','Move from','Mula pindah')}
       <input id="detail-move-from" type="date" min="${o.start}" max="${fixed?o.start:end}" value="${first}" required ${fixed?'readonly':''}></label>`:''}
     <label>${L('房间 / 床位','Room or bed','Bilik atau katil')}
       <select id="detail-resource" aria-describedby="allocation-state"></select></label>
@@ -350,7 +538,7 @@ function roomAllocation(o){
       <input id="detail-move-reason" required maxlength="200"></label>`:''}
     <button type="button" class="primary" id="detail-assign">${moving?L('确认换房','Confirm move','Sahkan pindahan'):L('确认排房','Assign','Tetapkan')}</button>
     <label class="check-label"><input type="checkbox" id="toggle-lock" ${o.locked?'checked':''} ${can('lock')&&moving?'':'disabled'}>${t('lockStay')}</label>
-    <p id="allocation-state" role="status" class="muted"></p>
+    <p id="allocation-state" role="status" tabindex="-1" class="muted"></p>
   </section>`;
 }
 function bindRoomAllocation(o,act){
@@ -359,7 +547,8 @@ function bindRoomAllocation(o,act){
   const L=rateLabel,select=$('#detail-resource'),date=$('#detail-move-from'),reason=$('#detail-move-reason');
   const submit=$('#detail-assign'),info=$('#allocation-state'),pid=propertyId;
   const issues={
-    current:L('当前房间','Current assignment','Penempatan semasa'),
+    current:o.roomSegments?.length>1?L('末段已排房','Final assigned room','Bilik terakhir yang ditetapkan'):
+      L('当前房间','Current assignment','Penempatan semasa'),
     occupied:t('roomBusy'),dirty:t('dirty'),blocked:L('关房','Blocked','Ditutup'),
     review:L('需核对库存','Check availability','Semak ketersediaan'),
     scope:L('没有排房权限。','No permission to assign rooms.','Tiada kebenaran untuk menetapkan bilik.'),
@@ -387,7 +576,7 @@ function bindRoomAllocation(o,act){
     if(date)date.disabled=stale||!can('assign')||!!live.locked;
     if(reason)reason.disabled=unavailable;
     info.textContent=issue?issues[issue]:count?
-      `${from} → ${o.end} · ${L('可选房间 / 床位','Available rooms or beds','Bilik atau katil tersedia')} ${count}`:
+      `${o.hourly?stayPeriod(o):from+' → '+o.end} · ${L('可选房间 / 床位','Available rooms or beds','Bilik atau katil tersedia')} ${count}`:
       L('该时段没有其他可选房间或床位。','No other room or bed is available for this period.','Tiada bilik atau katil lain tersedia untuk tempoh ini.');
     return target;
   }
@@ -567,7 +756,7 @@ function bundleRows(){
   const rooms=state.physicalRooms.filter(r=>r.propertyId===propertyId);
   return (state.roomTypes||[]).filter(r=>r.propertyId===propertyId&&r.productId==='suite'&&!r.archived).map(type=>{
     const unit=state.resources.find(x=>x.propertyId===propertyId&&x.roomTypeId===type.id&&x.productId==='suite'&&!x.archived);
-    const plan=(state.ratePlans||[]).find(p=>p.propertyId===propertyId&&p.code===type.defaultRatePlanCode);
+    const plan=activeDefaultPlan(state,propertyId,type);
     const week=plan?(Array.isArray(plan.weekdayAmounts)&&plan.weekdayAmounts.length===7?plan.weekdayAmounts:Number.isSafeInteger(plan.defaultAmount)?Array(7).fill(plan.defaultAmount):null):null;
     return {type,unit,week,rooms:(unit?.componentRoomIds||[]).map(id=>rooms.find(r=>r.id===id)?.label||id)};
   });
@@ -604,6 +793,34 @@ function openBundleBooking(){
 }
 // 报表中心 · 我的收藏: star the reports you use; they are listed first. Kept per browser.
 function reportFavorites(){try{return JSON.parse(localStorage.getItem('jovian.reportFavorites')||'[]');}catch{return [];}}
+// The live form owns its filter values. Never persist searches or cache rows.
+// Only restore in the same session, property, access scope and business day.
+const rateQueryContext=new WeakMap();
+function renderParityWorkspace(date){
+  const old=$('[data-parity-query]');
+  const key=JSON.stringify([backend.user?.id,propertyId,accessKey(state,propertyId),date]);
+  const prior=old?.elements.kind.value==='rateHistory'&&rateQueryContext.get(old)===key
+    ?new FormData(old):null;
+  $('#content').innerHTML=parityWorkspacePage({state,propertyId,lang,date,escape,t,kind:prior?'rateHistory':undefined});
+  const form=$('[data-parity-query]');
+  rateQueryContext.set(form,key);
+  if(prior){
+    syncReportControls(form); // Install the property-specific plan selector first.
+    for(const [name,value] of prior){
+      const field=form.elements.namedItem(name);
+      if(!field||field.disabled||name==='kind')continue;
+      if(value&&field.options&&![...field.options].some(o=>o.value===value)){
+        // An archived room must not silently turn a filtered export into all rooms.
+        const option=document.createElement('option');
+        option.value=value;option.dataset.rateFilterUnavailable='';
+        option.textContent=rateLabel('原筛选项已不可用，请重选','Filter unavailable, select again','Penapis tidak tersedia, pilih semula');
+        field.append(option);
+      }
+      field.value=value;
+    }
+  }
+  decorateReportFavorites();
+}
 function decorateReportFavorites(){
   const sel=$('[data-parity-query] select[name=kind]');if(!sel)return;
   const favs=reportFavorites().filter(k=>sel.querySelector(`option[value="${k}"]`));
@@ -633,12 +850,13 @@ function renderMealDesk(){
   const orders=new Map(state.orders.filter(o=>o.propertyId===propertyId).map(o=>[o.id,o]));
   const rooms=new Map(state.resources.filter(r=>r.propertyId===propertyId).map(r=>[r.id,r.label]));
   const history=(state.operationsHistory||[]).filter(r=>r.propertyId===propertyId&&orders.has(r.orderId));
-  const meals=new Map(),sources=new Map(),reversed=new Set(),used=new Map();
+  const meals=new Map(),sources=new Map(),reversed=new Set(),used=new Map(),included=new Set();
   for(const r of history){
     if(r.type==='meal_grant'){
       const source=orders.get(r.orderId).source;
       if(source)sources.set(source,t(source));
       meals.set(r.mealId,r.name);
+      if(r.planIncluded)included.add(r.id);
     }else if(r.type==='meal_redeem'){
       if(!used.has(r.entitlementId))used.set(r.entitlementId,[]);
       used.get(r.entitlementId).push(r);
@@ -648,6 +866,8 @@ function renderMealDesk(){
     full:L('已全部核销','Fully redeemed','Ditebus sepenuhnya')};
   const datesOk=isDate(f.from)&&isDate(f.to)&&f.from<=f.to&&Date.parse(f.to)-Date.parse(f.from)<=365*86400000;
   const rows=datesOk?parityReport(state,{...f,propertyId,kind:summary?'mealSummary':'mealRedemption'}).rows:[];
+  // Report exports only contain display columns. Match back to this property's grant.
+  if(!summary)for(const row of rows)row.planIncluded=included.has(row.id);
   const tab=(key,label)=>`<button type="button" role="tab" data-meal-tab="${key}" aria-selected="${mealTab===key}">${label}</button>`;
   const select=(name,label,items,all='')=>{
     const option=([k,v])=>`<option value="${escape(k)}"${f[name]===k?' selected':''}>${escape(v)}</option>`;
@@ -663,7 +883,8 @@ function renderMealDesk(){
   function actions(e,o){
     const links=[];
     if(o.status!=='cancelled'&&!isBoxed(o)&&e.remaining>0&&can('checkin')){
-      if(e.usageDate===today)links.push(`<button type="button" data-meal-redeem="${escape(e.id)}">${L('核销','Redeem','Tebus')}</button>`);
+      if(outsidePlanStay(e,o))links.push(`<small data-meal-outside>${L('已不在住宿日期内','Outside current stay','Di luar tarikh penginapan')}</small>`);
+      else if(e.usageDate===today)links.push(`<button type="button" data-meal-redeem="${escape(e.id)}">${L('核销','Redeem','Tebus')}</button>`);
       else links.push(`<small>${L('仅限使用当天','Usage day only','Hari guna sahaja')}</small>`);
     }
     if(mealManager())for(const event of used.get(e.id)||[]){
@@ -724,11 +945,14 @@ function renderMealDesk(){
   };
 }
 
+function outsidePlanStay(e,order){
+  return e.planIncluded&&(e.usageDate<order.start||e.usageDate>=order.end);
+}
 function openMealAction(e,event){
   const reverse=!!event,L=rateLabel,pid=propertyId;
   if(!e||!(reverse?mealManager():can('checkin')))return;
   const order=state.orders.find(o=>o.propertyId===pid&&o.id===e.orderId);
-  if(!order||!reverse&&(isBoxed(order)||order.status==='cancelled'||!e.remaining||e.usageDate!==localDay(new Date().toISOString())))return;
+  if(!order||!reverse&&(outsidePlanStay(e,order)||isBoxed(order)||order.status==='cancelled'||!e.remaining||e.usageDate!==localDay(new Date().toISOString())))return;
   const id=reverse?'meal-reverse-form':'meal-redeem-form';
   const label=reverse?L('撤销核销','Reverse redemption','Batalkan penebusan'):L('核销餐食','Redeem meal','Tebus hidangan');
   openUtility('mealDesk',`<form id="${id}" data-meal-action>
@@ -760,6 +984,8 @@ function openMealAction(e,event){
 
 const hkTypes=['checkout','stayover','other'],hkStatuses=['open','in_progress','done','cancelled'];
 const hkWritable=()=>can('clean');
+const hkReviewLabel=()=>parityLabel('schedule_review',lang);
+const hkTaskStatus=x=>x.scheduleReview?hkReviewLabel()+' · '+hkStatusLabel(x.status):hkStatusLabel(x.status);
 const hkActive=x=>x.status==='open'||x.status==='in_progress';
 const deskStamp=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kuala_Lumpur',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 let hkStart=null,hkFilter=null;
@@ -780,7 +1006,10 @@ function hkModel(calendar){
   const rooms=hkRooms(),all=new Map(state.resources.filter(x=>x.propertyId===propertyId).map(x=>[x.id,x]));
   const fits=r=>r&&(!f.roomTypeId||r.roomTypeId===f.roomTypeId)&&(!f.resourceId||r.id===f.resourceId);
   const cleaner=(f.assignee||'').trim().toLowerCase();
-  const list=invalid?[]:housekeepingTasks(state,propertyId).filter(x=>
+  const tasks=housekeepingTasks(state,propertyId);
+  const review=tasks.filter(x=>x.scheduleReview&&all.has(x.resourceId)&&!all.get(x.resourceId).archived)
+    .sort((a,b)=>a.date.localeCompare(b.date));
+  const list=invalid?[]:tasks.filter(x=>
     fits(all.get(x.resourceId))&&(!calendar||!all.get(x.resourceId).archived)&&from<=x.date&&x.date<=to&&(!f.status||x.status===f.status)&&
     (!f.type||(x.taskType||'other')===f.type)&&(!cleaner||x.assignee?.toLowerCase().includes(cleaner)))
     .sort((a,b)=>a.date.localeCompare(b.date)||all.get(a.resourceId).label.localeCompare(all.get(b.resourceId).label,undefined,{numeric:true}));
@@ -796,11 +1025,11 @@ function hkModel(calendar){
   const values=list.map(x=>{
     const r=all.get(x.resourceId);
     return {date:x.date,roomTypeId:types.get(r.roomTypeId)||t(r.productId),resourceId:r.label,
-      status:hkStatusLabel(x.status),type:hkTypeLabel(x.taskType),time:'',assignee:x.assignee,approver:'',
+      status:hkTaskStatus(x),type:hkTypeLabel(x.taskType),time:'',assignee:x.assignee,approver:'',
       updated:localDay(x.at)?localDay(x.at)+' '+deskStamp.format(new Date(x.at)):'',
       consumables:(x.consumables||[]).map(c=>c.name+'×'+c.quantity).join('、'),note:x.note};
   });
-  return {calendar,f,from,to,invalid,types,rooms,visible,all,list,days,labels,values};
+  return {calendar,f,from,to,invalid,types,rooms,visible,all,list,days,labels,values,review};
 }
 function hkFilters({calendar,f,labels,rooms,types}){
   const L=rateLabel;
@@ -832,7 +1061,7 @@ function hkGrid({days,list,visible,types}){
       return `<small data-hk-span="${kind}" title="${escape(s.start+' → '+s.end)}">${label}</small>`;
     }).join('');
     const chips=(jobs.get(key)||[]).map(x=>`<button type="button" data-hk-open="${escape(x.taskId)}" class="hk-chip ${escape(x.status)} ${escape(x.taskType||'other')}">
-      ${escape(hkTypeLabel(x.taskType))}<small>${escape(hkStatusLabel(x.status))}${x.assignee?' · '+escape(x.assignee):''}</small></button>`).join('');
+      ${escape(hkTypeLabel(x.taskType))}<small${x.scheduleReview?' class="error" data-hk-review':''}>${escape(hkTaskStatus(x))}${x.assignee?' · '+escape(x.assignee):''}</small></button>`).join('');
     return `<td>${stays}${chips}</td>`;
   };
   return `<div class="table-wrap" tabindex="0"><table class="hk-grid"><thead><tr><th>${L('房间 / 床位','Room / bed','Bilik / katil')}</th>
@@ -846,6 +1075,8 @@ function hkTable({labels,values,list,invalid,all}){
   const actions=x=>{
     if(!hkWritable()||!hkActive(x)||all.get(x.resourceId).archived)return '—';
     const id=escape(x.taskId);
+    if(x.scheduleReview)return `<button type="button" data-hk-set="cancelled" data-task="${id}">${x.assignee?
+      L('取消并解除分配','Cancel and unassign','Batal dan nyahuntuk'):L('取消旧任务','Cancel old task','Batal tugas lama')}</button>`;
     return `<button type="button" data-hk-assign="${id}">${L('分配','Assign','Tugaskan')}</button>
      ${x.status==='open'?`<button type="button" data-hk-set="in_progress" data-task="${id}">${L('开始','Start','Mula')}</button>`:''}
      <button type="button" data-hk-done="${id}">${L('完成','Done','Selesai')}</button>
@@ -860,7 +1091,15 @@ function hkTable({labels,values,list,invalid,all}){
 function renderHkCalendar(){renderHk(true);}
 function renderHkList(){renderHk(false);}
 function renderHk(calendar){
-  const model=hkModel(calendar),{from,to,labels,values,list,invalid}=model,L=rateLabel;
+  const model=hkModel(calendar),{from,to,labels,values,list,invalid,review}=model,L=rateLabel;
+  const firstReview=review[0];
+  const alert=firstReview?`<div role="status" class="hk-summary" data-hk-review-notice>
+    <strong class="error">${hkReviewLabel()} · ${review.length}</strong>
+    <span>${L('请暂停这些任务，核对房号和日期。取消旧任务后，按新排期生成所需清洁任务。',
+      'Pause these tasks. Check the room and date, cancel obsolete tasks and generate the cleaning needed for the new schedule.',
+      'Tangguhkan tugas ini. Semak bilik dan tarikh, batalkan tugas lama dan jana tugas yang perlu mengikut jadual baharu.')}</span>
+    <button type="button" data-hk-review-jump>${L('查看','Review','Semak')} · ${escape(model.all.get(firstReview.resourceId).label)} · ${escape(firstReview.date)}</button>
+    </div>`:'';
   const dateNav=`<div class="hk-actions">
     <button type="button" data-hk-shift="-7" aria-label="${L('上周','Previous week','Minggu lalu')}">‹</button>
     <input id="hk-start" type="date" aria-label="${labels.date}" value="${escape(from)}">
@@ -876,11 +1115,15 @@ function renderHk(calendar){
     <div class="hk-actions"><button type="button" data-hk-settings>${t('consumables')}</button>
     ${calendar?'':`<button type="button" data-hk-csv ${!list.length?'disabled':''}>${L('导出 CSV','Export CSV','Eksport CSV')}</button>`}
     ${hkWritable()?`<button type="button" class="primary" data-hk-generate ${invalid?'disabled':''}>${L('生成任务','Generate tasks','Jana tugas')}</button>`:''}</div></div>
-    ${hkFilters(model)}
+    ${alert}${hkFilters(model)}
     <p class="hk-summary"><b data-hk-count>${L('任务','Tasks','Tugas')} · ${list.length}</b>
     <span class="muted">${hint}</span></p>
     <p id="hk-error" class="error" role="alert"></p>${calendar?hkGrid(model):hkTable(model)}</section>`;
   const pane=$('[data-hk-desk]'),form=$('#hk-filter');
+  if(firstReview)pane.querySelector('[data-hk-review-jump]').onclick=()=>{
+    hkFilter={resourceId:firstReview.resourceId,from:firstReview.date,to:firstReview.date};
+    if(calendar)goView('hkList');else renderHk(false);
+  };
   const redraw=()=>renderHk(calendar);
   const read=()=>{hkFilter={...hkFilter,...Object.fromEntries(new FormData(form))};};
   form.onsubmit=e=>{e.preventDefault();read();redraw();};
@@ -952,7 +1195,7 @@ function openHkGenerate({from,f,all}){
             'Dijana '+completed+' / '+jobs.length+'. Bilik atau tugas berubah. Semak semula tugas yang tinggal.');
           return;
         }
-        await commit({type:'housekeeping_task',...j,date,status:'open',note:'',assignee:''});
+        await commit({type:'housekeeping_task',...j,scheduleSource:'calendar',date,status:'open',note:'',assignee:''});
         completed++;
       }
       if(form.isConnected&&propertyId===pid)$('#utility-dialog').close();
@@ -969,16 +1212,17 @@ function bindHkActions({list,all}){
   const save=async(x,status,extra={},form)=>{
     if(pid!==propertyId||!hkWritable()||!x||writing)return;
     const active=housekeepingTasks(state,pid).find(t=>t.taskId===x.taskId);
+    const assignee=x.scheduleReview&&status==='cancelled'?'':(extra.assignee??x.assignee??'');
     const button=form?.querySelector('button[type=submit]');
     if(button)button.disabled=true;
     try{
-      if(active?.id!==x.id)throw Error('stale_revision');
+      if(active?.id!==x.id||active?.scheduleReview!==x.scheduleReview)throw Error('stale_revision');
       await commit({type:'housekeeping_task',taskId:x.taskId,resourceId:x.resourceId,date:x.date,
-        status,note:x.note||'',assignee:x.assignee||'',...extra});
+        status,note:x.note||'',...extra,assignee});
       if(form?.isConnected)$('#utility-dialog').close();
     }catch(err){
       const out=form?.isConnected?$('#utility-error'):$('#hk-error');
-      if(out)out.textContent=err.message==='scope'&&extra.assignee?
+      if(out)out.textContent=err.message==='scope'&&assignee?
         L('请填写可清洁此房间的本店账号，或留空解除分配。','Use an active staff account with cleaning access to this room, or clear the field to unassign.',
           'Masukkan akaun aktif dengan akses pembersihan bilik ini atau kosongkan untuk membatalkan tugasan.'):errorText(err);
       if(button)button.disabled=false;
@@ -1019,7 +1263,11 @@ function bindHkActions({list,all}){
 }
 function renderConsumables(){
   const items=directoryEntries(state,propertyId,'consumable'),admin=can('directory_entry_save')||can('room_type_save');
-  const used=new Map();for(const x of housekeepingTasks(state,propertyId))for(const c of x.consumables||[])used.set(c.itemId,(used.get(c.itemId)||0)+c.quantity);
+  const used=new Map();
+  for(const x of housekeepingTasks(state,propertyId)){
+    if(x.status!=='done')continue;
+    for(const c of x.consumables||[])used.set(c.itemId,(used.get(c.itemId)||0)+c.quantity);
+  }
   $('#content').innerHTML=`<section class="panel cash-note-settings"><div class="panel-head"><h2>${t('consumables')}</h2></div><p class="muted">${rateLabel('保洁完成任务时可记录每间房用了多少易耗品（毛巾、牙刷、拖鞋等）。','Record consumables (towels, toothbrushes, slippers…) used per room when a cleaning task is done.','Rekod bahan guna habis.')}</p>
   <ul class="note-items">${items.map(i=>`<li class="${i.active===false?'muted':''}"><span>${escape(i.name)} <small class="muted">${rateLabel('累计用量','Used','Diguna')} ${used.get(i.entryId)||0}</small></span><button type="button" data-cons-toggle="${escape(i.entryId)}" ${admin?'':'disabled'}>${i.active===false?rateLabel('启用','Enable','Aktifkan'):rateLabel('停用','Disable','Nyahaktif')}</button></li>`).join('')||`<li class="muted">${rateLabel('暂无','None yet','Tiada')}</li>`}</ul>
   <form id="cons-add" class="note-add"><input name="name" maxlength="100" required placeholder="${escape(rateLabel('添加易耗品，例如 毛巾','Add consumable, e.g. towel','Tambah'))}"><button class="primary" ${admin?'':'disabled'}>＋</button></form><p id="cons-error" class="error"></p></section>`;
@@ -1062,12 +1310,19 @@ function openTodayOverview(tab='arrivals',calendar=true){
   }
   draw();
 }
+function inventoryDayLabel(){
+  const active=inventoryBusinessDate(state,propertyId,null);
+  return (active?rateLabel('库存营业日','Inventory business day','Hari perniagaan inventori'):
+    rateLabel('未设营业日，按所选日期核对库存','No business day set. Inventory uses the selected date','Hari perniagaan belum ditetapkan. Inventori mengikut tarikh pilihan'))+' '+(active||businessDate());
+}
+const inventoryDayNote=()=>'<p class="muted" data-inventory-business-day>'+escape(inventoryDayLabel())+'</p>';
 function openAvailabilityShare(){
   const day=businessDate(),types=(state.roomTypes||[]).filter(r=>r.propertyId===propertyId&&!r.archived);
-  openUtility('calendarTools',`<form id="share-form" class="form-grid"><label>${rateLabel('从','From','Dari')}<input type="date" name="from" value="${day}"></label><label>${rateLabel('天数','Days','Hari')}<input type="number" name="days" min="1" max="31" value="7"></label><label class="wide"><input type="checkbox" name="hideFull" checked> ${rateLabel('不显示已满的日期','Hide sold-out dates','Sembunyi penuh')}</label></form><textarea id="share-text" rows="12" readonly></textarea><button type="button" class="primary" id="share-copy">${rateLabel('复制文字','Copy text','Salin')}</button><p class="muted">${rateLabel('复制后可直接发到 WhatsApp / 微信。只显示可售间数，不含价格和客人信息。','Copy and paste into WhatsApp / WeChat. Shows rooms available only — no prices or guest details.','Salin ke WhatsApp.')}</p>`);
+  openUtility('calendarTools',inventoryDayNote()+`<form id="share-form" class="form-grid"><label>${rateLabel('从','From','Dari')}<input type="date" name="from" value="${day}"></label><label>${rateLabel('天数','Days','Hari')}<input type="number" name="days" min="1" max="31" value="7"></label><label class="wide"><input type="checkbox" name="hideFull" checked> ${rateLabel('不显示已满的日期','Hide sold-out dates','Sembunyi penuh')}</label></form><textarea id="share-text" rows="12" readonly></textarea><button type="button" class="primary" id="share-copy">${rateLabel('复制文字','Copy text','Salin')}</button><p class="muted">${rateLabel('复制后可直接发到 WhatsApp / 微信。只显示可售间数，不含价格和客人信息。','Copy and paste into WhatsApp / WeChat. Shows rooms available only — no prices or guest details.','Salin ke WhatsApp.')}</p>`);
   const f=$('#share-form'),build=()=>{const from=f.elements.from.value||day,n=Math.min(31,Math.max(1,Number(f.elements.days.value)||7)),hide=f.elements.hideFull.checked;const dates=[];for(let d=from,i=0;i<n;i++,d=nextDay(d))dates.push(d);
     const name=state.properties.find(p=>p.id===propertyId)?.name||propertyId;const lines=[`${name} · ${rateLabel('房态','Availability','Ketersediaan')} ${from} → ${dates.at(-1)}`];
-    for(const type of types){let free;const cells=dates.map(d=>{try{free=rateAvailability(state,propertyId,type.id,d,day);}catch{free=null;}return [d,free];}).filter(([,v])=>!(hide&&v===0));if(!cells.length)continue;lines.push('',`【${typeName(type,lang,'')}】`,...cells.map(([d,v])=>`${d.slice(5)} ${rateLabel('剩','left','baki')} ${v==null?'?':v}`));}
+    const available=createDailyAvailabilityReader(state,propertyId,day);
+    for(const type of types){let free;const cells=dates.map(d=>{try{free=available(type.id,d);}catch{free=null;}return [d,free];}).filter(([,v])=>!(hide&&v===0));if(!cells.length)continue;lines.push('',`【${typeName(type,lang,'')}】`,...cells.map(([d,v])=>`${d.slice(5)} ${rateLabel('剩','left','baki')} ${v==null?'?':v}`));}
     $('#share-text').value=lines.join('\n');};
   build();f.oninput=f.onchange=build;
   $('#utility-title').textContent=rateLabel('房态分享','Share availability','Kongsi ketersediaan');$('#share-copy').onclick=async()=>{try{await navigator.clipboard.writeText($('#share-text').value);$('#share-copy').textContent=rateLabel('已复制','Copied','Disalin');}catch{$('#share-text').select();}};
@@ -1226,65 +1481,345 @@ async function renderMailSection(box,pid,feedback=''){
   post('send',{enabled:on},L('已保存。','Saved.','Disimpan.'));};
 }
 // Nobeds 订单导入：先把 Nobeds 房源对应到 JOVIAN 房型，试运行看结果，再打开自动导入（每分钟）。
+function channelTrialResults(r,L){
+ if(!r)return '';
+ const n=v=>Number.isSafeInteger(v)&&v>=0?v:0;
+ const count=(key,title,value)=>'<span>'+title+' <b data-ota-count="'+key+'">'+n(value)+'</b></span>';
+ const trial=r.dryRun===true,legacy=trial&&(!Number.isSafeInteger(r.wouldCreate)||!Number.isSafeInteger(r.wouldUpdate));
+ const title=trial?L('导入试运行','Trial import','Percubaan import'):L('最近导入','Last import','Import terakhir');
+ const stamp=Number.isFinite(Date.parse(r.at))?new Date(r.at).toLocaleString(lang,{timeZone:'Asia/Kuala_Lumpur'})+' MYT':'';
+ const metrics=[count('bookings',L('接收','Received','Diterima'),r.bookings)];
+ if(!legacy)metrics.push(
+   count('create',trial?L('预计新增','Would create','Akan dicipta'):L('新增','Created','Dicipta'),trial?r.wouldCreate:r.created),
+   count('update',trial?L('预计更新','Would update','Akan dikemas kini'):L('更新','Updated','Dikemas kini'),trial?r.wouldUpdate:r.updated),
+   count('unchanged',L('不变','Unchanged','Tiada perubahan'),r.unchanged));
+ const details=[];
+ const id=v=>Number.isSafeInteger(v)&&v>0?'#'+v:'';
+ const reasons={
+   channel_reference_conflict:L('渠道或订单号冲突，需核对原单','Channel or booking reference conflict','Konflik saluran atau rujukan tempahan'),
+   status:L('渠道状态不明确，原单未改','Unclear channel status. Stay retained.','Status saluran tidak jelas. Rekod asal dikekalkan.'),
+   room_type:L('未匹配房型','Unmapped room type','Jenis bilik tidak dipadankan'),
+   dates:L('入住或离店日期无效','Invalid stay dates','Tarikh penginapan tidak sah'),
+   amount_missing:L('缺少金额，请核对房费或原预收款','Missing amount. Check room charge or prior prepayment.','Amaun tiada. Semak caj bilik atau prabayaran terdahulu.'),
+   amount_excess:L('预付超过房费，请核对原始收款','Prepayment exceeds the room charge. Check the original receipt.','Prabayaran melebihi caj bilik. Semak resit asal.'),
+   amount:L('房费或预收款无效','Invalid room charge or prepayment','Caj bilik atau prabayaran tidak sah'),
+   order_shape:L('订单标识无效','Invalid booking ID','ID tempahan tidak sah'),
+   audited:L('涉及已夜审日期','Audited dates','Tarikh telah diaudit'),
+   external_bill_state:L('账单已有受保护的记录','Protected bill','Bil dilindungi'),
+   external_in_house:L('不能更改在住房间或入住日','Occupied room or arrival change blocked','Perubahan bilik atau tarikh tiba disekat'),
+   inventory_conflict:L('房量冲突','Inventory conflict','Konflik inventori')
+ };
+ const reason=k=>Object.hasOwn(reasons,k)?reasons[k]:L('请复核来源及同步配置','Review source and sync configuration','Semak sumber dan tetapan penyegerakan');
+ function group(key,label,total,items,describe){
+   const rows=Array.isArray(items)?items:[];
+   const value=Number.isSafeInteger(total)?total:rows.length;
+   metrics.push(count(key,label,value));
+   if(!value||!rows.length)return;
+   const shown=rows.slice(0,50).map(describe).filter(Boolean);
+   if(!shown.length)return;
+   details.push('<details'+(key==='duplicates'?'':' open')+'><summary>'+label+' · '+shown.length+' / '+n(value)+'</summary><p>'+escape(shown.join(' · '))+'</p></details>');
+ }
+ group('boxed',trial?L('预计暂存','Would go to box','Akan disimpan sementara'):L('已暂存','Boxed','Dalam kotak'),null,r.boxed,id);
+ group('duplicates',L('跳过重复','Skipped duplicates','Pendua dilangkau'),r.duplicateCount,r.duplicates,v=>id(v.orderId));
+ group('conflicts',L('入住后取消，保留原单','Cancellation after arrival, stay retained','Pembatalan selepas tiba, tempahan dikekalkan'),r.conflictCount,r.conflicts,id);
+ group('problems',L('来源异常','Source issues','Masalah sumber'),r.problemCount,r.problems,v=>[id(v.orderId),reason(v.code)].filter(Boolean).join(' '));
+ group('errors',L('失败','Failed','Gagal'),r.errorCount,r.errors,v=>{
+   const match=/^(\d+): ([a-z_]+)$/.exec(v);
+   return match?[id(Number(match[1])),reason(match[2])].join(' '):reason('');
+ });
+ return '<section data-ota-results><h4>'+title+' · '+escape(stamp)+'</h4>'+
+   (legacy?'<p data-ota-old-trial>'+L('旧试跑未核验写入结果，请重新试运行。','Run a new trial to check the expected changes.','Jalankan percubaan baharu untuk menyemak perubahan.')+'</p>':'')+
+   '<p>'+metrics.join(' · ')+'</p>'+
+   (trial?'<p>'+L('仅保存试运行报告，不写入订单或账务，不预留库存。','Only the trial report is saved. No bookings, payments or inventory are changed.','Hanya laporan percubaan disimpan. Tempahan, bayaran dan inventori tidak berubah.')+'</p>':'')+
+   '<p class="muted">'+L('暂存已包含在新增或更新中。冲突、重复与异常可能重叠，请按编号核对，勿相加。','Boxed bookings are included in changes. Conflicts, duplicates and issues can overlap. Check IDs before switching.','Tempahan dalam kotak termasuk dalam perubahan. Konflik, pendua dan masalah boleh bertindih. Semak ID sebelum beralih.')+'</p>'+
+   details.join('')+'</section>';
+}
+function reviewFields(L){
+ return {
+  cancel:L('渠道取消','Cancellation','Pembatalan'),dates:L('改期','Dates','Tarikh'),roomType:L('房型','Room type','Jenis bilik'),
+  status:L('住宿状态','Stay status','Status penginapan'),price:L('房费','Room charge','Caj bilik'),
+  reference:L('订单编号或来源冲突','Conflicting reference or source','Konflik rujukan atau sumber'),
+  multiple:L('同号多项','Multiple matches','Beberapa padanan')
+ };
+}
+function channelComparison(count,L){
+ return `<details data-ota-comparison>
+   <summary>${L('核对同号订单差异','Compare matching bookings','Semak perbezaan tempahan')} · ${count}</summary>
+   <p>${L('按试运行或导入时的记录核对。这里只比较住宿房费，未含押金、收款或附加费。请回到原渠道核实后再切换。','Compare the recorded stays at the time of import or trial. Room charges exclude deposits, receipts and extras. Check the original channel before switching.','Semak rekod semasa import atau percubaan. Kadar bilik tidak termasuk deposit, bayaran dan caj tambahan. Sahkan dengan saluran asal sebelum bertukar.')}</p>
+   <div class="reference-search"><label>${L('Nobeds 订单编号','Nobeds booking ID','ID tempahan Nobeds')}
+    <input type="text" inputmode="numeric" autocomplete="off" maxlength="16" data-review-search></label>
+    <button type="button" data-review-find>${L('精确查询','Find exact ID','Cari ID tepat')}</button>
+    <button type="button" data-review-reset>${L('显示全部','Show all','Papar semua')}</button>
+   </div>
+   <p data-review-status role="status"></p><div data-review-rows></div>
+   <div class="reference-pager">
+    <button type="button" data-review-prev disabled>${L('上一页','Previous','Sebelumnya')}</button>
+    <span data-review-range></span>
+    <button type="button" data-review-next disabled>${L('下一页','Next','Seterusnya')}</button>
+   </div>
+ </details>`;
+}
+
+function bindChannelComparison(box,pid,epoch,L){
+ const panel=box.querySelector('[data-ota-comparison]');if(!panel)return;
+ const el=key=>panel.querySelector('[data-review-'+key+']');
+ const search=el('search'),find=el('find'),reset=el('reset'),prev=el('prev'),next=el('next');
+ const msg=el('status'),rows=el('rows'),position=el('range');
+ const labels=reviewFields(L);
+ const sources=['booking','agoda','airbnb','tripcom','expedia','direct','walkin','tiket','hostelworld','klook','vrbo','rednote','bookingengine','traveloka','other'];
+ const states=['confirmed','checked_in','checked_out','cancelled'];
+ const comparisonType=id=>{
+   const type=state.roomTypes.find(x=>x.propertyId===pid&&x.id===id);
+   return type?typeName(type,lang,t(type.productId)).split('|')[0]:'—';
+ };
+ const date=d=>/^\d{4}-\d\d-\d\d$/.test(d)?d:'—';
+ const columnNames=[L('记录','Record','Rekod'),L('入住 → 离店','Arrival → Departure','Masuk → Keluar'),
+   L('房型 / 房号','Room type / unit','Jenis / no. bilik'),labels.status,labels.price];
+ function line(item,title){
+   const unit=item.resourceId?state.resources.find(x=>x.propertyId===pid&&x.id===item.resourceId)?.label:null;
+   const cells=[title,date(item.start)+' → '+date(item.end),[comparisonType(item.roomTypeId),unit].filter(Boolean).join(' · '),
+     states.includes(item.status)?t(item.status):'—',Number.isSafeInteger(item.amount)&&item.amount>=0?currency(item.amount):'—'];
+   return '<tr>'+cells.map((value,i)=>`<td data-label="${escape(columnNames[i])}">${escape(String(value))}</td>`).join('')+'</tr>';
+ }
+ function row(item){
+   const {orderId,matchCount,fields,current,incoming}=item;
+   const details=fields.filter(key=>Object.hasOwn(labels,key)).map(key=>labels[key]);
+   const local=L('原住宿','Existing stay','Penginapan asal');
+   return `<article data-review-row>
+     <header><strong>Nobeds #${orderId} · ${escape(t(sources.includes(item.source)?item.source:'other'))}</strong>
+      <span>${escape(details.join(' / '))}</span></header>
+     <table><thead><tr>${columnNames.map(v=>'<th scope="col">'+escape(v)+'</th>').join('')}</tr></thead>
+     <tbody>${current.map((v,i)=>line(v,local+(matchCount>1?' '+(i+1):''))).join('')}
+      ${line(incoming,L('渠道记录','Incoming','Rekod saluran'))}</tbody></table>
+     ${matchCount===0?`<p>${L('同批编号冲突，未写入新单。','Conflicting IDs in this batch. No new stay written.','ID bercanggah dalam kelompok ini. Tiada penginapan baharu direkodkan.')}</p>`:''}
+     ${matchCount>1?`<p>${L('同号多项，仅逐项列示，未自动分摊。','Multiple matches. No automatic allocation.','Beberapa padanan. Tiada agihan automatik.')} ${current.length} / ${matchCount}</p>`:''}
+   </article>`;
+ }
+ let selected='',offset=0,total=0,busy=false,stale=false,serial=0;
+ const controls=()=>{
+   search.disabled=find.disabled=reset.disabled=busy||stale;
+   prev.disabled=busy||stale||offset===0;next.disabled=busy||stale||offset+10>=total;
+ };
+ const resetRows=()=>{rows.replaceChildren();position.textContent='';offset=total=0;};
+ const expire=()=>{
+   stale=true;resetRows();msg.setAttribute('data-review-stale','');
+   msg.textContent=L('报告、房源或门店数据已变更。请重新打开本页核对最新结果。','The report or property changed. Reopen this page for the latest results.','Laporan atau data premis berubah. Buka semula halaman ini untuk keputusan terkini.');
+ };
+ async function loadPage(id,start){
+   if(busy||stale||!panel.open||propertyId!==pid||!panel.isConnected)return;
+   if(id&&(!/^[1-9]\d*$/.test(id)||!Number.isSafeInteger(Number(id)))){
+     msg.textContent=L('请输入完整的数字编号。','Enter the complete numeric ID.','Masukkan ID nombor yang lengkap.');resetRows();controls();return;
+   }
+   const request=++serial;
+   busy=true;controls();msg.textContent=L('读取中…','Loading…','Memuatkan…');
+   const params=new URLSearchParams({propertyId:pid,epoch:String(epoch),offset:String(start)});
+   if(id)params.set('orderId',id);
+   const active=()=>serial===request&&panel.isConnected&&panel.open&&propertyId===pid;
+   try{
+     const data=await backend.request('/api/nobeds/order-reviews?'+params);
+     if(!active())return;
+     if(data.epoch!==epoch||data.propertyId!==pid||data.offset!==start||!Number.isSafeInteger(data.total)||data.total<0||
+        !Array.isArray(data.rows)||data.rows.length!==Math.min(10,Math.max(data.total-start,0))||
+        data.rows.some(x=>!Number.isSafeInteger(x.orderId)||x.orderId<1||id&&String(x.orderId)!==id||
+         !Number.isSafeInteger(x.matchCount)||x.matchCount<0||!Array.isArray(x.current)||x.current.length!==Math.min(x.matchCount,50))){
+       expire();return;
+     }
+     selected=id;offset=start;total=data.total;
+     rows.innerHTML=data.rows.map(row).join('');
+     position.textContent=total?(offset+1)+'–'+(offset+data.rows.length)+' / '+total:'';
+     msg.textContent=total?'':L('本次报告中没有该编号。','ID not found in this report.','ID tiada dalam laporan ini.');
+   }catch(e){
+     if(!active())return;
+     if(['nobeds_report_superseded','forbidden','login_required'].includes(e.message))expire();
+     else{resetRows();msg.textContent=L('读取失败，请重试。','Could not load. Try again.','Gagal memuatkan. Cuba lagi.');}
+   }finally{if(request===serial){busy=false;controls();}}
+ }
+ panel.ontoggle=()=>{
+   if(panel.open)loadPage(search.value.trim(),0);
+   else{serial++;busy=false;resetRows();controls();}
+ };
+ find.onclick=()=>loadPage(search.value.trim(),0);
+ search.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();find.click();}};
+ reset.onclick=()=>{search.value='';loadPage('',0);};
+ prev.onclick=()=>loadPage(selected,Math.max(0,offset-10));next.onclick=()=>loadPage(selected,offset+10);
+}
+
+function channelReview(report,L){
+ if(!report)return '';
+ if(!Number.isSafeInteger(report.reviewCount))return report.duplicates?.length
+   ?`<p class="muted" data-ota-legacy>${L('旧报告只做去重，请重新试运行核对变更。','Run another trial to check changes. This older report only recorded duplicates.','Jalankan semakan semula. Laporan lama hanya merekodkan tempahan berulang.')}</p>`:'';
+ if(report.reviewCount<=0)return '';
+ const labels=reviewFields(L);
+ const rows=(report.reviews||[]).slice(0,50);
+ return `<section role="alert" data-ota-review><strong>${L('同号订单需要核对','Review orders with matching references','Semak tempahan dengan rujukan sama')} · ${report.reviewCount}</strong>
+   <p>${L('下列变更未写入旧单。请按 Nobeds 编号与原渠道逐笔核对，核对前不要切换。','These changes were not applied to the existing stays. Check each Nobeds ID with the original channel before switching.','Perubahan ini belum digunakan. Semak setiap ID Nobeds dengan saluran asal sebelum beralih.')}</p>
+   <ul>${rows.map(row=>`<li>Nobeds #${Number.isSafeInteger(row.orderId)?row.orderId:'—'} · ${escape((row.fields||[]).filter(k=>Object.hasOwn(labels,k)).map(k=>labels[k]).join(' / '))}</li>`).join('')}</ul>
+   ${rows.length<report.reviewCount?`<small>${L('显示的记录数','Records shown','Rekod dipaparkan')} · ${rows.length} / ${report.reviewCount}</small>`:''}</section>`;
+}
 async function renderNobedsOrders(box,pid,nobeds,feedback=''){
  if(!box)return;const L=rateLabel;
  if(!nobeds.configured){box.innerHTML='';return;}
  let st;try{st=await backend.request('/api/nobeds/orders?'+new URLSearchParams({propertyId:pid}));}catch(e){box.querySelector('p').textContent=errorText(e);return;}
- const rentals=(nobeds.lastReport?.rentals||[]).filter(r=>Number.isSafeInteger(r.roomId));
+ const discovered=(nobeds.lastReport?.rentals||[]).filter(r=>Number.isSafeInteger(r.roomId)&&r.roomId>0);
+ const known=new Map(discovered.map(r=>[r.roomId,r]));
+ const duplicate=known.size!==discovered.length;
+ // Discovery can be incomplete. Never turn a missing row into an implicit deletion.
+ for(const m of st.map)if(!known.has(m.nobedsRoomId))known.set(m.nobedsRoomId,{roomId:m.nobedsRoomId,retained:true});
+ const rentals=[...known.values()];
  const types=state.roomTypes.filter(t=>t.propertyId===pid&&!t.archived);
  const mapped=Object.fromEntries(st.map.map(m=>[m.nobedsRoomId,m.roomTypeId]));
+ const invalid=id=>mapped[id]&&!types.some(t=>t.id===mapped[id]);
+ const unavailable=L('原房型不可用，请重新核对','Previous type unavailable. Review the mapping.','Jenis asal tidak tersedia. Semak padanan.');
+ const stale=L('房型对应关系已更改，请按最新对应关系重新试运行。','Room mapping changed. Run a new trial on the current mapping.','Padanan bilik telah berubah. Jalankan percubaan semula.');
  const r=st.report;
- const typeName=t=>escape((t.names?.[lang]||t.names?.zh||t.names?.en||t.id).split('|')[0]);
+ const mappingType=type=>escape(typeName(type,lang,t(type.productId)+' · '+t(type.gender)).split('|')[0]);
  box.innerHTML=`<h3>${L('OTA 订单导入（经 Nobeds）','OTA bookings via Nobeds','Tempahan OTA melalui Nobeds')}</h3>
-  <p class="muted">${L('OTA 经 Nobeds 进来的新单、改单、取消，每分钟写进 JOVIAN（不指定房间，由前台排房；前台已办的入住、收款不被覆盖）。过渡期同一张 OTA 单如果已经从 SmartOrder 进来，不会重复建单。房型满了的单放进订单盒子并在这里列出。','New, changed and cancelled OTA bookings arriving through Nobeds are written to JOVIAN every minute.','Tempahan OTA melalui Nobeds ditulis ke JOVIAN setiap minit.')}</p>
+  <p class="muted">${L('先核对本店房型和原渠道订单，再试运行。启用自动导入后才会定时处理。试运行不能证明渠道已切换。','Check the room mapping and old channel bookings, then run a trial. Scheduled imports require activation. A trial does not confirm a channel switch.','Semak padanan bilik dan tempahan asal sebelum percubaan. Import berjadual perlu diaktifkan. Percubaan tidak mengesahkan pertukaran saluran.')}</p>
+  ${st.mappingPending?'<p data-map-pending role="alert">'+L('账号已更新。请先运行上方只读检查，逐项核对新账号房源后保存。旧对应关系仅供参考，自动运行已暂停。','Account changed. Run the read-only check above. Verify and save the new rentals. Previous mappings are shown for review. Automation is paused.','Akaun berubah. Jalankan semakan baca sahaja di atas. Semak dan simpan unit baharu. Padanan lama untuk rujukan. Automasi dijeda.')+'</p>':''}
+  ${r?.mappingChanged?'<p data-ota-stale role="alert">'+stale+'</p>':''}
+  ${duplicate?'<p data-map-duplicate role="alert">'+L('房源编号重复，请重新获取房源。','Duplicate rental ID. Reload rentals.','ID unit berulang. Muat semula senarai unit.')+'</p>':''}
   ${rentals.length?`<table><thead><tr><th>${L('Nobeds 房源','Nobeds rental','Unit Nobeds')}</th><th>${L('JOVIAN 房型','JOVIAN room type','Jenis bilik JOVIAN')}</th></tr></thead><tbody>
-   ${rentals.map(x=>`<tr><td>${escape(String(x.title||''))} · ${x.roomId}</td><td><select data-map-room="${x.roomId}"><option value="">${L('不导入','Skip','Langkau')}</option>${types.map(t=>`<option value="${escape(t.id)}" ${mapped[x.roomId]===t.id?'selected':''}>${typeName(t)}</option>`).join('')}</select></td></tr>`).join('')}
+   ${rentals.map(x=>`<tr><td>${x.retained?'<span data-map-retained>'+L('仅保留原对应，本次未返回','Saved mapping, absent from latest list','Padanan disimpan, tiada dalam senarai terkini')+'</span>':escape(String(x.title||''))} · ${x.roomId}</td>
+    <td><select data-map-room="${x.roomId}">${invalid(x.roomId)?'<option value="" selected disabled data-map-invalid>'+unavailable+'</option>':''}
+    <option value="">${L('不导入','Skip','Langkau')}</option>${types.map(t=>`<option value="${escape(t.id)}" ${mapped[x.roomId]===t.id?'selected':''}>${mappingType(t)}</option>`).join('')}</select></td></tr>`).join('')}
   </tbody></table>`:`<p class="muted">${L('先点上面的「试运行」，读到 Nobeds 房源后才能配对应关系。','Run the trial above first to load Nobeds rentals.','Jalankan semakan dahulu.')}</p>`}
   <div class="form-actions">${rentals.length?`<button type="button" data-map-save>${L('保存对应关系','Save mapping','Simpan')}</button>`:''}
-   <button type="button" data-orders-dry ${st.map.length?'':'disabled'}>${L('试运行导入（只看不写）','Trial import (no writes)','Cuba (tanpa tulis)')}</button>
+   <button type="button" data-orders-dry ${st.map.length?'':'disabled'}>${L('试运行导入（仅保存报告）','Trial import (report only)','Percubaan import (laporan sahaja)')}</button>
    <button type="button" data-orders-toggle="${st.enabled?'off':'on'}" ${st.map.length?'':'disabled'}>${st.enabled?L('关闭自动导入','Turn import off','Matikan'):L('打开自动导入','Turn import on','Hidupkan')}</button></div>
   <p role="status"></p>
-  ${r?`<p class="muted">${escape((r.dryRun?L('试运行','Trial','Cubaan'):L('最近导入','Last import','Terakhir'))+' · '+new Date(r.at).toLocaleString(lang)+' · '+L(`Nobeds 订单 ${r.bookings}，新建 ${r.created}，更新 ${r.updated}，无变化 ${r.unchanged}`+(r.wouldWrite?`，将写入 ${r.wouldWrite}`:''),`bookings ${r.bookings}, new ${r.created}, updated ${r.updated}`,`${r.bookings} tempahan`))}
-   ${r.duplicates?.length?'<br>'+escape(L(`${r.duplicates.length} 张已经在 JOVIAN（SmartOrder 或手工录入），没有重复建单`,`${r.duplicates.length} already in JOVIAN`,'')):''}
-   ${r.boxed?.length?'<br>'+escape(L(`${r.boxed.length} 张房型已满，放进了订单盒子：`,`${r.boxed.length} put in the order box: `,'')+r.boxed.join(', ')):''}
-   ${r.problems?.length?'<br>'+escape(L(`${r.problems.length} 张对不上房型（Nobeds 房源没配对应关系）`,`${r.problems.length} without a room type mapping`,'')):''}
-   ${r.errors?.length?'<br>'+escape(r.errors.join('; ')):''}</p>`:''}`;
+  ${channelTrialResults(r,L)}${Number.isSafeInteger(st.reviewEpoch)&&st.reviewEpoch>0&&!st.mappingPending&&!r?.mappingChanged&&r?.reviewCount>0?channelComparison(r.reviewCount,L):channelReview(r,L)}`;
+ bindChannelComparison(box,pid,st.reviewEpoch,L);
  const msg=box.querySelector('[role="status"]');msg.textContent=feedback;
  const post=async(path,data,done)=>{msg.textContent=L('处理中…','Working…','Sedang diproses…');
-  try{await backend.request('/api/nobeds/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':backend.csrf},body:JSON.stringify({propertyId:pid,...data})});await renderNobedsOrders(box,pid,nobeds,done);}
-  catch(e){msg.textContent=({nobeds_map_required:L('请先保存房源和房型的对应关系','Save the mapping first','Simpan pemetaan dahulu')})[e.message]||errorText(e);}};
- box.querySelector('[data-map-save]')?.addEventListener('click',()=>post('room-map',{map:[...box.querySelectorAll('[data-map-room]')].filter(x=>x.value).map(x=>({nobedsRoomId:Number(x.dataset.mapRoom),roomTypeId:x.value}))},L('已保存。','Saved.','Disimpan.')));
- box.querySelector('[data-orders-dry]')?.addEventListener('click',()=>post('orders-run',{dryRun:true},L('试运行完成，没有写入任何订单。','Trial done; nothing written.','Selesai.')));
+  try{await backend.request('/api/nobeds/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':backend.csrf},body:JSON.stringify({propertyId:pid,...data})});if(!box.isConnected)return;
+   if(path==='room-map')await renderNobedsSync(done);else await renderNobedsOrders(box,pid,nobeds,done);}
+  catch(e){msg.textContent=({nobeds_report_superseded:L('操作已失效，请刷新后核对结果。','Request expired. Refresh to check the latest result.','Permintaan luput. Muat semula untuk menyemak keputusan.'),nobeds_map_pending:L('请重新检查当前账号的房源并核对对应关系。','Check current rentals and verify the mapping.','Semak unit semasa dan sahkan padanan.'),nobeds_map_stale:L('其他操作人已更新对应关系，请重新打开本页。','Mapping changed. Reopen this page before saving.','Padanan telah berubah. Buka semula halaman ini.'),nobeds_map_required:L('请先保存房源和房型的对应关系','Save the mapping first','Simpan pemetaan dahulu')})[e.message]||errorText(e);}};
+ const fields=[...box.querySelectorAll('[data-map-room]')],save=box.querySelector('[data-map-save]');
+ const check=()=>{
+  const invalidType=fields.some(f=>f.selectedOptions[0]?.hasAttribute('data-map-invalid'));
+  const dirty=fields.some(f=>(mapped[f.dataset.mapRoom]||'')!==f.value);
+  const unsafe=duplicate||invalidType||dirty||!st.map.length||st.mappingPending;
+  box.dataset.mapReady=unsafe?'no':'yes';
+  box.parentElement?.querySelector('[data-nobeds-push]')?.onmappingchange?.();
+  const incomplete=st.mappingPending&&(!discovered.length||nobeds.lastReport?.isActive!==true||nobeds.lastReport?.errors?.length||
+   fields.some(f=>f.value&&!discovered.some(r=>String(r.roomId)===f.dataset.mapRoom&&r.active!==false)));
+  if(save)save.disabled=duplicate||invalidType||!!incomplete;
+  box.querySelector('[data-orders-dry]').disabled=unsafe;
+  box.querySelector('[data-orders-toggle]').disabled=!st.enabled&&(unsafe||!!r?.mappingChanged);
+ };
+ fields.forEach(field=>field.addEventListener('change',check));check();
+ save?.addEventListener('click',()=>{
+   const map=fields.filter(x=>x.value).map(x=>({nobedsRoomId:Number(x.dataset.mapRoom),roomTypeId:x.value}));
+   if(st.mappingPending&&!confirm(L('已逐项核对新账号的房源和房型？保存后自动运行仍关闭。','Have you checked the new rentals? Saving keeps automation off.','Sudah semak unit baharu? Automasi kekal dimatikan.')))return;
+   post('room-map',{map,expectedMap:st.map,expectedAccount:nobeds.updatedAt,expectedCheck:nobeds.lastReport?.at??null},L('已保存。','Saved.','Disimpan.'));
+ });
+ box.querySelector('[data-orders-dry]')?.addEventListener('click',()=>post('orders-run',{dryRun:true,expectedEpoch:st.epoch},L('试运行结束，请核对报告。未写入订单。','Review the trial report. No bookings written.','Semak laporan percubaan. Tiada tempahan ditulis.')));
  const tg=box.querySelector('[data-orders-toggle]');if(tg)tg.onclick=()=>{const on=tg.dataset.ordersToggle==='on';
-  if(on&&!confirm(L('打开后每分钟把 Nobeds 的 OTA 订单写进 JOVIAN。过渡期同一张单不会重复建，但请确认 OTA 已经改由 Nobeds 连接。确定打开？','Bookings from Nobeds will be written into JOVIAN every minute. Turn on?','Hidupkan?')))return;
-  post('orders-enabled',{enabled:on},L('已保存。','Saved.','Disimpan.'));};
+  if(on&&!confirm(L('自动导入会每分钟尝试写入订单。请先核对旧单和渠道对应关系，确认已切换再开启。确定打开？','Automatic imports attempt to write bookings every minute. Have you verified old stays, mappings and the channel switch?','Import automatik akan cuba merekodkan tempahan setiap minit. Sudah semak tempahan lama, padanan dan pertukaran saluran?')))return;
+  post('orders-enabled',{enabled:on,expectedEpoch:st.epoch},L('已保存。','Saved.','Disimpan.'));};
 }
 // 房态房价推送：按房源对应关系，把未来 N 天的可售数、价格（选定的价格计划）、最少晚数推给 Nobeds，只推变化。
+function channelPushReview(r,L){
+ if(!r)return '';
+ const labels={
+  map_missing:L('未对应房源','Mapping required','Padanan diperlukan'),
+  map_invalid:L('房源编号无效','Invalid rental ID','ID unit tidak sah'),
+  shared_inventory:L('多个房源共用库存，请核对房号或床位','Shared inventory. Check rooms or beds.','Inventori dikongsi. Semak bilik atau katil.'),
+  shared_demand:L('未分房订单共用房源，需核对可售量','Unassigned bookings share inventory. Check availability.','Tempahan belum diperuntukkan berkongsi inventori. Semak ketersediaan.'),
+  stay_unverified:L('最少连住天数内存在缺价或无效房价','Missing or invalid rate during the minimum stay','Kadar tiada atau tidak sah sepanjang penginapan minimum'),
+  plan_missing:L('价格计划不可用','Plan unavailable','Pelan tidak tersedia'),
+  price_missing:L('缺少房价','Missing price','Harga tiada'),
+  plan_room_type:L('计划不适用于此房型','Room type outside plan','Jenis bilik di luar pelan'),
+  rate_parent:L('基础计划不可用','Base plan unavailable','Pelan asas tidak tersedia'),
+  meal_unavailable:L('餐食设置不可用','Meal unavailable','Makanan tidak tersedia'),
+  policy_input:L('请核对预订规则','Check booking rules','Semak peraturan tempahan'),
+  rate_input:L('请核对价格','Check rate','Semak kadar'),
+  cta:L('限制到店无法同步','Arrival restriction unsupported','Sekatan ketibaan tidak disokong'),
+  ctd:L('限制离店无法同步','Departure restriction unsupported','Sekatan keluar tidak disokong'),
+  maxStay:L('最长入住限制无法同步','Maximum stay unsupported','Had malam maksimum tidak disokong'),
+  inventory_zero:L('库存核算失败，按零可售处理','Inventory check failed. Availability set to zero.','Semakan inventori gagal. Ketersediaan ditetapkan kepada sifar.')
+ };
+ const counts={cells:L('可计算','Calculated','Dikira'),changed:L('有变化','Changed','Berubah'),closed:L('已停售','Closed','Ditutup'),skipped:L('跳过','Skipped','Dilangkau')};
+ if(!r.dryRun)Object.assign(counts,{pushed:L('已确认','Confirmed','Disahkan'),failed:L('失败','Failed','Gagal'),uncertain:L('待确认','Unconfirmed','Belum disahkan'),notAttempted:L('未尝试','Not attempted','Belum dicuba')});
+ const num=n=>Number.isSafeInteger(n)&&n>=0?String(n):'—';
+ const date=d=>/^\d{4}-\d{2}-\d{2}$/.test(d)?d:'—';
+ const issues=Object.entries(r.issueCounts||{}).filter(([key])=>Object.hasOwn(labels,key));
+ const rows=(r.issues||[]).filter(x=>Object.hasOwn(labels,x.code)).slice(0,20);
+ const columns=[L('日期','Date','Tarikh'),L('房源编号','Rental ID','ID unit'),L('可售','Available','Tersedia'),L('房价','Rate','Kadar'),L('最少晚数','Min. nights','Min. malam')];
+ const time=Number.isFinite(Date.parse(r.at))?new Date(r.at).toLocaleString(lang,{timeZone:'Asia/Kuala_Lumpur'}):'—';
+ return `<section data-push-report>
+  <h4>${r.dryRun?L('本地试算 · 未推送','Local trial · nothing sent','Percubaan tempatan · tiada hantaran'):L('最近推送','Last push','Hantaran terakhir')} · ${escape(String(r.plan||'—'))}</h4>
+  <p class="muted">${date(r.from)} – ${date(r.to)} · ${escape(time)} MYT</p>
+  ${r.stale?`<p data-push-stale role="alert">${L('此报告已过期。请按最新设置和房态重新试算。','Outdated report. Run a new trial with the latest settings and availability.','Laporan sudah luput. Cuba semula dengan tetapan dan inventori terkini.')}</p>`:''}
+  <dl>${Object.entries(counts).map(([key,label])=>`<div><dt>${label}</dt><dd data-push-count="${key}">${num(r[key]??0)}</dd></div>`).join('')}</dl>
+  ${r.dryRun&&r.closed>0?`<p class="muted" data-push-closure-note>${L('停售数仅反映本店设置。渠道停售状态未确认，请核对渠道回执。','Closures reflect local settings only. Channel status is unconfirmed. Check the channel acknowledgement.','Bilangan ditutup mengikut tetapan tempatan sahaja. Status saluran belum disahkan. Semak pengesahan saluran.')}</p>`:''}
+  ${r.problemCount||issues.length||r.skipped?`<section data-push-issues>
+   <strong>${L('需核对。跳过的日期在渠道可能仍可售。','Review required. Skipped dates may still be for sale on the channel.','Semakan diperlukan. Tarikh yang dilangkau mungkin masih dijual.')}</strong>
+   ${issues.map(([key,n])=>`<p>${labels[key]} × ${num(n)}</p>`).join('')}
+   ${rows.length?`<details><summary>${L('问题明细（最多 20 条）','Issue details (up to 20)','Butiran isu (sehingga 20)')}</summary><ul>${rows.map(x=>`<li>${date(x.date)} · #${num(x.nobedsRoomId)} · ${labels[x.code]}</li>`).join('')}</ul></details>`:''}
+  </section>`:''}
+  ${!r.dryRun&&(r.failed||r.uncertain||r.notAttempted||r.errors?.length)?`<p role="alert">${L('部分结果尚未确认，请先核对渠道记录。','Some changes are unconfirmed. Check channel records.','Sebahagian perubahan belum disahkan. Semak rekod saluran.')}</p>`:''}
+  ${r.sample?.length?`<div data-push-sample><table><caption>${L('变动示例（最多 10 条）','Changes (up to 10)','Perubahan (sehingga 10)')}</caption>
+   <thead><tr>${columns.map(v=>`<th scope="col">${v}</th>`).join('')}</tr></thead>
+   <tbody>${r.sample.slice(0,10).map(x=>`<tr>${[date(x.date),num(x.nobedsRoomId),num(x.available),Number.isFinite(x.price)?currency(Math.round(x.price*100)):'—',num(x.minStay)].map((value,i)=>`<td data-label="${columns[i]}">${value}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:''}
+ </section>`;
+}
 async function renderNobedsPush(box,pid,nobeds,feedback=''){
  if(!box)return;const L=rateLabel;
  if(!nobeds.configured){box.innerHTML='';return;}
- let st;try{st=await backend.request('/api/nobeds/push?'+new URLSearchParams({propertyId:pid}));}catch(e){box.querySelector('p').textContent=errorText(e);return;}
- const r=st.report;
- box.innerHTML=`<h3>${L('房态房价推送（到 Nobeds）','Push availability & rates to Nobeds','Hantar ketersediaan ke Nobeds')}</h3>
-  <p class="muted">${L('按上面的房源对应关系，把未来几天每天的可售房数、价格、最少入住晚数推给 Nobeds，再由 Nobeds 推给各 OTA。只推有变化的日期，每 5 分钟一次。Nobeds 接口只收一个价格：各渠道加价或减价请在 Nobeds 后台按渠道设置。','Pushes daily availability, price and minimum stay for the mapped rentals to Nobeds every 5 minutes (changes only). Per-channel markups are set in Nobeds.','Menghantar ketersediaan dan harga ke Nobeds setiap 5 minit.')}</p>
-  <div class="form-grid"><label>${L('用哪个价格计划的价格','Rate plan to push','Pelan harga')}<select data-push-plan>${st.plans.map(p=>`<option value="${escape(p.code)}" ${p.code===st.plan?'selected':''}>${escape(p.name)} (${escape(p.code)})</option>`).join('')}</select></label>
-   <label>${L('推送未来几天','Days ahead','Hari ke hadapan')}<input data-push-days type="number" min="7" max="365" value="${st.days}"></label></div>
+ let st;try{st=await backend.request('/api/nobeds/push?'+new URLSearchParams({propertyId:pid}));}catch(e){box.textContent=errorText(e);return;}
+ const panel=box.parentElement;if(!panel)return;
+ const missing=!st.plans.some(p=>p.code===st.plan);
+ const remap=L('请先核对并保存房源对应关系。','Review and save the room mapping first.','Semak dan simpan padanan bilik dahulu.');
+ const recheck=L('设置或房态已更新，请刷新并重新试算。','Settings or availability changed. Refresh and run a new trial.','Tetapan atau inventori berubah. Muat semula dan cuba lagi.');
+ box.innerHTML=`<h3>${L('房态房价推送（到 Nobeds）','Push availability & rates to Nobeds','Hantar inventori dan kadar ke Nobeds')}</h3>
+  <p class="muted">${L('按马来西亚日期试算每天的可售数、房价和最少晚数。试算只保存本地报告。更换计划、天数或房源对应关系会暂停自动推送。','Preview availability, price and minimum stay by Malaysian date. Trials save a local report only. Changing the plan, date range or mapping pauses automatic pushes.','Semak inventori, kadar dan minimum malam mengikut tarikh Malaysia. Percubaan hanya menyimpan laporan tempatan. Perubahan pelan, tempoh atau padanan akan menjeda hantaran automatik.')}</p>
+  <div class="form-grid"><label>${L('价格计划','Rate plan','Pelan harga')}<select data-push-plan>${missing?`<option value="" disabled selected>${L('选择有效计划','Select an active plan','Pilih pelan aktif')}</option>`:''}${st.plans.map(p=>`<option value="${escape(p.code)}" ${p.code===st.plan?'selected':''}>${escape(p.name)} (${escape(p.code)})</option>`).join('')}</select></label>
+   <label>${L('从今天起的天数','Days including today','Hari termasuk hari ini')}<input data-push-days type="number" min="7" max="365" step="1" required value="${Number(st.days)}"></label></div>
+  ${st.reviewRequired?`<p role="alert">${L('旧版自动推送已暂停。请先试算并复核，再决定是否启用。','Previous automatic pushes are paused. Review a new trial before activation.','Hantaran automatik lama dijeda. Semak percubaan baharu sebelum pengaktifan.')}</p>`:''}
+  <p data-push-dirty hidden></p>
   <div class="form-actions"><button type="button" data-push-save>${L('保存','Save','Simpan')}</button>
-   <button type="button" data-push-dry>${L('试运行（只算不推）','Trial (no push)','Cuba (tanpa hantar)')}</button>
-   <button type="button" data-push-toggle="${st.enabled?'off':'on'}">${st.enabled?L('关闭自动推送','Turn push off','Matikan'):L('打开自动推送','Turn push on','Hidupkan')}</button></div>
-  <p role="status"></p>
-  ${r?`<p class="muted">${escape((r.dryRun?L('试运行','Trial','Cubaan'):L('最近推送','Last push','Terakhir'))+' · '+new Date(r.at).toLocaleString(lang)+' · '+L(`共 ${r.cells} 格，有变化 ${r.changed}`+(r.dryRun?'':`，已推 ${r.pushed}，失败 ${r.failed}`),`${r.cells} cells, ${r.changed} changed`,''))}
-   ${r.sample?.length?'<br>'+r.sample.map(x=>escape(`${x.date} · ${L('房源','rental','unit')} ${x.nobedsRoomId} · ${L('可售','available','ada')} ${x.available} · ${x.price}${x.minStay?' · '+L('最少','min','min')+' '+x.minStay:''}`)).join('<br>'):''}
-   ${r.problems?.length?'<br>'+escape(r.problems.join('; ')):''}${r.errors?.length?'<br>'+escape(r.errors.join('; ')):''}</p>`:''}`;
+   <button type="button" data-push-dry>${L('试算（不推送）','Trial (no push)','Cuba tanpa hantar')}</button>
+   <button type="button" data-push-toggle="${st.enabled?'off':'on'}">${st.enabled?L('关闭自动推送','Turn push off','Matikan hantaran'):L('打开自动推送','Turn push on','Aktifkan hantaran')}</button></div>
+  <p role="status"></p>${channelPushReview(st.report,L)}`;
  const msg=box.querySelector('[role="status"]');msg.textContent=feedback;
- const post=async(path,data,done)=>{msg.textContent=L('处理中…','Working…','Sedang diproses…');
-  try{await backend.request('/api/nobeds/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':backend.csrf},body:JSON.stringify({propertyId:pid,...data})});await renderNobedsPush(box,pid,nobeds,done);}
-  catch(e){msg.textContent=({nobeds_map_required:L('请先在上面保存房源和房型的对应关系','Save the rental mapping first','Simpan pemetaan dahulu')})[e.message]||errorText(e);}};
- box.querySelector('[data-push-save]').onclick=()=>post('push',{plan:box.querySelector('[data-push-plan]').value,days:Number(box.querySelector('[data-push-days]').value)},L('已保存。','Saved.','Disimpan.'));
- box.querySelector('[data-push-dry]').onclick=()=>post('push-run',{dryRun:true},L('试运行完成，没有推送。','Trial done; nothing pushed.','Selesai.'));
- const tg=box.querySelector('[data-push-toggle]');tg.onclick=()=>{const on=tg.dataset.pushToggle==='on';
-  if(on&&!confirm(L('打开后 JOVIAN 会改 Nobeds 上的可售房数和价格，Nobeds 再推给 OTA，客人马上看得到。请确认 OTA 已经改由 Nobeds 连接、价格计划的价格都已填好。确定打开？','JOVIAN will change availability and prices in Nobeds, which pushes them to the OTAs immediately. Turn on?','Hidupkan?')))return;
-  post('push',{enabled:on},L('已保存。','Saved.','Disimpan.'));};
+ const field=s=>box.querySelector('[data-push-'+s+']');
+ const plan=field('plan'),days=field('days'),save=field('save'),dry=field('dry'),tg=field('toggle'),hint=field('dirty');
+ let busy=false;
+ const check=()=>{
+   const valid=plan.value&&days.checkValidity();
+   const dirty=plan.value!==st.plan||Number(days.value)!==st.days;
+   const mapping=panel.querySelector('[data-nobeds-orders]')?.dataset.mapReady==='yes'&&st.mapped&&!st.mappingPending;
+   save.disabled=busy||!valid;
+   dry.disabled=busy||!mapping||dirty||!valid;
+   tg.disabled=busy||(!st.enabled&&(dry.disabled||!st.ready));
+   hint.textContent=!plan.value?L('请先选择有效计划。','Choose an active plan.','Pilih pelan aktif.'):!valid?L('天数需为 7 至 365 的整数。','Use 7 to 365 whole days.','Masukkan 7 hingga 365 hari penuh.'):
+    dirty?L('更改未保存，先保存再试算。','Save changes before running a trial.','Simpan perubahan sebelum percubaan.'):!mapping?remap:
+    !st.enabled&&!st.ready?L('完成试算并处理所有问题后才能启用。','Run a complete trial and resolve issues before activation.','Selesaikan percubaan dan semua isu sebelum pengaktifan.'):'';
+   hint.hidden=!hint.textContent;
+ };
+ box.onmappingchange=check;
+ days.oninput=days.onchange=plan.onchange=check;check();
+ const post=async(path,data,done)=>{
+  if(busy)return;
+  busy=true;check();plan.disabled=days.disabled=true;msg.textContent=L('处理中…','Working…','Sedang diproses…');
+  try{
+   await backend.request('/api/nobeds/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':backend.csrf},body:JSON.stringify({propertyId:pid,expectedEpoch:st.epoch,...data})});
+   if(box.isConnected)await renderNobedsPush(box,pid,nobeds,done);
+  }catch(e){
+   msg.textContent=({nobeds_map_required:remap,nobeds_map_pending:remap,nobeds_push_stale:recheck,nobeds_trial_required:recheck,
+    nobeds_push_busy:L('本店正在核对房态房价，稍后再试。','Another run is in progress. Try again later.','Semakan sedang berjalan. Cuba lagi nanti.')})[e.message]||errorText(e);
+   busy=false;plan.disabled=days.disabled=false;check();
+  }
+ };
+ const saved=L('已保存。','Saved.','Disimpan.');
+ save.onclick=()=>post('push',{plan:plan.value,days:Number(days.value)},saved);
+ dry.onclick=()=>post('push-run',{dryRun:true},L('试算完成，未向渠道发送。','Trial complete. Nothing sent.','Percubaan selesai. Tiada hantaran.'));
+ tg.onclick=()=>{
+  const on=tg.dataset.pushToggle==='on';
+  if(on&&!confirm(L('自动推送会每 5 分钟尝试更新渠道库存和价格。请先确认渠道切换和房源对应关系。确定打开？','Automatic pushes can change channel inventory and prices every 5 minutes. Have you confirmed the switch and mapping?','Hantaran automatik boleh mengubah inventori dan kadar setiap 5 minit. Sahkan pertukaran saluran dan padanan?')))return;
+  post('push',{enabled:on},saved);
+ };
 }
 async function renderNobedsSync(feedback=''){
  const L=rateLabel,pid=propertyId,content=$('#content'),title=t('nobedsSync');
@@ -1333,7 +1868,7 @@ async function renderNobedsSync(feedback=''){
   ${r.errors.length?`<ul class="error">${r.errors.map(e=>`<li>${labels[e.route]} · ${messages[e.code]}${e.status?' (HTTP '+cell(e.status)+')':''}</li>`).join('')}</ul>`:''}`:
   `<p class="muted">${L('还没有运行过。','No trial run yet.','Semakan belum dijalankan.')}</p>`;
  panel.innerHTML=`<div class="panel-head"><h2>${title}</h2></div>
-  <p>${L('此页仅保存令牌并执行只读检查。试运行不会写入 JOVIAN 订单、推送库存或房价，也不会连接或切换任何 OTA 渠道。ISOLA 的 OTA 房源继续使用 SmartOrder。','This page saves the token and runs a read-only check. The check leaves JOVIAN bookings, inventory, rates and OTA connections untouched. ISOLA’s OTA listings stay on SmartOrder.','Halaman ini menyimpan token dan menjalankan semakan baca sahaja. Semakan tidak mengubah tempahan JOVIAN, inventori, kadar atau sambungan OTA. Penyenaraian OTA ISOLA kekal di SmartOrder.')}</p>
+  <p>${L('上方账号检查只读，不切换渠道。重新填入令牌并保存会暂停自动导入、推送和消息发送，需重新核对房源。','The account check is read-only. Saving a replacement token pauses imports, pushes and messaging until rentals are reviewed.','Semakan akaun hanya membaca data. Menyimpan token ganti menjeda import, hantaran dan mesej sehingga unit disemak.')}</p>
   <p class="muted">${L('Traveloka 不在本次范围内。青年旅舍床位设置将在后续处理。','Traveloka is outside this release. Hostel bed setup is planned for later.','Traveloka di luar skop keluaran ini. Persediaan katil asrama dibuat kemudian.')}</p>
   <form class="form-grid">
    <label>${L('Nobeds API 令牌','Nobeds API token','Token API Nobeds')}
@@ -1395,17 +1930,80 @@ async function renderSmartOrderSync(){
  const L=rateLabel;
  if(!(backend.user&&backend.user.role==='admin')){$('#content').innerHTML=`<section class="panel"><h2>${t('smartorderSync')}</h2><p>${L('只有管理员可以设置 SmartOrder 同步。','Only administrators can set up SmartOrder sync.','Hanya pentadbir boleh menetapkan segerak SmartOrder.')}</p></section>`;return;}
  $('#content').innerHTML=`<section class="panel smartorder-sync"><div class="panel-head"><h2>${t('smartorderSync')}</h2></div><p class="muted">${L('加载中…','Loading…','Memuatkan…')}</p></section>`;
- let st;try{st=await backend.request('/api/smartorder?propertyId='+encodeURIComponent(propertyId));}catch(e){$('#content .muted').textContent=errorText(e);return;}
- const r=st.lastReport,reportHtml=!r?`<p class="muted">${L('还没有运行过。','Not run yet.','Belum dijalankan.')}</p>`:`<table data-so-report><tbody>
-  <tr><th>${L('时间','Time','Masa')}</th><td>${escape(new Date(r.at).toLocaleString())} · ${r.dryRun?L('试运行（未写入）','Trial run (nothing written)','Larian percubaan'):L('正式同步','Live sync','Segerak sebenar')}</td></tr>
+ const pid=propertyId,loading=$('#content .smartorder-sync');
+ let st;try{st=await backend.request('/api/smartorder?propertyId='+encodeURIComponent(pid));}
+ catch(e){if(loading.isConnected)loading.querySelector('.muted').textContent=errorText(e);return;}
+ if(!loading.isConnected||pid!==propertyId)return;
+ const r=st.lastReport,review=r?.review;
+ const current=review&&st.reviewCurrent&&review.revision===state.revisions?.[pid];
+ const ready=!!(current&&review.consistent&&st.canRelease);
+ const labels={
+   errors:L('读取或处理失败','Read or processing errors','Ralat bacaan atau pemprosesan'),
+   unmapped:L('无法完整对应','Incomplete mappings','Padanan tidak lengkap'),
+   empty:L('未读到可核对的住宿','No stays to compare','Tiada penginapan untuk disemak'),
+   pendingChanges:L('待新增或更新','Pending additions or changes','Tambahan atau perubahan tertunda'),
+   duplicates:L('疑似重复订单','Possible duplicates','Kemungkinan tempahan berganda'),
+   occupied:L('在住缺少有效房号或与其他在住客人占用同一房间或床位','Missing room or overlapping occupancy for in-house stays','Bilik tidak sah atau penginapan semasa bertindih'),
+   paidUnknown:L('来源未提供已收金额，请核对原单','Source payment missing. Check the original booking.','Bayaran sumber tiada. Semak tempahan asal.'),
+   amountMismatch:L('试排后仍无法核实金额','Amounts still unverified after simulation','Amaun belum disahkan selepas simulasi'),
+   missing:L('两边未配对的住宿','Unmatched stays','Penginapan tidak sepadan'),
+   mismatch:L('房号、日期或状态不符','Room, dates or status differ','Bilik, tarikh atau status berbeza'),
+   boxed:L('仍在暂存箱，未占房','Boxed without inventory','Dalam kotak tanpa inventori'),
+   unassigned:L('未固定房间','No room assigned','Bilik belum ditetapkan'),
+   conflicts:L('前台与来源冲突','Conflicting front desk updates','Konflik kemas kini kaunter'),
+   inventory:L('库存试排失败','Allocation failed','Agihan bilik gagal'),
+   timing:L('当日入离需人工核对','Review same-day stays','Semak penginapan hari sama'),
+   stale:L('核对期间数据已变化','Data changed during trial','Data berubah semasa percubaan')
+ };
+ const syncMessages=new Map([
+   ['channel_reference_conflict',L('渠道或订单编号冲突，原单未改','Conflicting channel or reference. Original stay retained.','Konflik saluran atau rujukan. Rekod asal dikekalkan.')],
+   ['nightly_amount',L('逐夜价不完整或与房费总额不符，请核对原单','Review missing nightly rates or a total that differs from the room charge.','Semak kadar malam yang tidak lengkap atau jumlah yang tidak sepadan dengan caj bilik.')],
+   ['paid_missing',L('缺少已收金额，保留原记录','Payment missing. Original receipt retained.','Bayaran tiada. Resit asal dikekalkan.')],
+   ['payment_allocation',L('已收总额不变但房间分摊不同，原账未改','Same total paid, different room allocation. Receipts retained.','Jumlah bayaran sama tetapi agihan bilik berbeza. Resit asal dikekalkan.')],
+   ['external_missing_stay',L('来源少了房间，整单保留原记录','Missing room in source. Original booking retained.','Bilik tiada dalam sumber. Tempahan asal dikekalkan.')],
+   ['external_in_house',L('在住信息冲突，请核对房号、实际占用、房型和抵达时间。原单未改。','Check room assignment, occupancy, room type and arrival time. Original booking retained.','Semak agihan bilik, penghuni, jenis bilik dan waktu tiba. Tempahan asal dikekalkan.')],
+   ['external_bill_state',L('账单已有结算、拆账或转账记录，原账未改','Settlement, split or transfer on file. Original bill retained.','Penyelesaian, pecahan bil atau pindahan direkodkan. Bil asal dikekalkan.')],
+   ['audited',L('涉及已夜审房费，原账未改','Audited room charges retained.','Caj bilik yang telah diaudit dikekalkan.')],
+   ['inventory_conflict',L('住宿日期内没有可连续安排的房间，请核对房态','No room available for the full stay. Check the calendar.','Tiada bilik tersedia sepanjang penginapan. Semak kalendar.')]
+ ]);
+ const syncProblem=code=>syncMessages.get(code==='No continuous allocation satisfies inventory constraints'?'inventory_conflict':code)||code;
+ const result=!review?'required':!current?'stale':review.consistent?'matched':'blocked';
+ const heading={
+   required:L('切换前请先试运行','Run a trial before conversion','Jalankan percubaan sebelum penukaran'),
+   stale:L('核对结果已过期，请重新试运行','Trial out of date. Run it again.','Semakan sudah luput. Ulangi percubaan.'),
+   matched:L('本次核对一致','Matched in this trial','Sepadan dalam percubaan ini'),
+   blocked:L('尚有差异，请先核对','Differences found. Review before conversion.','Perbezaan ditemui. Semak sebelum penukaran.')
+ }[result];
+ const comparisons={
+   existing:L('已有镜像','Existing mirrors','Salinan sedia ada'),
+   newStays:L('新增住宿','New stays','Penginapan baharu'),
+   nightlyChanged:L('逐夜价或日期变化','Nightly rates or dates changed','Kadar malam atau tarikh berubah'),
+   paidChanged:L('来源已收变化','Source payment changed','Bayaran sumber berubah'),
+   paidUnknown:L('来源已收未知','Source payment unknown','Bayaran sumber tidak diketahui'),
+   unresolved:L('试排后金额待核对','Amounts to review after trial','Amaun untuk disemak selepas percubaan')
+ };
+ const breakdown=review?.reconciliation?`<section data-so-reconciliation>
+   <h4>${L('逐项核对房费和已收款','Room charges and payments by stay','Caj bilik dan bayaran mengikut penginapan')}</h4>
+   <p class="muted">${L('按住宿项计数。比较试运行前的逐夜价和来源分摊的已收款，不含前台另收款和押金。同一项可能有多处变化。','Counts compare each stay with its pre-trial rates and source payment allocation. Local receipts and deposits are excluded. A stay can have several changes.','Bilangan mengikut penginapan berbanding kadar dan agihan bayaran sumber sebelum percubaan. Bayaran kaunter dan deposit dikecualikan. Satu penginapan boleh mempunyai beberapa perubahan.')}</p>
+   <dl>${Object.entries(comparisons).map(([key,label])=>{
+     const n=review.reconciliation[key];
+     return `<div data-so-compare="${key}" data-count="${n}"><dt>${label}</dt><dd>${n}</dd></div>`;
+   }).join('')}</dl></section>`:'';
+ const reviewHtml=`<section data-so-review="${result}" role="status"><h4>${heading}</h4>
+   ${review?`<div>${L('退房日期范围','Check-out range','Julat daftar keluar')} ${escape(r.since)} → ${escape(r.endDate)} · ${L('已核对住宿','Stays checked','Penginapan disemak')} ${review.checked} · ${L('预计新增 / 更新 / 无变化','Expected new / changed / unchanged','Dijangka baharu / berubah / kekal')} ${r.created} / ${r.updated} / ${r.unchanged}</div>
+   ${Object.keys(review.issues).length?`<ul>${Object.entries(review.issues).map(([k,n])=>`<li data-so-issue="${escape(k)}" data-count="${n}">${escape(labels[k]||k)} · ${n}</li>`).join('')}</ul>`:''}`:''}
+   ${breakdown}
+   <p class="muted">${L('仅核对指定日期内的住宿和本店库存。还需复核收款、押金、关房和各 OTA 最后新增及变更的订单。试运行不会切换渠道。','This trial covers stays and inventory in the stated period. Reconcile payments, deposits, blocks and the latest OTA changes separately. It does not switch channels.','Percubaan hanya menyemak penginapan dan inventori dalam julat ini. Semak bayaran, deposit, sekatan bilik dan perubahan OTA terkini secara berasingan. Saluran tidak ditukar.')}</p></section>`;
+ const reportHtml=!r?`<p class="muted">${L('还没有运行过。','Not run yet.','Belum dijalankan.')}</p>`:`<table data-so-report><tbody>
+  <tr><th>${L('时间','Time','Masa')}</th><td>${escape(new Date(r.at).toLocaleString())} · ${r.dryRun?L('试运行（未写入订单）','Trial run (no bookings written)','Larian percubaan'):L('正式同步','Live sync','Segerak sebenar')}</td></tr>
   ${r.error?`<tr><th>${L('结果','Result','Keputusan')}</th><td class="error">${escape(r.error)}</td></tr>`:''}
   <tr><th>${L('SmartOrder 订单','SmartOrder orders','Pesanan SmartOrder')}</th><td>${r.orders}</td></tr>
   <tr><th>${L('可映射的住宿','Stays that map','Penginapan dipadankan')}</th><td>${r.stays}</td></tr>
   ${r.dryRun?'':`<tr><th>${L('新增 / 更新 / 无变化','Created / updated / unchanged','Baru / dikemas kini / tiada perubahan')}</th><td>${r.created} / ${r.updated} / ${r.unchanged}</td></tr>`}
-  <tr><th>${L('对不上的房间','Rooms that do not map','Bilik tidak dipadankan')}</th><td>${r.problems.length?r.problems.map(p=>escape(`${p.orderNum||''} ${p.roomTypeName||''} ${p.room||''} (${p.code})`)).join('<br>'):'0'}</td></tr>
-  <tr><th>${L('错误','Errors','Ralat')}</th><td>${r.errors.length?r.errors.map(e=>escape(`${e.orderNum||''} ${(e.stays||[]).join('; ')} · ${e.error==='No continuous allocation satisfies inventory constraints'?L('这个房型这几天已经满了，JOVIAN 写不进去，请到 SmartOrder 核对是否超订','this room type is full on these dates; check SmartOrder for an overbooking','jenis bilik penuh; semak SmartOrder'):e.error}${e.reserveStatus!=null?` · SmartOrder ${L('状态码','status','status')} ${e.reserveStatus}/${(e.roomStatus||[]).join(',')}`:''}${e.channel?' · '+e.channel:''}`)).join('<br>'):'0'}</td></tr>
-  ${(r.boxed||[]).length?`<tr><th>${L('放入订单盒子','Put in order box','Dalam kotak')}</th><td>${r.boxed.map(e=>escape(`${e.orderNum} ${(e.stays||[]).join('; ')}${e.channel?' · '+e.channel:''}`)).join('<br>')}<br><span class="muted">${L('房间和房型都满了，自动放进订单盒子，不占房。如果其中有要入住的客人，请在订单详情里移出盒子并排房。','Room type full, so these went into the order box and hold no room. Move any real guest out of the box and assign a room.','Penuh; dimasukkan ke kotak.')}</span></td></tr>`:''}
-  ${(r.floating||[]).length?`<tr><th>${L('暂未排房','Room pending','Bilik belum ditetap')}</th><td>${r.floating.map(e=>escape(`${e.orderNum} ${(e.stays||[]).join('; ')}`)).join('<br>')}<br><span class="muted">${L('SmartOrder 里换了房，原房间在 JOVIAN 还被别的单占着。订单已写入，先按房型占位，下一轮同步会自动排到 SmartOrder 的房间。','Moved rooms in SmartOrder while the room is still held here. The stay is saved and holds its room type; the next sync puts it in the SmartOrder room.','Ditukar bilik di SmartOrder; penyegerakan seterusnya akan menetapkan bilik.')}</span></td></tr>`:''}</tbody></table>`;
+  <tr><th>${L('对不上的房间','Rooms that do not map','Bilik tidak dipadankan')}</th><td>${r.problems.length?r.problems.map(p=>escape(`${p.orderNum||''} ${p.roomTypeName||''} ${p.room||''} (${syncProblem(p.code)})`)).join('<br>'):'0'}</td></tr>
+  <tr><th>${L('错误','Errors','Ralat')}</th><td>${r.errors.length?r.errors.map(e=>escape(`${e.orderNum||''} ${(e.stays||[]).join('; ')} · ${syncProblem(e.error)}${e.reserveStatus!=null?` · SmartOrder ${L('状态码','status','status')} ${e.reserveStatus}/${(e.roomStatus||[]).join(',')}`:''}${e.channel?' · '+e.channel:''}`)).join('<br>'):'0'}</td></tr>
+  ${(r.boxed||[]).length?`<tr><th>${r.dryRun?L('预计放入暂存箱','Would be boxed','Dijangka dalam kotak'):L('放入订单盒子','Put in order box','Dalam kotak')}</th><td>${r.boxed.map(e=>escape(`${e.orderNum} ${(e.stays||[]).join('; ')}${e.channel?' · '+e.channel:''}`)).join('<br>')}<br><span class="muted">${r.dryRun?'':L('房间和房型都满了，自动放进订单盒子，不占房。如果其中有要入住的客人，请在订单详情里移出盒子并排房。','Room type full, so these went into the order box and hold no room. Move any real guest out of the box and assign a room.','Penuh; dimasukkan ke kotak.')}</span></td></tr>`:''}
+  ${(r.floating||[]).length?`<tr><th>${L('暂未排房','Room pending','Bilik belum ditetap')}</th><td>${r.floating.map(e=>escape(`${e.orderNum} ${(e.stays||[]).join('; ')}`)).join('<br>')}<br><span class="muted">${r.dryRun?'':L('SmartOrder 里换了房，原房间在 JOVIAN 还被别的单占着。订单已写入，先按房型占位，请在下一轮同步后复核房间。','Moved rooms in SmartOrder while the room is still held here. The stay is saved and holds its room type; verify the assignment after the next sync.','Ditukar bilik di SmartOrder; semak bilik selepas segerak seterusnya.')}</span></td></tr>`:''}</tbody></table>`;
  $('#content').innerHTML=`<section class="panel smartorder-sync"><div class="panel-head"><h2>${t('smartorderSync')}</h2></div>
   <p>${L('把 SmartOrder 上的订单只读同步到本门店：只读取，不会改动或删除 SmartOrder 上的任何数据。同步来的订单在 JOVIAN 里只读，只能在 SmartOrder 修改。','Mirror this property\'s SmartOrder bookings here, read-only: nothing on SmartOrder is ever changed or deleted. Mirrored stays are read-only in JOVIAN and are changed in SmartOrder.','Salin tempahan SmartOrder ke sini secara baca sahaja.')}</p>
   <p class="muted">${L('同步前请先在“房间设置”里建好与 SmartOrder 同名的房型和房号；订单不要再用导入中心导入，否则会重复。','Before syncing, set up room types and room numbers with the same names as in SmartOrder. Do not also import the bookings through the import centre, or they will be duplicated.','Sediakan jenis bilik dan nombor bilik yang sama dahulu.')}</p>
@@ -1415,74 +2013,307 @@ async function renderSmartOrderSync(){
    <label>Hotel ID<input name="hotelNum" inputmode="numeric" required value="${st.configured?escape(st.hotelNum):''}"></label>
    <label>${L('从哪天的退房开始','Check-outs from','Daftar keluar dari')}<input name="since" type="date" value="${escape(st.since||'2026-11-01')}"></label>
    <label style="display:flex;flex-direction:row;align-items:center;gap:8px"><input name="enabled" type="checkbox" style="width:auto" ${st.enabled?'checked':''}> ${L('启用自动同步（每 10 分钟）','Turn on automatic sync (every 10 minutes)','Hidupkan segerak automatik')}</label>
-   <div class="form-actions"><button type="submit">${L('保存','Save','Simpan')}</button><button type="button" id="so-dry">${L('试运行（只读取，不写入）','Trial run (read only)','Larian percubaan')}</button><button type="button" id="so-live">${L('立即同步一次','Sync now','Segerak sekarang')}</button></div>
+   <div class="form-actions"><button type="submit">${L('保存','Save','Simpan')}</button><button type="button" id="so-dry">${L('试运行（不写订单）','Trial run (no booking changes)','Larian percubaan')}</button><button type="button" id="so-live">${L('立即同步一次','Sync now','Segerak sekarang')}</button></div>
   </form><p id="so-msg" class="error"></p>
   ${st.configured?`<p class="muted">${L('同步写入时使用的账号：','Sync writes as: ','Ditulis sebagai: ')}${escape(st.syncUser||'')} · ${L('Client Secret 只保存，不会再显示。','The client secret is stored and never shown again.','Rahsia disimpan dan tidak dipaparkan lagi.')}</p>`:''}
+  ${reviewHtml}
   <h3>${L('最近一次结果','Last result','Keputusan terakhir')}</h3>${reportHtml}
-  ${(()=>{const n=state.orders.filter(o=>o.propertyId===propertyId&&o.external&&!o.external.released).length;return n?`<h3>${L('正式切换到 JOVIAN','Switch over to JOVIAN','Tukar ke JOVIAN')}</h3>
+  ${(()=>{const n=state.orders.filter(o=>o.propertyId===propertyId&&o.external&&!o.external.released&&(o.external.provider||'smartorder')==='smartorder').length;return n?`<h3>${L('正式切换到 JOVIAN','Switch over to JOVIAN','Tukar ke JOVIAN')}</h3>
   <p class="muted">${L(`停用 SmartOrder 时用：把同步来的 ${n} 张订单转为 JOVIAN 本地订单，之后改期、改价、取消都在 JOVIAN 办，同步不再改它们（原 SmartOrder 订单号保留在渠道信息里）。请先取消上面的“启用自动同步”并保存。`,`When retiring SmartOrder: turn the ${n} mirrored stays into JOVIAN stays you can fully edit here. Turn off automatic sync above first.`,`Tukar ${n} tempahan kepada tempahan JOVIAN. Matikan segerak automatik dahulu.`)}</p>
-  <button type="button" id="so-release" ${st.enabled?'disabled':''}>${L('转为本地订单','Convert to JOVIAN stays','Tukar ke tempahan JOVIAN')}</button>`:''})()}</section>`;
+  <button type="button" id="so-release" ${ready?'':'disabled'}>${L('转为本地订单','Convert to JOVIAN stays','Tukar ke tempahan JOVIAN')}</button>`:''})()}</section>`;
  const msg=$('#so-msg'),form=$('#so-form');
- if(st.configured)form.clientId.value='';
- const post=(path,data)=>backend.request(path,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':backend.csrf},body:JSON.stringify({propertyId,...data})});
+ const input=name=>form.elements.namedItem(name);
+ const post=(path,data)=>{
+   if(pid!==propertyId||!form.isConnected)throw Error('stale_revision');
+   return backend.request(path,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':backend.csrf},body:JSON.stringify({propertyId:pid,...data})});
+ };
  form.onsubmit=async e=>{e.preventDefault();msg.textContent='';
-  const clientId=form.clientId.value.trim();
-  try{await post('/api/smartorder/config',{clientId,clientSecret:form.clientSecret.value,hotelNum:form.hotelNum.value.trim(),since:form.since.value,enabled:form.enabled.checked});renderSmartOrderSync();}catch(err){msg.textContent=errorText(err);}};
+  const clientId=input('clientId').value.trim();
+  try{await post('/api/smartorder/config',{clientId,clientSecret:input('clientSecret').value,hotelNum:input('hotelNum').value.trim(),since:input('since').value,enabled:input('enabled').checked});if(form.isConnected)renderSmartOrderSync();}catch(err){msg.textContent=errorText(err);}};
  const run=async dryRun=>{msg.textContent=L('正在读取 SmartOrder，可能需要一两分钟…','Reading SmartOrder; this can take a minute or two…','Membaca SmartOrder…');
-  try{await post('/api/smartorder/run',{dryRun});await refreshShared();renderSmartOrderSync();}catch(err){msg.textContent=errorText(err);}};
+  try{await post('/api/smartorder/run',{dryRun});if(!form.isConnected||pid!==propertyId)return;await refreshShared();if(pid===propertyId&&view==='smartorderSync')renderSmartOrderSync();}catch(err){msg.textContent=errorText(err);}};
  $('#so-dry').onclick=()=>run(true);
  $('#so-live').onclick=()=>{if(confirm(L('把 SmartOrder 订单写入 JOVIAN？SmartOrder 上的数据不会被改动。','Write SmartOrder bookings into JOVIAN? Nothing on SmartOrder changes.','Tulis tempahan ke JOVIAN?')))run(false);};
  $('#so-dry').disabled=$('#so-live').disabled=!st.configured;
- const rel=$('#so-release');if(rel)rel.onclick=async()=>{if(!confirm(L('转为本地订单后，这些订单不再跟 SmartOrder 同步，不能撤回。确定？','After this, these stays no longer follow SmartOrder. This cannot be undone. Continue?','Tidak boleh dibatalkan. Teruskan?')))return;
+ const rel=$('#so-release');
+ // Trial and conversion always refer to the saved configuration. Invalidate
+ // the displayed result on edits without inspecting credential fields.
+ const invalidate=()=>{
+   $('#so-dry').disabled=$('#so-live').disabled=true;
+   if(rel)rel.disabled=true;
+   msg.textContent=L('设置尚未保存。请保存后重新试运行，或重新打开此页放弃修改。','There are unsaved settings. Save and repeat the trial, or reopen this page to discard changes.','Tetapan belum disimpan. Simpan dan ulangi percubaan atau buka semula halaman untuk membatalkan perubahan.');
+   const section=$('[data-so-review]');
+   section.dataset.soReview='stale';
+   section.querySelector('h4').textContent=L('此结果对应上次保存的设置','Result for previously saved settings','Keputusan untuk tetapan terdahulu');
+ };
+ form.addEventListener('input',invalidate);
+ form.addEventListener('change',invalidate);
+ if(rel)rel.onclick=async()=>{if(rel.disabled||!ready||!form.isConnected||pid!==propertyId||!confirm(L('转为本地订单后，这些订单不再跟 SmartOrder 同步，不能撤回。确定？','After this, these stays no longer follow SmartOrder. This cannot be undone. Continue?','Tidak boleh dibatalkan. Teruskan?')))return;
   try{await commit({type:'external_release',provider:'smartorder',confirm:'RELEASE'});renderSmartOrderSync();}catch(err){msg.textContent=errorText(err);}};
 }
 // 导入中心: CSV → 预检 → 试运行 → 分批导入；最近一次导入在没有其他操作前可整批撤销。
 const importKindName=k=>({roomTypes:rateLabel('房型','Room types','Jenis bilik'),rooms:rateLabel('房间 / 床位','Rooms / beds','Bilik / katil'),customers:rateLabel('客户档案','Guest profiles','Profil tetamu'),corporates:rateLabel('企业客户','Corporate clients','Pelanggan korporat'),bookings:rateLabel('订单（未来 + 在住）','Bookings (future + in-house)','Tempahan')})[k];
-const importErrorText=e=>{const m={empty:rateLabel('文件没有数据行','The file has no data rows','Tiada baris data'),missing_columns:rateLabel('缺少必填列','Missing required columns','Lajur wajib tiada'),room_type:rateLabel('找不到这个房型（请先导入房型）','Room type not found (import room types first)','Jenis bilik tiada'),suite_room:rateLabel('整套房型请在“组合整套”里设置','Set up whole-unit types under Combine','Jenis suite'),beds:rateLabel('床位房型要填床位号，客房不要填','Bed types need bed labels; rooms must not have them','Label katil'),product:rateLabel('销售类型只能是 房间 / 床位 / 整套','Type must be room / bed / suite','Jenis'),gender:rateLabel('性别只能是 不限 / 女 / 男','Gender must be any / female / male','Jantina'),max_guests:rateLabel('最多入住人数不对（床位只能 1 人）','Wrong max guests (beds take 1)','Bilangan tetamu'),amount:rateLabel('金额格式不对','Amount format is wrong','Format amaun'),date:rateLabel('日期格式不对','Date format is wrong','Format tarikh'),dates:rateLabel('入住 / 退房日期不对','Check-in / check-out dates are wrong','Tarikh salah'),room:rateLabel('找不到这个房号（请先导入房间）','Room not found (import rooms first)','Bilik tiada'),total_split:rateLabel('总房费不能按晚数整除，请改填每晚房费','Total does not divide evenly by nights; use the nightly rate','Jumlah tidak boleh dibahagi'),status:rateLabel('状态只能是 预订 / 在住','Status must be reserved / in-house','Status'),method:rateLabel('付款方式不认识（现金 / 银行 / 刷卡 / OTA）','Unknown payment method (cash / bank / card / OTA)','Kaedah bayaran'),in_house_date:rateLabel('在住订单的日期必须包含当前营业日','An in-house booking must span the current business date','Tarikh dalam rumah'),corp_type:rateLabel('类型只能是 公司 / 旅行社 / 其他','Type must be company / agency / other','Jenis'),kind:'?'}[e.code];return (m||errorText({message:e.code}))+(e.detail?'：'+e.detail:'');};
-let importDraft=null;
+const importErrorText=e=>{const m={
+ property_mismatch:rateLabel('门店不匹配或名称重复。请核对门店编号并分店导入。','Property mismatch or ambiguous name. Check the property ID and use one file per property.','Penginapan tidak sepadan atau namanya tidak unik. Semak ID penginapan dan gunakan fail berasingan.'),
+ critical_heading:rateLabel('这一列有值，但无法确定含义。请核对内容并使用模板列名。','This column contains data but its meaning is unclear. Check the values and use a template heading.','Lajur ini mempunyai data tetapi maksudnya tidak jelas. Semak nilai dan gunakan tajuk dalam templat.'),
+ time_conflict:rateLabel('到离时刻与日期列中的时间不一致。请核对两列。','The arrival or departure time differs from the time in the date column. Check both columns.','Masa daftar masuk atau keluar berbeza daripada masa dalam lajur tarikh. Semak kedua-dua lajur.'),
+ catalog_duplicate:rateLabel('本店已有同名房间、可售单元或床位，请核对房号和床号。','A room, sale unit or bed at this property already has this name. Check the room and bed labels.','Nama bilik, unit jualan atau katil yang sama sudah digunakan di premis ini. Semak nombor bilik dan katil.'),
+ reference_heading:rateLabel('无法判断这一列是内部预订号还是渠道订单号。请把渠道单号列改名为「渠道订单号」，或从导入副本移除内部编号列。','We cannot tell if this is an internal or a channel reference. Rename the channel column to “Channel order ID” or remove the internal ID column from the import copy.','Kami tidak dapat membezakan nombor dalaman dan nombor saluran. Namakan lajur saluran “Nombor tempahan saluran” atau buang lajur dalaman daripada salinan import.'),
+ channel_source:rateLabel('已填写渠道订单号，请填写渠道后再导入。','A channel order ID is present. Provide the channel before importing.','Nombor tempahan saluran telah diisi. Nyatakan saluran sebelum mengimport.'),
+ duplicate_channel:rateLabel('本店同一渠道已有此订单号。请核对原单或多房分摊，不要重复录入。','This channel reference already exists at this property. Check the original or multi-room booking before importing.','Nombor rujukan saluran sudah ada di penginapan ini. Semak tempahan asal atau tempahan berbilang bilik dahulu.'),
+ csv_quotes:rateLabel('CSV 引号未正确配对，请核对后重新选择。','Check the CSV quotation marks and select the file again.','Semak tanda petikan CSV dan pilih fail semula.'),
+ import_size:rateLabel('单行内容超过导入限制。','Row exceeds the import size limit.','Baris melebihi had saiz import.'),
+ duplicate_column:rateLabel('同一字段有多列，请仅保留一列','Duplicate column. Keep only one.','Lajur berulang. Simpan satu sahaja.'),
+ currency:rateLabel('只支持马币，请核对币种','Only MYR is supported. Check the currency.','Hanya MYR disokong. Semak mata wang.'),
+ file_kind:rateLabel('文件与所选导入内容不符','The file does not match the selected category.','Fail tidak sepadan dengan kategori.'),
+ extra_columns:rateLabel('数据多于表头列数，请检查逗号','More values than headings. Check the commas.','Nilai melebihi tajuk lajur. Semak koma.'),
+ week_missing:rateLabel('请填写默认价或全部七天价格','Provide a default rate or all seven weekday rates.','Isi kadar lalai atau kadar bagi ketujuh-tujuh hari.'),
+ amount_missing:rateLabel('缺少住宿金额。免费入住请明确填写 0。','Enter a room price. Use 0 for a free stay.','Isi kadar bilik. Masukkan 0 untuk penginapan percuma.'),
+ amount_conflict:rateLabel('每晚房费乘晚数与总房费不符，请核对后只保留正确的金额。','Nightly rate times nights differs from the total. Check and keep only the correct price.','Kadar semalam darab bilangan malam berbeza daripada jumlah. Semak dan kekalkan harga yang betul sahaja.'),
+ empty:rateLabel('文件没有数据行','The file has no data rows','Tiada baris data'),missing_columns:rateLabel('缺少必填列','Missing required columns','Lajur wajib tiada'),room_type:rateLabel('本店没有唯一匹配的房型，请核对全名','No unique room type at this property. Check its full name.','Jenis bilik tidak sepadan secara unik. Semak nama penuh.'),suite_room:rateLabel('整套房型请在“组合整套”里设置','Set up whole-unit types under Combine','Gunakan fungsi gabung untuk seluruh unit.'),beds:rateLabel('床位房型要填床位号，客房不要填','Bed types need bed labels; rooms must not have them','Nyatakan nombor katil hanya jika menjual katil berasingan.'),product:rateLabel('销售类型只能是 房间 / 床位 / 整套','Type must be room / bed / suite','Gunakan Bilik, Katil atau Seluruh unit.'),gender:rateLabel('性别只能是 不限 / 女 / 男','Gender must be any / female / male','Gunakan Semua, Wanita atau Lelaki.'),max_guests:rateLabel('最多入住人数不对（床位只能 1 人）','Wrong max guests (beds take 1)','Bilangan tetamu'),amount:rateLabel('金额格式不对','Amount format is wrong','Format amaun'),date:rateLabel('日期格式不对','Date format is wrong','Format tarikh'),dates:rateLabel('请核对入住、退房日期和时间。','Check the arrival and departure dates and times.','Semak tarikh dan masa daftar masuk dan keluar.'),room:rateLabel('本店没有唯一匹配的房号，请核对完整房号或床号','No unique room at this property. Check the full room or bed label.','Semak nombor bilik atau katil penuh. Padanan mesti unik.'),total_split:rateLabel('总房费不能按晚数整除，请改填每晚房费','Total does not divide evenly by nights; use the nightly rate','Jumlah tidak boleh dibahagi'),status:rateLabel('仅支持预订或在住。请单独核对取消或其他状态的订单。','Only reserved and in-house rows are supported. Review cancellations and other statuses separately.','Hanya tempahan dan penginapan aktif diterima. Semak pembatalan dan status lain secara berasingan.'),method:rateLabel('付款方式不认识（现金 / 银行 / 刷卡 / OTA）','Unknown payment method (cash / bank / card / OTA)','Kaedah bayaran'),in_house_date:rateLabel('在住订单的日期必须包含当前营业日','An in-house booking must span the current business date','Tarikh dalam rumah'),corp_type:rateLabel('类型只能是 公司 / 旅行社 / 其他','Type must be company / agency / other','Jenis'),kind:'?'}[e.code];return (m||errorText({message:e.code}))+(e.detail?' · '+e.detail:'');};
+// Keep the file selection and the target property bound to one import view.
+let importDraft=null,importRunning=null;
+function showImportProgress(){
+ const panel=$('.import-center');
+ if(!panel)return;
+ const running=importRunning?.scope===propertyId?importRunning:null;
+ for(const field of panel.querySelectorAll('#import-file,#import-kind,[data-import-undo]'))field.disabled=!!running;
+ const status=panel.querySelector('#import-progress');
+ if(status)status.textContent=running?(running.checking?
+   rateLabel('核对渠道编号，尚未导入','Checking channel references before import','Menyemak rujukan saluran sebelum import'):
+   rateLabel('正在导入','Importing','Mengimport'))+' '+running.part+' / '+running.parts.length:'';
+}
+function importTemplateFor(kind){
+ const template=localizedImportTemplate(kind);
+ if(!['roomTypes','rooms','bookings'].includes(kind))return template;
+ const clocks=kind==='bookings'?[rateLabel('入住时间','Arrival time','Masa daftar masuk'),rateLabel('离店时间','Departure time','Masa daftar keluar')]:[];
+ const id=/^[a-zA-Z0-9_][a-zA-Z0-9_-]*$/.test(propertyId)?propertyId:'';
+ return template.map((row,index)=>index===0
+   ?[...row,rateLabel('门店编号','Property ID','ID penginapan'),...clocks]
+   :[...row,id,...clocks.map(()=>'')]);
+}
+function localizedImportTemplate(kind){
+ if(lang==='zh'||!['rooms','roomTypes','bookings'].includes(kind))return importTemplates[kind];
+ const ms=lang==='ms';
+ if(kind==='bookings'){
+   const headings=ms?'Nama tetamu,Nombor bilik,Tarikh daftar masuk,Tarikh daftar keluar,Kadar semalam,Jumlah harga bilik,Saluran,Nombor tempahan saluran,E-mel,Telefon,Negara,Catatan,Telah dibayar,Kaedah bayaran,Status':
+     'Guest name,Room,Arrival,Departure,Nightly rate,Room total,Source,Channel order ID,Email,Phone,Country,Notes,Paid,Payment method,Status';
+   const row=[...importTemplates.bookings[1]];
+   row[0]=ms?'Tetamu contoh':'Example guest';
+   row[13]=ms?'Dikutip OTA':'OTA';
+   row[14]=ms?'Ditempah':'Reserved';
+   return [headings.split(','),row];
+ }
+ if(kind==='rooms')return [ms?['Nombor bilik','Jenis bilik','Tingkat','Katil']:['Room number','Room type','Floor','Beds'],
+   ['TEST 101',ms?'Contoh Tasik':'Example Lake','1','']];
+ const headings=ms?'Nama jenis bilik,Nama Inggeris,Nama Melayu,Jenis jualan,Jantina,Tetamu maksimum,Kadar lalai,Isnin,Selasa,Rabu,Khamis,Jumaat,Sabtu,Ahad':
+   'Room type,English name,Malay name,Product,Gender,Max guests,Default rate,Mon,Tue,Wed,Thu,Fri,Sat,Sun';
+ return [headings.split(','),['示例湖景','Example Lake','Contoh Tasik',ms?'Bilik':'room',ms?'Semua':'any','2','','','','','','','','']];
+}
 function renderImportCenter(){
+ importDraft=null;
+ const scope=propertyId,property=state.properties.find(p=>p.id===scope);
  const admin=can('import_batch')||can('business_date_init'),log=importLog(state,propertyId);
- $('#content').innerHTML=`<section class="panel import-center"><div class="panel-head"><h2>${t('importCenter')}</h2></div>
-  <p>${rateLabel('把其他系统导出的数据一次导进来。按顺序导入：房型 → 房间 → 客户档案 → 企业客户 → 订单。文件用 Excel 另存为“CSV UTF-8”；列名可以用模板里的中文或英文。','Bring data in from another system. Import in this order: room types → rooms → guest profiles → corporate clients → bookings. Save the file from Excel as “CSV UTF-8”; headings can be the Chinese or English ones in the template.','Import data dari sistem lain mengikut turutan.')}</p>
-  <p class="muted">${rateLabel('每一行都走和手工录入完全相同的校验。导入前先预检并在本机试运行；任何一行不通过，整批都不会写入。最近一次导入在没有其他操作之前可以整批撤销。','Every row goes through the same checks as manual entry. Rows are checked and dry-run first; if any row fails, nothing is written. The latest import can be undone as a whole until anything else changes.','Setiap baris disemak.')}</p>
+ $('#content').innerHTML=`<section class="panel import-center"><div class="panel-head"><h2>${t('importCenter')}</h2><strong data-import-property="${escape(scope)}">${escape(property?.name||scope)} · ${escape(scope)}</strong></div>
+  <p>${rateLabel('每家门店单独准备 UTF-8 CSV。先导入房型，再导入房间或床位，最后导入订单。请替换示例行，核对每行的门店编号。','Use one UTF-8 CSV per property. Import room types first, then rooms or beds, then bookings. Replace example rows and check the property ID on each row.','Gunakan fail CSV UTF-8 berasingan untuk setiap penginapan. Import jenis bilik, kemudian bilik atau katil, diikuti tempahan. Gantikan contoh dan semak ID penginapan pada setiap baris.')}</p>
+  <p class="muted">${rateLabel('先在本机预检，确认门店和内容后分批写入。中途失败请先查导入记录，已完成的批次会保留。','Review the property and local preview before importing. If an import stops, check the history. Completed parts are retained.','Semak nama penginapan dan pratonton sebelum import. Jika terhenti, semak sejarah import. Bahagian yang sudah diimport akan kekal.')}</p>
   <div class="form-row"><label>${rateLabel('导入内容','What to import','Kandungan')}<select id="import-kind">${importKinds.map(k=>`<option value="${k}">${importKindName(k)}</option>`).join('')}</select></label>
   <button type="button" id="import-template">${rateLabel('下载模板','Download template','Muat turun templat')}</button>
   <label>${rateLabel('CSV 文件','CSV file','Fail CSV')}<input type="file" id="import-file" accept=".csv,text/csv"></label></div>
-  <div id="import-preview"></div><p id="import-error" class="error"></p>
+  <div id="import-preview"></div><p id="import-progress" role="status"></p><p id="import-error" role="alert" class="error"></p>
   <h3>${rateLabel('导入记录','Import history','Sejarah import')}</h3>
-  <table data-import-log><thead><tr><th>${rateLabel('时间','Time','Masa')}</th><th>${rateLabel('内容','Kind','Jenis')}</th><th>${rateLabel('文件','File','Fail')}</th><th>${rateLabel('行数','Rows','Baris')}</th><th>${rateLabel('操作人','By','Oleh')}</th><th>${t('status')}</th><th></th></tr></thead><tbody>
-  ${log.map(r=>`<tr><td>${escape(new Date(r.at).toLocaleString())}</td><td>${importKindName(r.kind)}</td><td>${escape(r.fileName)}</td><td>${r.rows}</td><td>${escape(r.actor)}</td><td>${r.rolledBack?rateLabel('已撤销','Undone','Dibatalkan')+'：'+escape(r.rolledBack.reason):r.partsDone<r.parts?rateLabel(`未完成（${r.partsDone}/${r.parts}）`,`Incomplete (${r.partsDone}/${r.parts})`,'Tidak lengkap'):rateLabel('完成','Done','Selesai')}</td><td>${r.undoable&&admin?`<button type="button" data-import-undo="${escape(r.id)}">${rateLabel('撤销这次导入','Undo this import','Batal import')}</button>`:''}</td></tr>`).join('')||`<tr><td colspan="7">${rateLabel('暂无','None yet','Tiada')}</td></tr>`}
-  </tbody></table></section>`;
- $('#import-template').onclick=()=>{const k=$('#import-kind').value,a=document.createElement('a');a.href=URL.createObjectURL(new Blob([toCsv(importTemplates[k])],{type:'text/csv;charset=utf-8'}));a.download=`jovian-import-${k}.csv`;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},0);};
- const check=async()=>{const file=$('#import-file').files[0];if(!file)return;const text=await file.text();importPreview($('#import-kind').value,file.name,text);};
- $('#import-file').onchange=check;$('#import-kind').onchange=()=>{importDraft=null;$('#import-preview').innerHTML='';check();};
+  <div class="import-scroll"><table data-import-log><thead><tr><th>${rateLabel('时间','Time','Masa')}</th><th>${rateLabel('内容','Kind','Jenis')}</th><th>${rateLabel('文件','File','Fail')}</th><th>${rateLabel('行数','Rows','Baris')}</th><th>${rateLabel('操作人','By','Oleh')}</th><th>${t('status')}</th><th></th></tr></thead><tbody>
+  ${log.map(r=>`<tr><td>${escape(new Date(r.at).toLocaleString())}</td><td>${importKindName(r.kind)}</td><td>${escape(r.fileName)}</td><td>${r.rows}</td><td>${escape(r.actor)}</td><td>${r.rolledBack?rateLabel('已撤销','Undone','Dibatalkan')+'：'+escape(r.rolledBack.reason):r.partsDone<r.parts?rateLabel(`未完成（${r.partsDone}/${r.parts}）`,`Incomplete (${r.partsDone}/${r.parts})`,`Tidak lengkap (${r.partsDone}/${r.parts})`):rateLabel('完成','Done','Selesai')}</td><td>${r.undoable&&admin?`<button type="button" data-import-undo="${escape(r.id)}">${rateLabel('撤销这次导入','Undo this import','Batal import')}</button>`:''}</td></tr>`).join('')||`<tr><td colspan="7">${rateLabel('暂无','None yet','Tiada')}</td></tr>`}
+  </tbody></table></div></section>`;
+ $('#import-template').onclick=()=>{const k=$('#import-kind').value,a=document.createElement('a');a.href=URL.createObjectURL(new Blob([toCsv(importTemplateFor(k))],{type:'text/csv;charset=utf-8'}));a.download=`jovian-import-${k}-${scope}.csv`;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},0);};
+ showImportProgress();
+ const input=$('#import-file'),select=$('#import-kind'),preview=$('#import-preview'),issue=$('#import-error');
+ let read=0;
+ const check=async()=>{
+   const ticket=++read,file=input.files[0],kind=select.value;
+   importDraft=null;preview.replaceChildren();issue.textContent='';
+   if(!file)return;
+   const current=()=>ticket===read&&input.isConnected&&input.files[0]===file&&select.value===kind&&scope===propertyId;
+   try{
+     const text=await file.text();
+     if(current())importPreview(kind,file.name,text);
+   }catch(e){
+     if(current()){
+       importDraft=null;preview.replaceChildren();
+       const tooLarge=/^import_row:(\d+):import_size$/.exec(e.message||'');
+       issue.textContent=tooLarge?rateLabel('第 '+tooLarge[1]+' 行','Row '+tooLarge[1],'Baris '+tooLarge[1])+' · '+importErrorText({code:'import_size'}):
+         e.message==='csv_quotes'?importErrorText({code:'csv_quotes'}):rateLabel('无法读取或预检文件。请检查 CSV 后重新选择。','Unable to read or preview this CSV. Check the file and select it again.','Fail CSV tidak dapat dibaca atau disemak. Semak fail dan pilih semula.');
+     }
+   }
+ };
+ input.onchange=check;
+ select.onchange=()=>{read++;input.value='';importDraft=null;preview.replaceChildren();issue.textContent='';};
  $('[data-import-log]').onclick=async e=>{const b=e.target.closest('[data-import-undo]');if(!b)return;
   const reason=prompt(rateLabel('撤销原因（必填）。导入的所有数据都会移除。','Reason (required). Everything this import added will be removed.','Sebab'));if(!reason||!reason.trim())return;
   try{await commit({type:'import_rollback',importId:b.dataset.importUndo,reason});renderImportCenter();}catch(err){$('#import-error').textContent=errorText(err);}};
 }
+function bookingImportTotal(first){
+ return first.nightlyRates?.reduce((a,r)=>a+r.amount,0)??first.nightly*((Date.parse(first.end)-Date.parse(first.start))/86400000);
+}
+function bookingImportSummary(items,meta,day,activeDay){
+ const L=rateLabel;
+ let charge=0,paid=0,missing=0,matched=0,tagged=0;
+ for(const item of items){
+   const m=meta.get(item.row),first=item.commands[0];
+   charge+=bookingImportTotal(first);
+   if(m?.paid==null)missing++;
+   else paid+=m.paid;
+   if(m?.propertyMatched)matched++;
+   if(recordedChannelLabel(first))tagged++;
+ }
+ const amount=(key,label,value)=>'<div><dt>'+label+'</dt><dd data-import-sum="'+key+'" data-amount="'+(value??'')+'">'+(value==null?'—':escape(currency(value)))+'</dd></div>';
+ return '<section class="import-recap" data-import-recap><dl>'+
+   amount('charges',L('总房费','Room total','Jumlah harga bilik'),charge)+
+   amount('paid',L('文件列明已收','Reported paid','Bayaran dilaporkan'),missing===items.length?null:paid)+
+   '<div><dt>'+L('已收未填','Paid left blank','Bayaran tidak diisi')+'</dt><dd data-import-unreported="'+missing+'">'+missing+'</dd></div>'+
+   '<div><dt>'+L('文件已匹配门店','Property matched in file','Penginapan sepadan dalam fail')+'</dt><dd data-import-property-matches="'+matched+'">'+matched+' / '+items.length+'</dd></div></dl>'+
+   (activeDay?'<p data-import-business-day="active">'+L('本次导入营业日','Business date for this import','Tarikh perniagaan untuk import ini')+' · '+escape(day)+'</p>':
+     '<p data-import-business-day="unset">'+L('本店未初始化营业日。仅按所选日期核对在住，导入收款不带营业日。','No business date has been set for this property. The selected date only checks in-house stays. Imported payments have no business date.','Tarikh perniagaan penginapan ini belum ditetapkan. Tarikh pilihan hanya untuk menyemak penginapan semasa. Bayaran yang diimport tiada tarikh perniagaan.')+' · '+escape(day)+'</p>')+
+   (matched<items.length?'<p>'+L('部分行未填写门店。请先核对当前门店和房号。','Some rows omit the property. Check the selected property and room numbers.','Penginapan tidak diisi pada sesetengah baris. Semak penginapan dan nombor bilik dahulu.')+'</p>':'')+
+   (missing?'<p>'+L('已收为空的行不生成收款记录。请核对原账。','Blank paid amounts create no payment entries. Check the original accounts.','Tiada rekod bayaran dibuat untuk nilai kosong. Semak akaun asal.')+'</p>':'')+
+   (tagged?'<p data-import-recorded-channel>'+L('Hotels.com 保留原渠道名称，仍按其他来源核对重复编号。','Hotels.com retains its name. Duplicate checks still use the Other category.','Nama Hotels.com dikekalkan. Semakan pendua masih menggunakan kategori Lain-lain.')+'</p>':'')+
+   '</section>';
+}
+function importRowPreview(kind,item,meta){
+ const L=rateLabel,first=item.commands[0];
+ if(kind==='roomTypes'){
+   const name=escape([...new Set(Object.values(first.names))].join(' · '));
+   const product={room:L('房间','Room','Bilik'),suite:L('整套','Whole unit','Seluruh unit'),bed:L('床位','Bed','Katil')}[first.productId];
+   const gender={any:L('不限','Any','Semua'),female:L('女','Female','Wanita'),male:L('男','Male','Lelaki')}[first.gender];
+   const detail=[product,gender,L('最多入住','Capacity','Kapasiti')+' '+first.maxGuests].join(' · ');
+   const weekday=L('周一 周二 周三 周四 周五 周六 周日','Mon Tue Wed Thu Fri Sat Sun','Isn Sel Rab Kha Jum Sab Ahd').split(' ');
+   const pricing=first.defaultRate==null
+     ?'<span data-import-unpriced>'+L('未提供房价，不创建默认价格计划','No rate supplied. No default rate plan will be created.','Kadar tidak diberi. Pelan kadar lalai tidak akan dicipta.')+'</span>'
+     :'<span data-import-price>'+L('默认价','Default','Kadar lalai')+' '+currency(first.defaultRate)+
+       (first.weekdayRates?'<br>'+first.weekdayRates.map((amount,i)=>weekday[i]+' '+currency(amount)).join(' · '):'')+'</span>';
+   return '<b>'+name+'</b><br>'+detail+' · '+pricing;
+ }
+ if(kind==='rooms'){
+   const type=state.roomTypes.find(t=>t.id===first.roomTypeId&&t.propertyId===propertyId);
+   const names=type?[...new Set(Object.values(type.names))].join(' · '):first.roomTypeId;
+   const beds=first.bedLabels?.length?' · '+L('床位','Beds','Katil')+' ('+first.bedLabels.length+') '+escape(first.bedLabels.join(', ')):'';
+   return '<b>'+escape(first.label)+'</b> → <span data-import-room-target>'+escape(names)+'</span>'+beds;
+ }
+ if(kind==='bookings'){
+   const total=bookingImportTotal(first),paid=meta?.paid;
+   const status=item.commands.some(c=>c.type==='checkin')?'checked_in':'confirmed';
+   const payment=item.commands.find(c=>c.type==='payment');
+   const source='<span data-import-source>'+L('渠道','Channel','Saluran')+' · '+escape(orderChannelName(first,t))+'</span>';
+   const note=meta?.defaultMethod?' <span data-import-default-method>('+L('按默认方式，请核对','default, please check','lalai, sila semak')+')</span>':'';
+   const method=payment?'<span data-import-method>'+L('付款方式','Payment method','Kaedah bayaran')+' · '+escape(t(payment.method))+note+'</span>':'';
+   const reference=first.channelOrderId?'<span data-import-reference>'+L('渠道订单号','Channel order ID','Nombor tempahan saluran')+' · '+escape(first.channelOrderId)+'</span>':'';
+   return escape(item.label)+' · '+escape(t(status))+'<br>'+source+(reference?' · '+reference:'')+(method?' · '+method:'')+
+     '<br><span data-import-total>'+L('总房费','Room total','Jumlah harga bilik')+' '+currency(total)+'</span> · <span data-import-paid="'+(paid??'unknown')+'">'+L('已收','Paid','Dibayar')+' '+
+       (paid==null?L('未提供','Not reported','Tidak dinyatakan'):currency(paid))+'</span>';
+ }
+ return escape(item.label);
+}
+// The browser does not have secondary OTA references. Check all parts before
+// the first write. No guest, price, file name or row contents leave the preview.
+async function checkImportParts(d,run){
+ if(!backend.shared||d.kind!=='bookings')return;
+ const account=backend.user;
+ const stillHere=()=>run.isConnected&&d===importDraft&&view==='importCenter'&&
+    d.scope===propertyId&&!deskReadFailed&&backend.user===account;
+ d.checking=true;
+ for(const [i,part] of d.parts.entries()){
+   const rows=[];
+   for(const item of part){
+     const row=item.commands[0];
+     if(row.channelOrderId?.trim())rows.push({row:item.row,source:row.source,channelOrderId:row.channelOrderId});
+   }
+   if(!rows.length)continue;
+   if(!stillHere())throw Error('stale_revision');
+   d.part=i+1;showImportProgress();
+   const info=await backend.request('/api/import/booking-references',{method:'POST',
+     headers:{'Content-Type':'application/json','X-CSRF-Token':backend.csrf},
+     body:JSON.stringify({propertyId:d.scope,expectedRevision:d.revision,rows})});
+   if(info?.revision!==d.revision||info?.checked!==rows.length)throw Error('stale_revision');
+ }
+ if(!stillHere()||state.revisions[d.scope]!==d.revision)throw Error('stale_revision');
+ d.checking=false;
+}
 function importPreview(kind,fileName,text){
- const importId='IMP-'+crypto.randomUUID().slice(0,18).toUpperCase(),rows=parseCsv(text),built=buildImport(state,propertyId,kind,rows,importId,{businessDate:businessDate()});
+ const file=$('#import-file').files[0],meta=new Map();
+ // The calendar selection can point to a different day from the active desk.
+ // Use one date for building, previewing and submitting every booking part.
+ const activeDay=state.businessDates?state.businessDates[propertyId]:state.businessDate;
+ const day=kind==='bookings'&&activeDay?activeDay:businessDate();
+ const importId='IMP-'+crypto.randomUUID().slice(0,18).toUpperCase(),rows=parseCsv(text),built=buildImport(state,propertyId,kind,rows,importId,{
+   businessDate:day,requireBookingPrice:true,onBookingRow:entry=>meta.set(entry.row,entry)
+ });
  // Dry run on a local copy: the same reducer the server runs, so rejected rows are found before anything is sent.
  const parts=splitImport(built.items);let dryError='';
- if(!built.errors.length&&parts.length){let copy={...state,businessDate:businessDate()};try{parts.forEach((r,i)=>{copy=apply(copy,{type:'import_batch',propertyId,id:importId+'-dry-'+i,at:new Date().toISOString(),actor:'preview',importId,kind,fileName,part:i+1,parts:parts.length,rows:r});});}catch(e){dryError=e.message||'input';}}
+ if(!built.errors.length&&parts.length){let copy={...state,businessDate:day};try{parts.forEach((r,i)=>{copy=apply(copy,{type:'import_batch',propertyId,id:importId+'-dry-'+i,at:new Date().toISOString(),actor:'preview',importId,kind,fileName,part:i+1,parts:parts.length,rows:r});});}catch(e){dryError=e.message||'input';}}
  const dry=dryError.match(/^import_row:(\d+):(.*)$/);
- importDraft=!built.errors.length&&!dryError&&parts.length?{importId,kind,fileName,parts}:null;
+ importDraft=!built.errors.length&&!dryError&&parts.length?{importId,kind,fileName,parts,day,scope:propertyId,revision:state.revisions?.[propertyId]}:null;
  const ok=built.items.length,bad=built.errors.length;
  $('#import-preview').innerHTML=`<h3>${rateLabel('预检结果','Check result','Keputusan semakan')}：${escape(fileName)}</h3>
-  <p>${rateLabel(`可导入 ${ok} 行，有问题 ${bad} 行，分 ${parts.length} 批提交。`,`${ok} rows ready, ${bad} with problems, sent in ${parts.length} part(s).`,`${ok} baris sedia.`)}</p>
-  ${built.unknown.length?`<p class="muted">${rateLabel('这些列不认识，会忽略','These columns are not recognised and will be ignored','Lajur diabaikan')}：${escape(built.unknown.join('、'))}</p>`:''}
-  ${bad?`<table><thead><tr><th>${rateLabel('行','Row','Baris')}</th><th>${rateLabel('问题','Problem','Masalah')}</th></tr></thead><tbody>${built.errors.slice(0,200).map(e=>`<tr><td>${e.row}</td><td>${escape(importErrorText(e))}</td></tr>`).join('')}</tbody></table>`:''}
-  ${dry?`<p class="error">${rateLabel('试运行在第','Dry run stopped at row','Larian cuba berhenti di baris')} ${dry[1]} ${rateLabel('行被拒绝','','')}：${escape(errorText({message:dry[2]}))}</p>`:dryError?`<p class="error">${escape(errorText({message:dryError}))}</p>`:''}
-  ${ok?`<details open><summary>${rateLabel('将导入的内容（前 50 行）','What will be imported (first 50)','Kandungan')}</summary><ol>${built.items.slice(0,50).map(i=>`<li value="${i.row}">${escape(i.label)}</li>`).join('')}</ol></details>`:''}
+  <p>${rateLabel(`通过格式检查 ${ok} 行，有问题 ${bad} 行，分 ${parts.length} 批。`,`${ok} rows parsed, ${bad} with problems, ${parts.length} part(s).`,`${ok} baris dibaca, ${bad} bermasalah, ${parts.length} bahagian.`)}</p>
+  ${kind==='bookings'&&importDraft?bookingImportSummary(built.items,meta,day,activeDay):''}
+  ${built.unknown.length&&!built.errors.some(e=>e.code==='reference_heading'||e.code==='critical_heading')?`<p class="muted">${rateLabel('这些列不认识，会忽略','These columns are not recognised and will be ignored','Lajur diabaikan')}：${escape(built.unknown.join('、'))}</p>`:''}
+  ${bad?`<table><thead><tr><th>${rateLabel('行','Row','Baris')}</th><th>${rateLabel('问题','Problem','Masalah')}</th></tr></thead><tbody>${built.errors.slice(0,200).map(e=>`<tr data-import-issue="${escape(e.code)}"><td>${e.row}</td><td>${escape(importErrorText(e))}</td></tr>`).join('')}</tbody></table>`:''}
+  ${dry?`<p class="error">${rateLabel('试运行在第','Dry run stopped at row','Larian cuba berhenti di baris')} ${dry[1]} ${rateLabel('行被拒绝','','')}：${escape(importErrorText({code:dry[2]}))}</p>`:dryError?`<p class="error">${escape(errorText({message:dryError}))}</p>`:''}
+  ${ok?`<details open><summary>${rateLabel('核对文件内容','Review file contents','Semak kandungan fail')}</summary>
+    <div class="import-pages" ${ok<=50?'hidden':''}><button type="button" data-import-page="prev">${rateLabel('上一页','Previous','Sebelumnya')}</button>
+    <span data-import-page-count aria-live="polite"></span><button type="button" data-import-page="next">${rateLabel('下一页','Next','Seterusnya')}</button></div>
+    <ol data-import-items></ol></details>`:''}
   <button type="button" class="primary" id="import-run" ${importDraft&&(can('import_batch')||can('business_date_init'))?'':'disabled'}>${rateLabel(`确认导入 ${ok} 行`,`Import ${ok} rows`,`Import ${ok} baris`)}</button>
-  ${bad||dryError?`<p class="muted">${rateLabel('请改好文件后重新选择。有问题时整批都不会导入。','Fix the file and choose it again. Nothing is imported while any row has a problem.','Betulkan fail.')}</p>`:''}<p id="import-progress" role="status"></p>`;
- $('#import-run').onclick=async()=>{const d=importDraft;if(!d)return;$('#import-run').disabled=true;
-  try{for(let i=0;i<d.parts.length;i++){$('#import-progress').textContent=rateLabel(`正在导入第 ${i+1} / ${d.parts.length} 批…`,`Importing part ${i+1} / ${d.parts.length}…`,`Import ${i+1}/${d.parts.length}`);
-    await commit({type:'import_batch',importId:d.importId,kind:d.kind,fileName:d.fileName,part:i+1,parts:d.parts.length,rows:d.parts[i]});}
-   importDraft=null;renderImportCenter();$('#message').textContent=rateLabel('导入完成','Import finished','Import selesai');}
-  catch(err){const m=String(err.message||'').match(/^import_row:(\d+):(.*)$/);$('#import-progress').textContent='';$('#import-error').textContent=m?rateLabel(`第 ${m[1]} 行被拒绝：`,`Row ${m[1]} was rejected: `,`Baris ${m[1]}: `)+errorText({message:m[2]}):errorText(err);renderImportCenterLogOnly();}};
+  ${bad||dryError?`<p class="muted">${rateLabel('请改好文件后重新选择。有问题时整批都不会导入。','Fix the file and choose it again. Nothing is imported while any row has a problem.','Betulkan dan pilih semula fail. Tiada baris diimport selagi ada ralat.')}</p>`:''}`;
+ if(ok){
+   const list=$('[data-import-items]'),prev=$('[data-import-page=prev]'),next=$('[data-import-page=next]'),count=$('[data-import-page-count]');
+   let offset=0;
+   function showRows(){
+     list.innerHTML=built.items.slice(offset,offset+50).map(item=>'<li value="'+item.row+'">'+importRowPreview(kind,item,meta.get(item.row))+'</li>').join('');
+     count.textContent=(offset+1)+'–'+Math.min(offset+50,ok)+' / '+ok;
+     prev.disabled=offset===0;next.disabled=offset+50>=ok;
+   }
+   prev.onclick=()=>{if(offset>=50){offset-=50;showRows();}};
+   next.onclick=()=>{if(offset+50<ok){offset+=50;showRows();}};
+   showRows();
+ }
+ const run=$('#import-run');
+ run.onclick=async()=>{
+   const d=importDraft;
+   if(!run.isConnected||run.disabled||!d||d.scope!==propertyId||d.importId!==importId||importRunning)return;
+   if($('#import-kind').value!==kind||$('#import-file').files[0]!==file){
+     importDraft=null;
+     $('#import-preview').replaceChildren();
+     $('#import-error').textContent=rateLabel('文件或导入类别已改变。请重新选择文件核对。','File or category changed. Select the file again to review it.','Fail atau kategori berubah. Pilih semula fail untuk disemak.');
+     return;
+   }
+   run.disabled=true;
+   importRunning=d;
+   let issue='',finished=false;
+   try{
+     await checkImportParts(d,run);
+     for(let i=0;i<d.parts.length;i++){
+       if(d.scope!==propertyId||deskReadFailed||view!=='importCenter'||!$('.import-center'))return;
+       if(backend.shared&&d.kind==='bookings'&&state.revisions[d.scope]!==d.revision+i)throw Error('stale_revision');
+       d.part=i+1;showImportProgress();
+       await commit({type:'import_batch',...(d.kind==='bookings'?{date:d.day}:{}),importId:d.importId,kind:d.kind,fileName:d.fileName,part:d.part,parts:d.parts.length,rows:d.parts[i]});
+     }
+     finished=true;
+   }catch(err){
+     const m=String(err.message||'').match(/^import_row:(\d+):(.*)$/);
+     issue=m?rateLabel('行','Row','Baris')+' '+m[1]+' · '+importErrorText({code:m[2]}):errorText(err);
+     const saved=state.imports?.find(r=>r.propertyId===d.scope&&r.id===d.importId);
+     if(saved)issue=rateLabel('已保存批次','Saved parts','Bahagian disimpan')+' '+saved.partsDone+' / '+d.parts.length+' · '+issue;
+   }finally{
+     importRunning=null;
+     if(d.scope===propertyId&&view==='importCenter'&&!deskReadFailed&&$('.import-center')){
+       renderImportCenter();
+       if(issue)$('#import-error').textContent=issue;
+       else if(finished)$('#message').textContent=rateLabel('导入完成','Import finished','Import selesai');
+     }
+   }
+ };
 }
-function renderImportCenterLogOnly(){const keep=$('#import-error').textContent;renderImportCenter();$('#import-error').textContent=keep;}
 // 税费设置: SST (service tax) and Malaysia tourism tax.
 function renderTaxSettings(){
   const tx=taxSettings(state,propertyId),admin=can('display_preferences_save');
@@ -1509,46 +2340,166 @@ function renderTaxSettings(){
 }
 function tourismTaxLine(o){
   const st=tourismTaxStatus(state,o);if(!st)return '';
+  const tax=o.status==='confirmed'&&!isBoxed(o)?arrivalTaxQuote(state,o).amount:0;
+  const impact=tax?(o.folioClosed||o.splitBills||o.arItemId||o.arMoves?.length
+    ?rateLabel('入住前请先核对已结账、拆账或挂账的账单。','Review the settled, split or on-account bill before check-in.','Semak bil selesai, berpecah atau kredit sebelum daftar masuk.')
+    :rateLabel('入住时加收','Added at check-in','Tambahan semasa daftar masuk')+' '+currency(tax)+' · '+rateLabel('预计入住后余额','Balance after check-in','Baki selepas daftar masuk')+' '+currency(folio(o).due+tax)):'';
   const label={hotel:rateLabel('本店代收','Collected by hotel','Dikutip hotel'),platform:rateLabel('平台已代收','Collected by platform','Dikutip platform'),exempt:rateLabel('免收','Exempt','Dikecualikan'),unknown:rateLabel('缺国籍，入住前请填写','Nationality missing — add before check-in','Tiada kewarganegaraan')}[st];
-  const editable=can('payment')&&!o.folioClosed&&['confirmed','checked_in'].includes(o.status);
-  return `<p class="ttx-line"><b>${rateLabel('旅游税','Tourism tax','Cukai pelancongan')}</b>：${escape(label)}${o.tourismTaxExempt?` <small>(${escape(o.tourismTaxExempt.reason)})</small>`:''} ${editable&&st!=='unknown'&&st!=='platform'?(o.tourismTaxExempt?`<button type="button" data-ttx="apply">${rateLabel('恢复收取','Charge again','Kenakan semula')}</button>`:st==='hotel'?`<button type="button" data-ttx="exempt">${rateLabel('豁免','Exempt','Kecualikan')}</button>`:''):''}</p>`;
+  const editable=can('payment')&&!o.folioClosed&&!o.splitBills&&!o.arItemId&&!o.arMoves?.length&&['confirmed','checked_in'].includes(o.status);
+  return `<p class="ttx-line"><b>${rateLabel('旅游税','Tourism tax','Cukai pelancongan')}</b>：${escape(label)}${impact?` <span data-arrival-tax>${escape(impact)}</span>`:''}${o.tourismTaxExempt?` <small>(${escape(o.tourismTaxExempt.reason)})</small>`:''} ${editable&&st!=='unknown'&&st!=='platform'?(o.tourismTaxExempt?`<button type="button" data-ttx="apply">${rateLabel('恢复收取','Charge again','Kenakan semula')}</button>`:st==='hotel'?`<button type="button" data-ttx="exempt">${rateLabel('豁免','Exempt','Kecualikan')}</button>`:''):''}</p>`;
 }
 // 编辑价格计划 (reference): name, room types, cancellation policy, included meals.
+function ratePolicySummary(policy){return ratePolicyText(policy,rateLabel);}
+function bookedPlanLine(o){
+  if(!o.ratePlanCode)return '';
+  const legacy=!Array.isArray(o.planInclusions);
+  const plan=legacy?state.ratePlans?.find(p=>p.propertyId===propertyId&&p.code===o.ratePlanCode):null;
+  const grants=(state.operationsHistory||[]).filter(r=>r.propertyId===propertyId&&r.orderId===o.id&&r.type==='meal_grant'&&r.planIncluded);
+  const booked=legacy?{...o,planInclusions:plan?.inclusions}:o;
+  const terms=rateTerms(state,propertyId,booked,lang);
+  const label=legacy?rateLabel('含餐按当前计划核对','Meals based on current plan','Hidangan mengikut pelan semasa'):
+    rateLabel('预订时条款','Booked terms','Syarat semasa tempahan');
+  const issued=new Set(grants.map(g=>g.usageDate));
+  const missing=terms.unavailable&&(!legacy||!issued.size)&&
+    (Date.parse(o.end)-Date.parse(o.start))/86400000>[...issued].filter(d=>d>=o.start&&d<o.end).length;
+  const warn=o.status==='confirmed'&&missing;
+  return `<div data-booked-terms><strong>${escape(o.ratePlanCode)} · ${label}</strong>
+    <p>${escape(terms.text)}</p>${warn?`<p class="error" role="alert" data-meal-review>${escape(t('rate_meal_unavailable'))}</p>`:''}</div>`;
+}
+function ratePolicyFields(policy){
+  const creating=!policy,p=policy||{kind:'inherit'},prefix=creating?'policy':'pol';
+  const kinds=[
+    creating?['inherit',rateLabel('沿用父政策／人工核定','Inherit parent / manual','Ikut induk / manual')]:['manual',rateLabel('人工核定','Manual','Manual')],
+    ['free',rateLabel('免费取消','Free cancellation','Pembatalan percuma')],
+    ['nonrefundable',rateLabel('不可退款','Non-refundable','Bayaran tidak dikembalikan')],
+    ['partial',rateLabel('部分收费','Partial cancellation fee','Caj pembatalan separa')],
+    ['flexible',rateLabel('灵活取消','Flexible cancellation','Pembatalan fleksibel')],
+  ];
+  return `<fieldset class="wide" data-rate-policy><legend>${rateLabel('取消政策','Cancellation policy','Polisi pembatalan')}</legend>
+    <label>${rateLabel('类型','Type','Jenis')}<select name="${prefix}Kind">${kinds.map(([v,l])=>`<option value="${v}" ${p.kind===v?'selected':''}>${escape(l)}</option>`).join('')}</select></label>
+    <label>${rateLabel('取消费用百分比','Cancellation fee (%)','Caj pembatalan (%)')}<input name="${creating?'policyPercent':'polPct'}" type="number" min="0" max="100" step="0.01" value="${p.percent!=null?p.percent/100:creating?0:100}"></label>
+    <label>${rateLabel('免费取消截止的入住前天数','Days before arrival','Hari sebelum ketibaan')}<input name="${prefix}Days" type="number" min="0" max="730" step="1" value="${p.days??(creating?0:7)}"></label>
+    <label>${rateLabel('截止时刻（马来西亚）','Deadline time (Malaysia)','Masa akhir (Malaysia)')}<input name="${prefix}Time" type="time" value="${escape(p.time??(creating?'15:00':'23:59'))}"></label>
+    <label>${rateLabel('取消费用基数','Fee basis','Asas caj')}<select name="${prefix}Basis"><option value="total">${rateLabel('总房费','Total room charges','Jumlah caj bilik')}</option><option value="firstNight" ${p.basis==='firstNight'?'selected':''}>${rateLabel('首晚房费','First night','Malam pertama')}</option></select></label>
+    <p class="muted" id="${prefix}-preview" aria-live="polite"></p></fieldset>`;
+}
+function bindRatePolicy(form){
+  const f=form.elements,kind=f.polKind||f.policyKind,pct=f.polPct||f.policyPercent,days=f.polDays||f.policyDays,time=f.polTime||f.policyTime,basis=f.polBasis||f.policyBasis;
+  const preview=form.querySelector('[data-rate-policy] p');
+  function read(){
+    const k=kind.value;
+    if(k==='inherit')return undefined;
+    if(k!=='partial'&&k!=='flexible')return {kind:k};
+    // HTML validates range and step first. Normalize valid inputs such as .5 and 25.50.
+    const percent=toMinor(pct.valueAsNumber.toFixed(2));
+    if(k==='partial')return {kind:k,percent,basis:'total'};
+    return {kind:k,percent,basis:basis.value,days:days.valueAsNumber,time:time.value};
+  }
+  function refresh(){
+    const flexible=kind.value==='flexible';
+    for(const field of [pct,days,time,basis]){
+      const enabled=flexible||(field===pct&&kind.value==='partial');
+      const label=field.closest('label');
+      label.hidden=!enabled;
+      label.style.display=enabled?'':'none';
+      field.disabled=!enabled;
+      field.required=enabled;
+    }
+    const valid=[pct,days,time,basis].every(el=>el.disabled||el.validity.valid);
+    const parent=f.parentCode?.value;
+    const inherited=parent&&(state.ratePlans||[]).find(p=>p.propertyId===propertyId&&p.code===parent)?.cancellationPolicy;
+    preview.textContent=valid?ratePolicySummary(read()??inherited):'';
+  }
+  form.addEventListener('input',refresh);
+  form.addEventListener('change',refresh);
+  refresh();
+  return read;
+}
+// Each plan form describes a particular revision. A refreshed revision must
+// never be attached to the old room list, inherited rules or archive choice.
+function bindPlanWrite(form,build,after){
+  const pid=propertyId,dialog=$('#utility-dialog');
+  let revision=state.revisions?.[pid];
+  const button=form.querySelector('button:not([type=button])');
+  const current=()=>form.isConnected&&dialog.open&&pid===propertyId;
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if(!current()||button.disabled||!form.reportValidity())return;
+    button.disabled=true;
+    try{
+      if(state.revisions?.[pid]!==revision)throw Error('stale_revision');
+      const command=build();
+      await commit(command);
+      if(current())after();
+    }catch(err){
+      if(backend.shared&&!backend.user)return;
+      if(err.message==='stale_revision'){
+        if(current())dialog.close();
+        $('#message').textContent=rateLabel('价格设置已更新，本次未保存。请重新打开并核对。','Rates changed. Nothing saved. Reopen the form to review.','Kadar telah berubah. Tiada perubahan disimpan. Buka semula untuk semakan.');
+      }else if(current()){
+        button.disabled=false;
+        $('#utility-error').textContent=err.message==='plan_selection_changed'
+          ?rateLabel('未保存。请重新选择价格计划并重新核对编码。','Nothing saved. Select the plan again and review its code.','Tiada perubahan disimpan. Pilih semula pelan dan semak kodnya.')
+          :errorText(err);
+      }else if(pid===propertyId)$('#message').textContent=errorText(err);
+    }
+  };
+  // A successful embedded rate batch only changes prices. Keep the unsubmitted
+  // plan draft, but never adopt another operator's intervening revision.
+  return ()=>{
+    if(current()&&state.revisions?.[pid]===revision+1)revision++;
+  };
+}
+function planReviewNotice(p,planByCode){
+  if(planByCode(p.code)===null)return rateLabel('价格计划编码重复，请核对','Duplicate plan code. Check the plan.','Kod pelan berganda. Semak pelan.');
+  if(!Array.isArray(p.roomTypeIds)||!p.roomTypeIds.length)return rateLabel('请核对适用房型','Check assigned room types','Semak jenis bilik yang dipilih');
+  return '';
+}
 function openRatePlanEdit(code){
-  const p=(state.ratePlans||[]).find(x=>x.propertyId===propertyId&&x.code===code);if(!p)return;
-  const types=(state.roomTypes||[]).filter(r=>r.propertyId===propertyId&&!r.archived),meals=directoryEntries(state,propertyId,'meal').filter(m=>m.active!==false);
+  const p=createRatePlanReader(state,propertyId)(code);
+  if(!p||p.partialScope||!can('rate_plan_update'))return;
+  const types=(state.roomTypes||[]).filter(r=>r.propertyId===propertyId&&!r.archived),meals=directoryEntries(state,propertyId,'meal');
   const pol=p.cancellationPolicy||{kind:'manual'};
-  const incRow=(inc={})=>`<div class="inc-row"><select name="incMeal"><option value="">—</option>${meals.map(m=>`<option value="${escape(m.entryId)}" ${inc.mealId===m.entryId?'selected':''}>${escape(m.name)}</option>`).join('')}</select><input name="incQty" type="number" min="1" max="20" value="${inc.quantity||1}"><select name="incPer"><option value="guest">${rateLabel('每位客人','Per guest','Setiap tetamu')}</option><option value="room" ${inc.per==='room'?'selected':''}>${rateLabel('每间房','Per room','Setiap bilik')}</option></select><span class="muted">${rateLabel('每天','per day','sehari')}</span></div>`;
+  function incRow(inc={}){
+    // A retired meal remains selectable only in the row that already holds it.
+    const choices=meals.filter(m=>m.active!==false||m.entryId===inc.mealId);
+    if(inc.mealId&&!choices.some(m=>m.entryId===inc.mealId))choices.push({entryId:inc.mealId,name:inc.mealId,active:false});
+    return `<div class="inc-row"><select name="incMeal"><option value="">—</option>${choices.map(m=>`<option value="${escape(m.entryId)}" ${inc.mealId===m.entryId?'selected':''}>${escape(m.name)}${m.active===false?rateLabel('（已停用）',' (inactive)',' (tidak aktif)'):''}</option>`).join('')}</select><input name="incQty" type="number" min="1" max="20" value="${inc.quantity||1}"><select name="incPer"><option value="guest">${rateLabel('每位客人','Per guest','Setiap tetamu')}</option><option value="room" ${inc.per==='room'?'selected':''}>${rateLabel('每间房','Per room','Setiap bilik')}</option></select><span class="muted">${rateLabel('每天','per day','sehari')}</span></div>`;
+  }
   openUtility('ratePlanSettings',`<form id="plan-edit" class="form-grid plan-edit"><p class="muted wide">${escape(p.code)} · ${p.kind==='derived'?rateLabel('派生计划，价格跟随 ','Derived from ','Terbitan ')+escape(p.parentCode):rateLabel('手动输入每日房价','Daily prices entered manually','Harga harian manual')}</p>
    <label class="wide">${rateLabel('名称','Name','Nama')}<input name="name" maxlength="100" required value="${escape(p.name||'')}"></label>
-   <fieldset class="wide promo-types"><legend>${rateLabel('哪些房型可用此价格计划','Room types','Jenis bilik')}</legend>${types.map(r=>`<label><input type="checkbox" name="roomTypeIds" value="${escape(r.id)}" ${p.roomTypeIds.includes(r.id)?'checked':''}> ${escape(typeName(r,lang,t(r.productId)))}</label>`).join('')}</fieldset>
-   <fieldset class="wide"><legend>${rateLabel('取消政策','Cancellation policy','Polisi pembatalan')}</legend><label>${rateLabel('类型','Type','Jenis')}<select name="polKind">${[['manual',rateLabel('人工核定','Manual','Manual')],['free',rateLabel('免费取消','Free cancellation','Batal percuma')],['nonrefundable',rateLabel('不可退款','Non-refundable','Tidak boleh dikembalikan')],['flexible',rateLabel('入住前 N 天前免费','Free until N days before','Percuma hingga N hari')]].map(([v,l])=>`<option value="${v}" ${pol.kind===v?'selected':''}>${escape(l)}</option>`).join('')}</select></label><label>${rateLabel('免费取消截止：入住前天数','Free until (days before)','Hari sebelum')}<input name="polDays" type="number" min="0" max="730" value="${pol.days??7}"></label><label>${rateLabel('之后取消费用 %','Fee after that %','Caj %')}<input name="polPct" type="number" min="0" max="100" value="${pol.percent!=null?pol.percent/100:100}"></label><p class="muted" id="pol-preview"></p></fieldset>
-   <fieldset class="wide"><legend>${rateLabel('此价格计划包含的餐食（入住时自动按晚发放）','Included meals (issued per night at check-in)','Makanan termasuk')}</legend><div id="inc-rows">${(p.inclusions||[]).map(incRow).join('')||incRow()}</div><button type="button" id="inc-add">＋ ${rateLabel('添加','Add','Tambah')}</button>${meals.length?'':`<p class="muted">${rateLabel('先到 设置 → 餐食设置 添加餐食。','Add meals under Settings → Meals first.','Tambah makanan dahulu.')}</p>`}</fieldset>
+   <fieldset class="wide promo-types"><legend>${rateLabel('哪些房型可用此价格计划','Room types','Jenis bilik')}</legend>${types.map(r=>`<label><input type="checkbox" name="roomTypeIds" value="${escape(r.id)}" ${Array.isArray(p.roomTypeIds)&&p.roomTypeIds.includes(r.id)?'checked':''}> ${escape(typeName(r,lang,t(r.productId)))}</label>`).join('')}</fieldset>
+   ${ratePolicyFields(pol)}
+   <fieldset class="wide"><legend>${rateLabel('此价格计划包含的餐食（入住时自动按晚发放）','Included meals (issued per night at check-in)','Makanan termasuk')}</legend><div id="inc-rows">${(p.inclusions||[]).map(incRow).join('')||incRow()}</div><button type="button" id="inc-add">＋ ${rateLabel('添加','Add','Tambah')}</button>${meals.some(m=>m.active!==false)?'':`<p class="muted">${rateLabel('先到 设置 → 餐食设置 添加餐食。','Add meals under Settings → Meals first.','Tambah makanan dahulu.')}</p>`}</fieldset>
    <button class="primary">${rateLabel('确定','Save','Simpan')}</button></form>`);
-  const f=$('#plan-edit'),preview=()=>{const k=f.elements.polKind.value,d=f.elements.polDays.value,pc=f.elements.polPct.value;$('#pol-preview').textContent=k==='flexible'?rateLabel(`免费取消截止至入住前 ${d} 天；入住前 ${d} 天内取消，收取预订总额 ${pc}% 的取消费用；未入住罚金与取消费用相同。`,`Free until ${d} days before arrival; after that ${pc}% of the booking total; no-show is charged the same.`,''):k==='nonrefundable'?rateLabel('预订后取消不退款。','No refund after booking.',''):k==='free'?rateLabel('随时免费取消。','Free cancellation at any time.',''):rateLabel('取消费用由前台人工核定。','Cancellation fee decided by the desk.','');};preview();f.oninput=preview;
+  const f=$('#plan-edit'),readPolicy=bindRatePolicy(f);
   $('#inc-add').onclick=()=>$('#inc-rows').insertAdjacentHTML('beforeend',incRow());
-  f.onsubmit=async e=>{e.preventDefault();const k=f.elements.polKind.value;const policy=k==='flexible'?{kind:'flexible',percent:Math.round(Number(f.elements.polPct.value)*100),basis:'total',days:Number(f.elements.polDays.value),time:'23:59'}:{kind:k};
+  bindPlanWrite(f,()=>{
     const inclusions=[...f.querySelectorAll('.inc-row')].map(r=>({mealId:r.querySelector('[name=incMeal]').value,quantity:Number(r.querySelector('[name=incQty]').value),per:r.querySelector('[name=incPer]').value})).filter(x=>x.mealId);
-    try{await commit({type:'rate_plan_update',planCode:p.code,name:f.elements.name.value,roomTypeIds:new FormData(f).getAll('roomTypeIds'),cancellationPolicy:policy,inclusions});$('#utility-dialog').close();render();}catch(err){$('#utility-error').textContent=errorText(err);}};
+    return {type:'rate_plan_update',planCode:p.code,name:f.elements.name.value,roomTypeIds:new FormData(f).getAll('roomTypeIds'),cancellationPolicy:readPolicy(),inclusions};
+  },()=>{$('#utility-dialog').close();render();});
 }
 // 住宿订单 · 导出明细 (reference): the orders matching the current tab and filters, as CSV.
 function exportOrders(){
   const {details:list}=matchingReservations();
   const units=new Map(state.resources.filter(r=>r.propertyId===propertyId).map(r=>[r.id,r]));
   const types=new Map(state.roomTypes.filter(r=>r.propertyId===propertyId).map(r=>[r.id,r]));
-  const unit=o=>o.resourceId&&!isBoxed(o)?units.get(o.resourceId):null;
+  const selectedDay=businessDate(),unit=o=>units.get(orderRoomId(o,selectedDay));
   const type=o=>typeName(types.get(unit(o)?.roomTypeId||o.roomTypeId),lang,'');
-  const head=[rateLabel('订单号','Order','Pesanan'),rateLabel('渠道订单号','Channel ref','Ruj. saluran'),rateLabel('渠道','Channel','Saluran'),rateLabel('联系人','Guest','Tetamu'),rateLabel('手机号','Phone','Telefon'),rateLabel('邮箱','Email','E-mel'),rateLabel('国家/地区','Country','Negara'),rateLabel('房型','Room type','Jenis'),rateLabel('房间号','Room','Bilik'),rateLabel('入住','Arrival','Masuk'),rateLabel('离店','Departure','Keluar'),rateLabel('状态','Status','Status'),rateLabel('订单金额','Charge','Caj'),rateLabel('已付金额','Paid','Dibayar'),rateLabel('还需付款','Due','Baki')];
-  const rows=list.map(o=>{const f=folio(o);return [o.id,o.channelOrderId||'',t(o.source||'direct'),o.guest,o.phone||'',o.email||'',o.country||'',type(o),unit(o)?.label||'',o.start,departureDate(o),t(o.status),(f.charge/100).toFixed(2),(f.paid/100).toFixed(2),(f.due/100).toFixed(2)];});
-  const cell=v=>{const x=String(v??'');return /^[=+\-@]/.test(x)?`"'${x.replace(/"/g,'""')}"`:/[",\n]/.test(x)?`"${x.replace(/"/g,'""')}"`:x;};
+  const head=[rateLabel('订单号','Order','Pesanan'),rateLabel('渠道订单号','Channel ref','Ruj. saluran'),rateLabel('渠道','Channel','Saluran'),rateLabel('联系人','Guest','Tetamu'),rateLabel('手机号','Phone','Telefon'),rateLabel('邮箱','Email','E-mel'),rateLabel('国家/地区','Country','Negara'),rateLabel('房型','Room type','Jenis'),rateLabel('房间号','Room','Bilik'),rateLabel('入住','Arrival','Masuk'),rateLabel('离店','Departure','Keluar'),rateLabel('状态','Status','Status'),rateLabel('订单金额','Charge','Caj'),rateLabel('已付金额','Paid','Dibayar'),rateLabel('还需付款','Due','Baki'),
+    columnLabel('guestLanguage',lang),rateLabel('国家/地区名称','Country / region name','Nama negara / wilayah'),
+    rateLabel('偏好语言名称','Preferred language name','Nama bahasa pilihan')];
+  const rows=list.map(o=>{const f=folio(o);return [o.id,o.channelOrderId||'',recordedChannelLabel(o)||t(o.source||'direct'),o.guest,o.phone||'',o.email||'',o.country||'',type(o),unit(o)?.label||'',o.start,departureDate(o),t(o.status),(f.charge/100).toFixed(2),(f.paid/100).toFixed(2),(f.due/100).toFixed(2),
+    o.guestLanguage||'',contactLocaleLabel('country',o.country,lang),contactLocaleLabel('guestLanguage',o.guestLanguage,lang)];});
+  const cell=v=>{const x=String(v??'');return /^\s*[=+\-@]/.test(x)?`"'${x.replace(/"/g,'""')}"`:/[",\r\n]/.test(x)?`"${x.replace(/"/g,'""')}"`:x;};
   const csv='﻿'+[head,...rows].map(r=>r.map(cell).join(',')).join('\r\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download=`orders-${businessDate()}.csv`;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},0);
 }
 function cancelRoomPicker(o){
   const siblings=o.reservationId?state.orders.filter(x=>x.propertyId===propertyId&&x.reservationId===o.reservationId&&x.status==='confirmed'&&!x.folioClosed):[];
   if(siblings.length<2)return '';
-  const room=x=>state.resources.find(r=>r.id===x.resourceId)?.name||t('unassigned');
-  return `<fieldset class="cancel-rooms"><legend><label><input type="checkbox" data-cancel-all> ${escape(t('cancelSelectAll'))}</label><span class="muted">${escape(t('cancelPicked'))} <b data-cancel-count>1</b> / ${siblings.length}</span></legend>${siblings.map(x=>`<label class="cancel-room"><input type="checkbox" name="cancelRoom" value="${escape(x.id)}" data-charge="${folio(x).charge}" ${x.id===o.id?'checked':''}><span><b>${escape(room(x))}</b><small>${escape(x.start)} → ${escape(x.end)}</small></span><em>${currency(folio(x).charge)}</em></label>`).join('')}<p class="cancel-total">${escape(t('cancelTotal'))}：<b data-cancel-total></b></p></fieldset>`;
+  const room=x=>detailRoom(x)?.label||t('unassigned');
+  return `<fieldset class="cancel-rooms"><legend><label><input type="checkbox" data-cancel-all> ${escape(t('cancelSelectAll'))}</label><span class="muted">${escape(t('cancelPicked'))} <b data-cancel-count>1</b> / ${siblings.length}</span></legend>${siblings.map(x=>`<label class="cancel-room"><input type="checkbox" name="cancelRoom" value="${escape(x.id)}" data-charge="${folio(x).charge}" ${x.id===o.id?'checked':''}><span><b>${escape(room(x))}</b><small>${escape(guestPeriodText(x))}</small></span><em>${currency(folio(x).charge)}</em></label>`).join('')}<p class="cancel-total">${escape(t('cancelTotal'))}：<b data-cancel-total></b></p><small class="muted" data-cancel-fee-room aria-live="polite" hidden></small></fieldset>`;
 }
 function queueDepartureCleaning(command,result){
   if(!hkWritable()||!(command.type==='checkin'||command.type==='create_reservation'&&command.mode==='checkin'))return;
@@ -1564,7 +2515,7 @@ function queueDepartureCleaning(command,result){
       if(!o?.resourceId)continue;
       const j=housekeepingSchedule(state,pid,o.end).find(t=>t.taskType==='checkout'&&t.resourceId===o.resourceId);
       if(!j)continue;
-      try{await commit({type:'housekeeping_task',...j,date:o.end,status:'open',note:'',assignee:''});}
+      try{await commit({type:'housekeeping_task',...j,scheduleSource:'arrival',date:o.end,status:'open',note:'',assignee:''});}
       catch(err){
         if(propertyId===pid){
           clearFlash();
@@ -1576,11 +2527,26 @@ function queueDepartureCleaning(command,result){
   },0);
 }
 function openCheckout(orderId,{thenSettle=false}={}){
- const o=state.orders.find(o=>o.id===orderId);if(!o)return;
+ const o=state.orders.find(o=>o.id===orderId&&o.propertyId===propertyId);if(!o)return;
  const date=businessDate(),early=!o.hourly&&date<o.end;
  const late=lateCheckoutMinutes(state,propertyId,o,new Date().toISOString(),date);
- openUtility('checkout',`<form id="checkout-review"><p>${escape(o.guest)} · ${o.start} → ${o.end}</p>${late?`<p class="warning" data-late-checkout>${rateLabel('延迟退房','Late check-out','Daftar keluar lewat')}：${rateLabel(`超过默认退房时间 ${late} 分钟，将记在订单上；如需收取延迟退房费，请在账单里另加一笔消费。`,`${late} minutes past the default check-out time. It will be recorded on the booking; add a charge to the bill if a late fee applies.`,`${late} minit lewat.`)}</p>`:''}<label>实际退房日期 / Checkout date<input name="date" type="date" value="${date}" required></label><label>提前退房房费 / Early departure pricing<select name="earlyChoice"><option value="keep">保留已约定房费 / Keep agreed total</option><option value="recompute">不收取 · 仅收已住晚数 / No fee</option><option value="half">收半日房费 / Half-day fee</option><option value="day">收全日房费 / Full-day fee</option></select></label><p>提前退房按最少一晚计费；当天离店保留一晚账期并立即释放房间。保留总价时剩余房费归入最后住宿晚；半日 / 全日房费按第一晚释放房价的一半 / 全额计入最后住宿晚。选择减少房费，请先退还预计超收款。押金须独立退清。不会自动收退款。</p><label><input type="checkbox" required name="confirmed">确认日期、价格及余额 / Confirm date, price and balance</label><button>确认退房</button></form>`);
- const form=$('#checkout-review');form.onsubmit=async event=>{event.preventDefault();const b=form.querySelector('button');b.disabled=true;try{await commit({type:'checkout',orderId,date:form.elements.date.value,earlyChoice:form.elements.earlyChoice.value,confirmed:true,checkoutReviewed:true});$('#utility-dialog').close();if(thenSettle){detailTab='bill';openDetail(orderId);$('#settle-form,#payment-form')?.scrollIntoView({block:'nearest'});}else if($('#detail-dialog').open)openDetail(orderId);}catch(error){$('#utility-error').textContent=errorText(error);}finally{b.disabled=false;}};
+ const L=rateLabel;
+ const nightOptions=o.hourly?'':`<label>${L('提前退房房费','Early departure pricing','Kadar daftar keluar awal')}<select name="earlyChoice">
+   <option value="keep">${L('保留已约定房费','Keep agreed total','Kekalkan jumlah yang dipersetujui')}</option>
+   <option value="recompute">${L('不收取 · 仅收已住晚数','Charge stayed nights only','Caj malam yang telah didiami sahaja')}</option>
+   <option value="half">${L('收半日房费','Half-day fee','Caj setengah hari')}</option>
+   <option value="day">${L('收全日房费','Full-day fee','Caj sehari penuh')}</option>
+ </select></label><p>${L('提前退房按最少一晚计费。当天离店保留一晚账期并立即释放房间。保留总价时，剩余房费归入最后住宿晚。半日或全日房费按第一晚释放房价的一半或全额计入最后住宿晚。减少房费前，请先退还预计超收款。','Early departure has a one-night minimum. Same-day departure releases the room immediately. The agreed balance or the half-day or full-day charge is applied to the last night stayed. These charges use the first unused night’s rate. Refund any excess before reducing the charge.','Daftar keluar awal dikenakan sekurang-kurangnya satu malam. Bilik dilepaskan serta-merta untuk daftar keluar pada hari yang sama. Baki harga asal atau caj separuh atau sehari penuh ditambah pada malam terakhir. Caj ini mengikut kadar malam pertama yang tidak digunakan. Pulangkan lebihan sebelum mengurangkan caj.')}</p>`;
+ openUtility('checkout',`<form id="checkout-review" data-bill-stay="${escape(orderId)}">
+   <p>${escape(o.guest)} · ${escape(guestPeriodText(o))}</p>
+   ${late?`<p class="warning" data-late-checkout>${L('延迟退房','Late check-out','Daftar keluar lewat')} · ${L(`超过默认退房时间 ${late} 分钟，将记在订单上。如需收费，请在账单里另加一笔消费。`,`${late} minutes past the default checkout time. This is recorded on the booking. Add any late fee to the bill separately.`,`Lewat ${late} minit daripada masa daftar keluar biasa. Masa ini direkodkan dalam tempahan. Tambah caj lewat pada bil secara berasingan.`)}</p>`:''}
+   <label>${L('实际退房日期','Checkout date','Tarikh daftar keluar')}<input name="date" type="date" value="${date}" required></label>
+   ${nightOptions}
+   <p>${L('押金须独立退清。系统不会自动收退款。','Return the deposit separately. No payment or refund is made automatically.','Pulangkan deposit secara berasingan. Tiada kutipan atau bayaran balik automatik.')}</p>
+   <label><input type="checkbox" required name="confirmed">${L('确认日期、价格及余额','Confirm date, price and balance','Sahkan tarikh, harga dan baki')}</label>
+   <button>${L('确认退房','Confirm checkout','Sahkan daftar keluar')}</button>
+ </form>`);
+ const form=$('#checkout-review');form.onsubmit=async event=>{event.preventDefault();if(!form.isConnected||!$('#utility-dialog').open)return;const b=form.querySelector('button');b.disabled=true;try{await commit({type:'checkout',orderId,date:form.elements.date.value,earlyChoice:o.hourly?'keep':form.elements.earlyChoice.value,confirmed:true,checkoutReviewed:true});$('#utility-dialog').close();if(thenSettle){detailTab='bill';openDetail(orderId);$('#settle-form,#payment-form')?.scrollIntoView({block:'nearest'});}else if($('#detail-dialog').open)openDetail(orderId);}catch(error){$('#utility-error').textContent=errorText(error);}finally{b.disabled=false;}};
 }
 
 function can(action){
@@ -1669,9 +2635,35 @@ function showFinanceView(kind){
   });
 }
 
+function propertyRateCalendar(start){
+  return inventoryDayNote()+rateCalendar(state,{propertyId,lang,start,currency,t,
+    availabilityLabel:rateLabel('房型余量','Room type remaining','Baki jenis bilik'),
+    availability:createDailyAvailabilityReader(state,propertyId,businessDate())});
+}
+function renderNavigationToggle(){
+  const button=$('#collapse-navigation');
+  const name=t(navigationCollapsed?'expandNavigation':'collapseNavigation');
+  document.body.classList.toggle('navigation-collapsed',navigationCollapsed);
+  button.setAttribute('aria-expanded',String(!navigationCollapsed));
+  button.querySelector('[data-t]').textContent=name;
+  button.title=name;
+  button.setAttribute('aria-label',name);
+}
+function renderNavigation(){
+  const menu=navigation(view,t,backend.user?.role==='admin'&&backend.user.propertyIds.includes(propertyId),defaultRoomView);
+  $('#nav').innerHTML=menu.side;
+  $('#global-nav').innerHTML=menu.main;
+  if(window.innerWidth<=760){
+    const rail=$('#nav'),active=rail.querySelector('[aria-current="page"]');
+    if(active)rail.scrollLeft=active.offsetLeft-(rail.clientWidth-active.offsetWidth)/2;
+    else rail.scrollLeft=0;
+  }
+}
 function render() {
   if(deskReadFailed){showReadFailure();return;}
-  if(view==='calendar'||view==='dailyStays')loadCalendarDisplay();
+  showDeskReceipt();
+  // The top Rooms shortcut needs this property's preference even on Home.
+  loadCalendarDisplay();
   const channelToolsOpen = view==='channels' && $('.channel-tools')?.open;
   state=upgradeCatalog(state);
   $('#session-label').textContent=backend.shared ? (backend.user ? backend.user.username+' · '+backend.user.role : t('login')) : t('local');
@@ -1687,19 +2679,36 @@ function render() {
   $('#title').textContent = view==='roomBoard'?t('navOverview'):view==='dailyStays'?t('singleDay'):t(view);
   const currentRole=backend.user?.propertyRoles?.[propertyId]||backend.user?.role||'demo';
   const roleName=state.roles?.find(r=>r.propertyId===propertyId&&r.id===currentRole)?.name||currentRole;
-  let context=$('#staff-context');if(!context){context=document.createElement('p');context.id='staff-context';$('#title').after(context);}context.textContent=propertyId+' · '+rateLabel('测试操作日期：','Test operation date: ','Tarikh operasi ujian: ')+businessDate()+' · '+rateLabel('营业日：','Business date: ','Hari perniagaan: ')+(state.businessDates?.[propertyId]||state.businessDate||'—')+' · '+rateLabel('马来西亚今日：','Malaysia today: ','Hari Malaysia: ')+new Date(Date.now()+8*3600000).toISOString().slice(0,10)+' · '+roleName;context.title=context.textContent;
-  const menu=navigation(view==='dailyStays'?'calendar':view,t,backend.user?.role==='admin'&&backend.user.propertyIds.includes(propertyId));$('#nav').innerHTML=menu.side;$('#global-nav').innerHTML=menu.main;
-  if(window.innerWidth<=760){
-    const rail=$('#nav'),active=rail.querySelector('[aria-current="page"]');
-    if(active)rail.scrollLeft=active.offsetLeft-(rail.clientWidth-active.offsetWidth)/2;
-    else rail.scrollLeft=0;
+  let context=$('#staff-context');
+  if(!context){context=document.createElement('p');context.id='staff-context';$('#title').after(context);}
+  const dates=[
+    ['operation',rateLabel('测试操作日期','Test operation date','Tarikh operasi ujian'),rateLabel('测试操作日','Test date','Tarikh ujian'),businessDate()],
+    ['business',rateLabel('营业日','Business date','Hari perniagaan'),rateLabel('营业日','Business date','Hari niaga'),inventoryBusinessDate(state,propertyId,'—')],
+    ['local',rateLabel('马来西亚今日','Malaysia today','Hari Malaysia'),rateLabel('马来西亚今日','Today (MY)','Hari ini (MY)'),localDay(new Date().toISOString())]
+  ];
+  context.replaceChildren();
+  const identity=document.createElement('span');
+  identity.className='desk-identity';
+  identity.textContent=propertyId?propertyId+' · '+roleName:roleName;
+  context.append(identity);
+  for(const [kind,label,compact,value] of dates){
+    const cell=document.createElement('span');
+    cell.dataset.deskDate=kind;
+    const title=document.createElement('span'),number=document.createElement('b');
+    title.className='desk-date-label';
+    title.textContent=label;
+    title.dataset.short=compact;
+    number.textContent=value;
+    cell.append(title,number);
+    context.append(cell);
   }
-  document.body.classList.toggle('navigation-collapsed',navigationCollapsed);
-  $('#collapse-navigation').setAttribute('aria-expanded',String(!navigationCollapsed));
-  $('#collapse-navigation [data-t]').textContent=t(navigationCollapsed?'expandNavigation':'collapseNavigation');
+  context.title=[identity.textContent,...dates.map(([,label,,value])=>label+' '+value)].join(' · ');
+  renderNavigation();
+  renderNavigationToggle();
   document.querySelectorAll('[data-ui-icon]').forEach(node=>{if(!node.querySelector('svg'))node.insertAdjacentHTML('afterbegin',icon(node.dataset.uiIcon));if(node.tagName==='BUTTON'){node.title=node.textContent.trim();node.setAttribute('aria-label',node.title);}});
   $('#new').title=t('new');$('#new').setAttribute('aria-label',t('new'));
-  $('#property').innerHTML = state.properties.map(p=>`<option value="${p.id}" ${p.id===propertyId?'selected':''}>${p.name}</option>`).join('');
+  $('#property').innerHTML = state.properties.map(p=>`<option value="${escape(p.id)}" ${p.id===propertyId?'selected':''}>${escape(p.name)}</option>`).join('');
+  $('#choose-property').disabled=$('#property').disabled=!state.properties.length;
   $('#product').innerHTML = opts(['room','bed','suite'], $('#product').value);
   $('#gender').innerHTML = opts(['any','female','male'], $('#gender').value);
   updateOrderTypes();
@@ -1711,16 +2720,18 @@ function render() {
   const noScope = !propertyId || !state.properties.some(p=>p.id===propertyId);
   const resources = noScope ? [] : saleResources(state,propertyId).sort((a,b)=>a.sortOrder-b.sortOrder||a.label.localeCompare(b.label,undefined,{numeric:true}));
   const orders = state.orders.filter(o=>o.propertyId===propertyId);
-  const plan = noScope ? [] : preview(state,propertyId);
+  const plan = noScope ? [] : view==='calendar'
+    ?calendarInventory(state,propertyId,calendarDate,new Date(Date.parse(calendarDate+'T00:00:00Z')+calendarSpan*86400000).toISOString().slice(0,10),date)
+    :view==='overview'||view==='tasks'?calendarInventory(state,propertyId,date,nextDay(date),date):preview(state,propertyId);
   const active = plan.filter(p=>p.start<=date && p.end>date);
   const blocked = state.blocks.filter(b=>b.propertyId===propertyId && b.start<=date && b.end>date);
   const available = resources.filter(r=>!active.some(p=>p.atoms.some(a=>r.atoms.includes(a))) && !blocked.some(b=>b.atoms.some(a=>r.atoms.includes(a)))).length;
   const stat = (label,n,sub) => `<div class="stat"><span>${t(label)}</span><strong>${n}</strong><small>${escape(sub)}</small></div>`;
   const stats = `<div class="stats">${stat('total',resources.length,t('salesAlternatives'))}${stat('booked',active.filter(p=>p.demandId).length,date)}${stat('available',available,t('salesAlternatives'))}${stat('unassigned',orders.filter(o=>o.status==='confirmed'&&!isBoxed(o)&&!o.resourceId).length,t('allocation'))}</div>`;
-  if(view==='home') { const scoped=nightAuditState();$('#content').innerHTML=(!scoped.businessDate&&can('business_date_init')?`<section class=panel data-business-date-prompt><p>开始营业前，请确认本店首个营业日（Asia/Kuala_Lumpur）；不会自动夜审。</p><input id=business-date-init type=date value="${localDay(new Date().toISOString())}"><button id=business-date-save>启用今日营业日</button></section>`:'')+dashboardPage(state,propertyId,date,lang,t,currency,hasGrant,{items:homeShortcuts(),memoText:memoDrafts.get(propertyId),businessDate:scoped.businessDate,lastAudit:(scoped.nightAudits||[]).slice().sort((a,b)=>b.at.localeCompare(a.at))[0]||null}); }
+  if(view==='home') { const scoped=nightAuditState();$('#content').innerHTML=(!scoped.businessDate&&can('business_date_init')?`<section class=panel data-business-date-prompt><p>${rateLabel('开始营业前，请确认本店首个营业日（Asia/Kuala_Lumpur）。不会自动夜审。','Confirm the first business date for this property (Asia/Kuala_Lumpur). This does not run a night audit.','Sahkan tarikh perniagaan pertama premis ini (Asia/Kuala_Lumpur). Audit malam tidak dijalankan secara automatik.')}</p><input id=business-date-init type=date aria-label="${rateLabel('首个营业日','First business date','Tarikh perniagaan pertama')}" value="${localDay(new Date().toISOString())}"><button id=business-date-save>${rateLabel('启用所选营业日','Start selected business day','Mulakan hari perniagaan yang dipilih')}</button></section>`:'')+dashboardPage(state,propertyId,date,lang,t,currency,hasGrant,{items:homeShortcuts(),memoText:memoDrafts.get(propertyId),businessDate:scoped.businessDate,lastAudit:(scoped.nightAudits||[]).slice().sort((a,b)=>b.at.localeCompare(a.at))[0]||null}); }
   else if(['dataCenter','business','cashflow','comparison','managerDaily','guestLedger','roomCharge','roomBusiness','roomMovement','extraCharge','cancellation','occupants','registration','commission','arLedger','arReports'].includes(view)) { showFinanceView(view); }
   else if(['nightAudit','nightAuditSettings'].includes(view)) { $('#content').innerHTML=nightAuditPage(nightAuditState(),propertyId,{t,escape,currency,can,lang,settings:view==='nightAuditSettings'}); }
-  else if(view==='parityWorkspace') { $('#content').innerHTML=parityWorkspacePage({state,propertyId,lang,date,escape}); decorateReportFavorites(); }
+  else if(view==='parityWorkspace')renderParityWorkspace(date);
   else if(view==='customers') { $('#content').innerHTML=customersPage(state,propertyId,t,escape,customerQuery); }
   else if(view==='channels') { $('#content').innerHTML=channelMarkup(); }
   else if(view==='integration') { $('#content').innerHTML=integrationPage();bindIntegration(); }
@@ -1743,19 +2754,66 @@ function render() {
   else if(view==='nobedsSync') { renderNobedsSync(); }
   else if(view==='smartorderSync') { renderSmartOrderSync(); }
   else if(view==='paymentMethods') { renderPaymentMethods(); }
-  else if(view==='ratePlans') { const plans=(state.ratePlans||[]).filter(p=>p.propertyId===propertyId);const types=(state.roomTypes||[]).filter(r=>r.propertyId===propertyId);const typeLabel=id=>{const r=types.find(x=>x.id===id);return r?typeName(r,lang,t(r.productId)):id;};$('#content').innerHTML=`<section class="panel rate-plan-settings"><div class="panel-head"><h2>${t('ratePlanSettings')}</h2><button class="primary" data-rates-open ${can('rate_plan_save')?'':'disabled'}>${rateLabel('新增 / 编辑价格计划','Add / edit rate plans','Tambah / ubah pelan kadar')}</button></div><p class="muted">${rateLabel('价格计划在这里统一查看；逐日价格和可售量在 房态 → 房价&房量 里改。','All rate plans in one list; daily prices and availability are edited under Room state → Rates & availability.','Semua pelan kadar di sini; harga harian diubah di Status bilik → Kadar & ketersediaan.')}</p><div class="table-wrap"><table><thead><tr><th>${rateLabel('代码','Code','Kod')}</th><th>${rateLabel('名称','Name','Nama')}</th><th>${rateLabel('适用房型','Room types','Jenis bilik')}</th><th>${rateLabel('类型','Type','Jenis')}</th><th>${t('defaultPrice')}</th><th>${rateLabel('取消政策','Cancellation','Pembatalan')}</th><th>${rateLabel('含餐','Meals','Makanan')}</th><th></th></tr></thead><tbody>${plans.map(p=>`<tr><td>${escape(p.code)}</td><td>${escape(p.name||'—')}</td><td>${escape((p.roomTypeIds||[]).map(typeLabel).join('，')||'—')}</td><td>${escape(p.kind==='derived'?rateLabel('派生','Derived','Terbitan'):rateLabel('独立','Independent','Bebas'))}</td><td>${Number.isSafeInteger(p.defaultAmount)?escape(currency(p.defaultAmount)):'—'}</td><td>${escape(({manual:rateLabel('人工核定','Manual','Manual'),free:rateLabel('免费取消','Free','Percuma'),nonrefundable:rateLabel('不可退款','Non-refundable','Tidak boleh dikembalikan'),partial:rateLabel('部分收费','Partial','Separa'),flexible:rateLabel(`入住前 ${p.cancellationPolicy?.days} 天前免费，之后 ${(p.cancellationPolicy?.percent||0)/100}%`,`Free until ${p.cancellationPolicy?.days} days before, then ${(p.cancellationPolicy?.percent||0)/100}%`,'')})[p.cancellationPolicy?.kind||'manual'])}</td><td>${escape((p.inclusions||[]).map(i=>(directoryEntries(state,propertyId,'meal').find(m=>m.entryId===i.mealId)?.name||'')+'×'+i.quantity+(i.per==='guest'?rateLabel('/人','/guest','/tetamu'):rateLabel('/间','/room','/bilik'))).join('、')||'—')}</td><td>${p.archived?'':`<button type="button" data-plan-edit="${escape(p.code)}" ${can('rate_plan_update')&&!p.partialScope?'':'disabled'}>${rateLabel('编辑','Edit','Ubah')}</button>`}</td></tr>`).join('')}</tbody></table></div>${plans.length?'':`<p class="empty">${rateLabel('还没有价格计划。新增房型时填写默认房价会自动建一个。','No rate plans yet. Entering a default rate when adding a room type creates one.','Tiada pelan kadar lagi.')}</p>`}</section>`; $('#content').querySelectorAll('[data-plan-edit]').forEach(b=>b.onclick=()=>openRatePlanEdit(b.dataset.planEdit)); }
+  else if(view==='ratePlans') {
+    const plans=(state.ratePlans||[]).filter(p=>p.propertyId===propertyId);
+    const planByCode=createRatePlanReader(state,propertyId);
+    const types=(state.roomTypes||[]).filter(r=>r.propertyId===propertyId);
+    const typeLabel=id=>{const r=types.find(x=>x.id===id);return r?typeName(r,lang,t(r.productId)):id;};
+    const meals=directoryEntries(state,propertyId,'meal');
+    const mealLabel=i=>(meals.find(m=>m.entryId===i.mealId)?.name||i.mealId)+'×'+i.quantity+
+      (i.per==='guest'?rateLabel('/人','/guest','/tetamu'):rateLabel('/间','/room','/bilik'));
+    const rows=plans.map(p=>{
+      const duplicate=planByCode(p.code)===null;
+      const warning=planReviewNotice(p,planByCode);
+      const rooms=Array.isArray(p.roomTypeIds)?p.roomTypeIds.map(typeLabel).join('，'):'';
+      const editable=can('rate_plan_update')&&!p.partialScope&&!duplicate;
+      const edit=p.archived?'':`<button type="button" data-plan-edit="${escape(p.code)}" ${editable?'':'disabled'}>${rateLabel('编辑','Edit','Ubah')}</button>`;
+      return `<tr><td>${escape(p.code)}</td><td>${escape(p.name||'—')}${warning?`<small data-rate-plan-warning>${escape(warning)}</small>`:''}</td>
+        <td>${escape(rooms||'—')}</td><td>${escape(p.kind==='derived'?rateLabel('派生','Derived','Terbitan'):rateLabel('独立','Independent','Bebas'))}</td>
+        <td>${Number.isSafeInteger(p.defaultAmount)?escape(currency(p.defaultAmount)):'—'}</td>
+        <td>${escape(ratePolicySummary(p.cancellationPolicy))}</td>
+        <td>${escape((p.inclusions||[]).map(mealLabel).join('、')||'—')}</td><td>${edit}</td></tr>`;
+    });
+    $('#content').innerHTML=`<section class="panel rate-plan-settings"><div class="panel-head"><h2>${t('ratePlanSettings')}</h2><button class="primary" data-rates-open ${can('rate_plan_save')?'':'disabled'}>${rateLabel('新增 / 编辑价格计划','Add / edit rate plans','Tambah / ubah pelan kadar')}</button></div><p class="muted">${rateLabel('价格计划在这里统一查看；逐日价格和可售量在 房态 → 房价&房量 里改。','All rate plans in one list; daily prices and availability are edited under Room state → Rates & availability.','Semua pelan kadar di sini; harga harian diubah di Status bilik → Kadar & ketersediaan.')}</p><div class="table-wrap"><table><thead><tr><th>${rateLabel('代码','Code','Kod')}</th><th>${rateLabel('名称','Name','Nama')}</th><th>${rateLabel('适用房型','Room types','Jenis bilik')}</th><th>${rateLabel('类型','Type','Jenis')}</th><th>${t('defaultPrice')}</th><th>${rateLabel('取消政策','Cancellation','Pembatalan')}</th><th>${rateLabel('含餐','Meals','Makanan')}</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table></div>${plans.length?'':`<p class="empty">${rateLabel('还没有价格计划。新增房型时填写默认房价会自动建一个。','No rate plans yet. Entering a default rate when adding a room type creates one.','Tiada pelan kadar lagi.')}</p>`}</section>`;
+    $('#content').querySelectorAll('[data-plan-edit]').forEach(b=>b.onclick=()=>openRatePlanEdit(b.dataset.planEdit));
+  }
   else if(view==='propertyNew') { $('#content').innerHTML=catalogPage(state,propertyId,lang,t,can,'create'); }
-  else if(view==='teamAccess') { $('#content').innerHTML=teamAccessPage({members:state.members||[],memberAudit:state.memberAudit||[],properties:state.properties,propertyId,user:backend.user,can,t,escape,roles:state.roles||[],roomTypes:(state.roomTypes||[]).filter(r=>r.propertyId===propertyId&&!r.archived).map(r=>({id:r.id,label:typeName(r,lang,t(r.productId)+' · '+t(r.gender))})),lang,effectiveActions:backend.user?.allowedActionsByProperty?.[propertyId]||backend.user?.allowedActions||[]}); }
+  else if(view==='teamAccess') { $('#content').innerHTML=teamAccessPage({members:state.members||[],memberAudit:state.memberAudit||[],properties:state.properties,propertyId,user:backend.user,can,t,escape,roles:state.roles||[],limitedTypes:state.roomScopeLimited?.includes(propertyId),roomTypes:(state.roomTypes||[]).filter(r=>r.propertyId===propertyId&&!r.archived).map(r=>({id:r.id,label:typeName(r,lang,t(r.productId)+' · '+t(r.gender))})),lang,effectiveActions:backend.user?.allowedActionsByProperty?.[propertyId]||backend.user?.allowedActions||[]}); }
   else if(['operationsDisplay','roomGroupSettings','sortSettings'].includes(view)) { showOperationsDisplay(); }
   else if(['hourlySettings','mealSettings','itemSettings'].includes(view)) {
     $('#content').innerHTML=directorySettingPage({view,state,propertyId,lang,admin:!backend.shared||backend.user?.role==='admin',escape,t});
   }
   else if(distributionViews.includes(view)) { renderDistribution(); }
   else if(view==='propertySite') { $('#content').innerHTML=propertySitePage({sites:state.sites||[],siteAudit:state.siteAudit||[],roomTypes:state.roomTypes,ratePlans:state.ratePlans,propertyId,can,t,escape}); }
-   else if(view==='notifications') { $('#content').innerHTML=notificationsPage({notifications:(state.notifications||[]).map(n=>reminderForAccount(state,n,backend.user?.username||'local')),noticeSettings:state.noticeSettings||[],noticeSettingsAudit:state.noticeSettingsAudit||[],noticeRules:state.noticeRules||[],noticeRulesAudit:state.noticeRulesAudit||[],properties:state.properties,propertyId,can,t,escape}); }
- else if(view==='bookingRequests') { $('#content').innerHTML=bookingRequestsPage({requests:state.bookingRequests||[],events:state.bookingRequestEvents||[],roomTypes:state.roomTypes,propertyId,can,t,escape,currency}); }
- else if(view==='dataCleanup') { $('#content').innerHTML=dataMaintenancePage({orders:state.orders,reservations:state.reservations||[],propertyId,can,t,escape}); }
-  else if(view==='rates'){const from=ratePageDates.get(propertyId)||businessDate();$('#content').innerHTML='<section class="panel"><p>'+rateLabel('可售量按每日及房型独立计算，整套与床位不能相加；跨日连续库存以提交校验为准。','Availability is per day and type; suites and beds cannot be added together. Continuous stays are validated on submission.','Ketersediaan mengikut hari dan jenis; suite dan katil tidak boleh dijumlah. Penginapan berterusan disemak semasa hantar.')+'</p><div class="panel-head"><h2>'+t('rateInventory')+'</h2><div class="actions"><button data-rates-open>'+rateLabel('计划管理','Manage plans','Urus pelan')+'</button><button class="primary" data-rate-batch-open '+(can('rates_bulk_update')?'':'disabled')+'>'+rateLabel('批量更新','Bulk update','Kemas kini pukal')+'</button></div></div><label>'+rateLabel('日历开始日期','Calendar start','Tarikh mula kalendar')+'<input id="rate-page-date" type="date" value="'+escape(from)+'" required></label>'+rateCalendar(state,{propertyId,lang,start:from,currency,t,availability:(id,day)=>rateAvailability(state,propertyId,id,day,businessDate())})+'</section>';}
+   else if(view==='notifications') { $('#content').innerHTML=notificationsPage({notifications:(state.notifications||[]).map(n=>reminderForAccount(state,n,backend.user?.username||'local')),noticeSettings:state.noticeSettings||[],noticeSettingsAudit:state.noticeSettingsAudit||[],noticeRules:state.noticeRules||[],noticeRulesAudit:state.noticeRulesAudit||[],properties:state.properties,propertyId,can,t,escape,currency}); }
+ else if(view==='bookingRequests') { $('#content').innerHTML=bookingRequestsPage({requests:state.bookingRequests||[],events:state.bookingRequestEvents||[],roomTypes:state.roomTypes,propertyId,lang,can,t,escape,currency}); }
+ else if(view==='dataCleanup') {
+   $('#content').innerHTML=dataMaintenancePage({state,propertyId,can,t,escape});
+   const input=$('#content [data-cleanup-prefix]'),run=$('#content [data-cleanup-run]');
+   if(input&&run){
+     const review=()=>{
+       const result=cleanupPreview({state,propertyId,prefix:input.value,t,escape});
+       $('#content [data-cleanup-preview]').innerHTML=result.html;
+       run.disabled=!result.removeCount;
+       return result;
+     };
+     input.form.onsubmit=e=>e.preventDefault();
+     input.oninput=input.onchange=review;
+     run.onclick=async()=>{
+       if(run.disabled||!can('purge_test_orders'))return;
+       const {prefix,removeCount}=review();
+       if(!removeCount||!confirm(t('cleanupConfirm')+'\n'+prefix+' · '+t('cleanupWillDelete')+' '+removeCount))return;
+       run.disabled=input.disabled=true;
+       try{await commit({type:'purge_test_orders',prefix});render();}
+       catch(error){
+         $('#message').textContent=cleanupWarning(error.message,t)||errorText(error);
+         input.disabled=false;
+         if(run.isConnected)review();
+       }
+     };
+   }
+ }
+  else if(view==='rates'){const from=ratePageDates.get(propertyId)||businessDate();$('#content').innerHTML='<section class="panel"><p>'+rateLabel('可售量按每日及房型独立计算，整套与床位不能相加；跨日连续库存以提交校验为准。','Availability is per day and type; suites and beds cannot be added together. Continuous stays are validated on submission.','Ketersediaan mengikut hari dan jenis; suite dan katil tidak boleh dijumlah. Penginapan berterusan disemak semasa hantar.')+'</p><div class="panel-head"><h2>'+t('rateInventory')+'</h2><div class="actions"><button data-rates-open>'+rateLabel('计划管理','Manage plans','Urus pelan')+'</button><button class="primary" data-rate-batch-open '+(can('rates_bulk_update')?'':'disabled')+'>'+rateLabel('批量更新','Bulk update','Kemas kini pukal')+'</button></div></div><label>'+rateLabel('日历开始日期','Calendar start','Tarikh mula kalendar')+'<input id="rate-page-date" type="date" max="9999-12-17" value="'+escape(from)+'" required></label>'+propertyRateCalendar(from)+'</section>';}
   else if(view==='roomBoard')renderRoomBoard(plan);
   else if(view==='dailyStays') { $('#content').innerHTML=dailyStayPage({dailyGroup,showOccupant,state,propertyId,date:dailyDate||businessDate(),plan,t,lang,escape}); }
   else if(view==='calendar') { $('#content').innerHTML = calendar(resources,orders,plan,calendarDate); } else if(view==='overview' || view==='tasks') {
@@ -1771,6 +2829,8 @@ function render() {
   } else {
     showPropertyAudit();
   }
+  // Before the first property there is no reporting or operational scope.
+  if(noScope)return;
   if(view==='channels')$('#content').insertAdjacentHTML('beforeend',`<details class="channel-tools"${channelToolsOpen?' open':''}><summary>${t('channelTools')}</summary><div data-channel-tools></div></details>`);
   const operationsTarget=view==='channels'?$('[data-channel-tools]'):$('#content');
   operationsTarget.insertAdjacentHTML('beforeend',internalOperationsPanel({state,propertyId,lang,username:backend.user?.username||'local',admin:backend.shared?backend.user?.role==='admin':true,view,escape}));
@@ -1779,7 +2839,7 @@ function render() {
   if(view==='channels')operationsTarget.insertAdjacentHTML('beforeend',bookingPreparationPanel({state,propertyId,from:businessDate(),to:businessDate(),lang,escape}));
   if(['channels','resourcesSettings'].includes(view))operationsTarget.insertAdjacentHTML('beforeend',internalSourcePanel({state,propertyId,lang,admin:!backend.shared||backend.user?.role==='admin'&&can('display_preferences_save')&&can('room_type_save'),sources:sourceValues,escape}));
   if(['home','channels'].includes(view))operationsTarget.insertAdjacentHTML('beforeend',deskPanel({state,propertyId,lang,admin:backend.shared?backend.user?.role==='admin':true,escape,compact:view==='home'}));
-  if(['customers','resourcesSettings','parityWorkspace'].includes(view)){const admin=backend.shared?backend.user?.role==='admin':true;$('#content').insertAdjacentHTML('beforeend',directoryPanel({state,propertyId,lang,admin,escape})+operationsPanel({state,propertyId,lang,admin,escape})+completionPanel({state,propertyId,lang,admin,escape})+deskPanel({state,propertyId,lang,admin,escape}));updateInspectionItems();}
+  if(['customers','resourcesSettings','parityWorkspace'].includes(view)){const admin=backend.shared?backend.user?.role==='admin':true;$('#content').insertAdjacentHTML('beforeend',directoryPanel({state,propertyId,lang,admin,escape})+operationsPanel({state,propertyId,lang,admin,escape,canClean:hkWritable()})+completionPanel({state,propertyId,lang,admin,escape})+deskPanel({state,propertyId,lang,admin,escape}));updateInspectionItems();}
   loadInternalContent(document.querySelector('[data-internal-command="booking_content_save"]'));
   updateBell();
 }
@@ -1800,12 +2860,15 @@ $('#product').onchange=()=>{delete $('#order-form').dataset.resourceId;updateOrd
 $('#order-room-type').onchange=()=>{const resource=state.resources.find(r=>r.id===$('#order-form').dataset.resourceId);if(resource&&resource.roomTypeId!==$('#order-room-type').value)delete $('#order-form').dataset.resourceId;updateOrderTypes();};
 $('.header-brand').onclick=e=>{e.preventDefault();goView('home');};
 function goView(next){
-  if(!leaveDialogs())return;
+  if(deskReadFailed||!leaveDialogs())return;
+  if(!propertyId&&state.noPropertyYet&&!['resourcesSettings','propertyNew'].includes(next))next='resourcesSettings';
+  const switchRateView=(view==='rates'&&next==='rateHistory')||(view==='rateHistory'&&next==='rates');
   clearFlash();
   view=next;
   if(next==='channels')channelView={ propertyId };
   if(next==='bookingEngineSetup')Object.assign(distributionScreen,{property:false,tab:'',site:'',preview:false});
   render();
+  if(switchRateView&&window.scrollY)window.scrollTo({top:0,behavior:'instant'});
   if(next==='channels')loadChannelStatus();
 }
 $('#global-nav').onclick=e=>{const b=e.target.closest('[data-view]');if(b)goView(b.dataset.view);};
@@ -1814,7 +2877,7 @@ $('#nav').onclick=e=>{
   if(b?.dataset.view==='selfCheckinSettings'){if(leaveDialogs())selfCheckinUI?.open();return;}
   if(b)goView(b.dataset.view);
 };
-$('#collapse-navigation').onclick=()=>{navigationCollapsed=!navigationCollapsed;render();};
+$('#collapse-navigation').onclick=()=>{navigationCollapsed=!navigationCollapsed;renderNavigationToggle();};
 function channelMarkup(){
   const current=channelView.propertyId===propertyId?channelView:{};
   return channelsPage({
@@ -1857,7 +2920,7 @@ $('#content').addEventListener('click',async e=>{
     if(!name||!/^[A-Za-z0-9_-]{2,40}$/.test(code)){$('#message').textContent=t('property_input');return;}
     try{
       await backend.execute({type:'property_create',propertyId:code,newPropertyId:code,name},0,crypto.randomUUID());
-      propertyId=code;view='resourcesSettings';
+      setDeskProperty(code);view='resourcesSettings';
       await refreshShared();
       $('#message').textContent=t('saved');
     }catch(error){$('#message').textContent=errorText(error);}
@@ -1938,7 +3001,36 @@ $('#content').addEventListener('click',e=>{
   }
 });
 $('#content').addEventListener('change',e=>{if(e.target.id==='customer-query'){customerQuery=e.target.value;render();}});
-$('#language').onchange=e=>{if(!leaveDialogs()){e.target.value=lang;$('#message').textContent=t('busy');return;}lang=e.target.value;$('#message').textContent='';render();};
+// Keep the operator's language in this tab only, including login and reload.
+const languageSlot='jovian.desk.language';
+function selectDeskLanguage(value,persist=true){
+  lang=['zh','en','ms'].includes(value)?value:'zh';
+  document.documentElement.lang=lang;
+  $('#language').value=lang;
+  $('#login-language').value=lang;
+  if(persist)try{window.sessionStorage.setItem(languageSlot,lang);}catch{/* still usable without browser storage */}
+}
+$('#language').onchange=e=>{
+  if(!leaveDialogs()){e.target.value=lang;$('#message').textContent=t('busy');return;}
+  const grid=view==='rates'?readRateGrid($('#content')):null;
+  selectDeskLanguage(e.target.value);
+  $('#message').textContent='';
+  render();
+  if(grid&&view==='rates')restoreRateGrid($('#content'),grid);
+};
+function setDeskProperty(id){
+  if(id===propertyId)return;
+  propertyId=id;
+  clearDeskOverlays();
+  customerQuery='';enterpriseFilter={};enterpriseOpen=null;promoQuery='';promoOpen=null;
+  rateHistoryFilter={};cashNoteFilter=null;cashNoteTab='item';cashNoteOpen=false;bundleOpen=false;
+  // Anchor like the calendar's Today action. Keep the test operation date
+  // and the hotel's night-audit business date independent.
+  calendarDate=calendarStartFor(businessDate()||localDay(new Date().toISOString()));
+  dailyDate=null;calendarGroupsCollapsed=false;draggedStay=null;lastDisplayKey='';
+  calendarQuery='';calendarProduct='all';calendarGender='all';calendarRoomType='all';
+  calendarRoomGroup='all';calendarStatus='all';calendarSource='all';
+}
 function switchProperty(id,next='home'){
   // Choosing a property in the picker is a plain choice, not a save: the picker is
   // closing on its own, so nothing in it can be lost by switching.
@@ -1948,9 +3040,7 @@ function switchProperty(id,next='home'){
   if(writing||pendingMutation){$('#message').textContent=t('uncertain');return false;}
   if(!state.properties.some(p=>p.id===id))return false;
   Object.assign(distributionScreen,{property:next==='bookingEngineSetup',site:'',tab:'',preview:false,device:'desktop',calendar:'importCal'});
-  if(id!==propertyId)rateHistoryFilter={};
-  boardQuery=null;boardPage=0;resetHk();resetMealDesk();
-  propertyId=id;view=next;dailyDate=null;calendarQuery='';calendarProduct='all';calendarGender='all';calendarRoomType='all';calendarRoomGroup='all';calendarStatus='all';calendarSource='all';
+  setDeskProperty(id);view=next;
   $('#utility-dialog').close();$('#order-dialog').close();$('#detail-dialog').close();$('#message').textContent='';render();return true;
 }
 // The select itself is re-rendered on every render, so the listener has to survive it:
@@ -1958,6 +3048,7 @@ function switchProperty(id,next='home'){
 document.addEventListener('change',e=>{if(e.target.id==='property')if(!switchProperty(e.target.value))render();});
 $('#choose-property').onclick=()=>showPropertyPicker();
 function showPropertyPicker(){
+  if(!state.properties.length||deskReadFailed)return;
   if(writing||pendingMutation){$('#message').textContent=t('uncertain');return;}
   const labels={zh:['选择酒店','选择本次要管理的酒店','进入后台'],en:['Choose hotel','Select a hotel to manage','Open dashboard'],ms:['Pilih hotel','Pilih hotel untuk diurus','Buka papan pemuka']}[lang];
   $('#property-picker-title').textContent=labels[0];$('#property-picker-note').textContent=labels[1];
@@ -1994,7 +3085,7 @@ function calendar(resources,orders,plan,date) {
   const days=Array.from({length:calendarSpan},(_,i)=>new Date(Date.parse(date+'T00:00:00Z')+i*86400000).toISOString().slice(0,10));
   const labelFor=o=>stayDisplayName(o,showOccupant);
   const statusColor=key=>'status-'+(calendarColors[key]||'default');
-  const matches=o=>(calendarStatus==='all'||o.status===calendarStatus)&&(calendarSource==='all'||o.source===calendarSource)&&(!calendarQuery||[o.guest,labelFor(o),o.id,o.email,o.phone,o.notes,o.channelOrderId].join(' ').toLowerCase().includes(calendarQuery.toLowerCase()));
+  const matches=o=>(calendarStatus==='all'||o.status===calendarStatus)&&(calendarSource==='all'||o.source===calendarSource)&&(!calendarQuery||[o.guest,labelFor(o),o.id,o.email,o.phone,o.notes,o.channelOrderId,recordedChannelLabel(o)].join(' ').toLowerCase().includes(calendarQuery.toLowerCase()));
 
   const preferences=state.properties?.find(p=>p.id===propertyId)?.displayPreferences||{};
   const groups=preferences.groups||[];
@@ -2022,6 +3113,32 @@ function calendar(resources,orders,plan,date) {
     const permission=['block','unblock'].includes(mode)?'bulk_'+mode:'bulk_clean';
     return `<button type="button" data-cal-tool="bulk" data-bulk-mode="${mode}" ${can(permission)?'':'disabled'}>${bulkLabels[mode][{zh:0,en:1,ms:2}[lang]??1]}</button>`;
   }).join('')}</div></details>`;
+  // Resolve the current mapping once per type. Retained historical cells
+  // must not make a detached or archived price visible in a free room.
+  const defaults=new Map();
+  let readDailyRate;
+  if(typeof displayPrice!=='undefined'&&displayPrice){
+    for(const type of state.roomTypes||[]){
+      const plan=activeDefaultPlan(state,propertyId,type);
+      if(plan)defaults.set(type.id,plan);
+    }
+    readDailyRate=createRateDisplayReader(state,propertyId,c=>c.date>=days[0]&&c.date<=days.at(-1)&&
+      defaults.get(c.roomTypeId)?.code===c.planCode);
+  }
+  const cellPrice=(typeId,day)=>{
+    const plan=defaults.get(typeId);
+    if(!plan)return '';
+    const cell=readDailyRate(plan.code,typeId,day);
+    if(cell.status==='conflict')return `<span class="cell-price closed" data-rate-cell-conflict>${t('dailyConflict')}</span>`;
+    if(cell.status==='invalid'){
+      const issue=cell.reason==='policy_input'?ratePolicyWarning(lang):cell.reason==='rate_meal_unavailable'?t('rate_meal_unavailable'):rateLabel('请核对房价和限制','Check price and restrictions','Semak kadar dan sekatan');
+      const detail=escape((cell.recordedClosed?t('closedSale')+' · ':'')+issue);
+      return `<span class="cell-price closed" data-rate-cell-invalid title="${detail}" aria-label="${detail}">${t('dailyConflict')}</span>`;
+    }
+    if(cell.sale==='closed')return `<span class="cell-price closed">${t('closedSale')}</span>`;
+    const {amount}=cell;
+    return Number.isSafeInteger(amount)?`<span class="cell-price">${escape((amount/100).toLocaleString('en-MY',{maximumFractionDigits:2}))}</span>`:'';
+  };
   const collapsed=typeof calendarGroupsCollapsed==='boolean'&&calendarGroupsCollapsed;
   const groupCounts=new Map();visible.forEach(r=>groupCounts.set(groupOf(r),(groupCounts.get(groupOf(r))||0)+1));
   let lastGroup=null;
@@ -2035,19 +3152,27 @@ function calendar(resources,orders,plan,date) {
       const block=state.blocks.find(b=>b.propertyId===propertyId&&b.start<=d&&b.end>d&&b.atoms.some(a=>r.atoms.includes(a)));
       // A sibling resource can share atoms with this row (whole dorm vs a bed).
       const shared=!order&&plan.some(p=>p.start<=d&&p.end>d&&p.atoms.some(a=>r.atoms.includes(a)));
+      const late=shared&&plan.some(p=>p.overdue&&p.start<=d&&p.end>d&&p.atoms.some(a=>r.atoms.includes(a)));
+      const conflict=shared&&plan.some(p=>p.allocationConflict&&p.start<=d&&p.end>d&&p.atoms.some(a=>r.atoms.includes(a)));
       const hourlyOrders=plan.filter(p=>p.resourceId===r.id&&p.start<=d&&p.end>d).map(p=>orders.find(o=>o.id===p.demandId)).filter(o=>o?.hourly);
       if(hourlyOrders.length){cells+=`<td class="hour-slot-cell">${hourlyOrders.sort((a,b)=>a.hourly.startTime.localeCompare(b.hourly.startTime)).map(o=>`<button class="hour-slot ${statusColor(o.status)} ${o.status} src-${escape(o.source||'direct')}" style="margin-left:${Number(o.hourly.startTime.slice(0,2))/24*100}%;width:${Math.max(o.hourly.hours/24*100,15)}%" data-action="details" data-id="${escape(o.id)}" title="${escape(labelFor(o))} ${o.hourly.startTime}–${o.hourly.endTime}">${o.hourly.startTime}–${o.hourly.endTime}<small>${escape(labelFor(o))}</small></button>`).join('')}</td>`;i++;}
       else if(order){
         let span=1;while(i+span<days.length&&days[i+span]<reservation.end)span++;
-        cells+=`<td colspan="${span}"><button class="calendar-booking ${statusColor(order.status)} ${order.resourceId?'':'provisional'} ${order.status} color-${escape(order.color||'default')} src-${escape(order.source||'direct')}" data-action="details" data-id="${escape(order.id)}" ${can('assign')&&order.resourceId&&!order.locked&&!(order.roomSegments?.length>1)&&(!auditedThrough||order.start>auditedThrough)?'draggable="true" data-stay-drag':''} title="${escape(labelFor(order)+' · '+order.start+' → '+order.end+' · '+t(order.status))}"><strong>${reservation.start<date?'◀ ':''}${escape(labelFor(order))} ${order.locked?'🔒':''}</strong><small>${displaySource?escape(t(order.source||'direct')):''}${reservation.end>nextDay(days.at(-1))?' ▶':''}</small>${displayBalance&&folio(order).due>0?`<span class="booking-balance" title="${escape(t('due')+': '+currency(folio(order).due))}">●<span class="sr-only">${currency(folio(order).due)}</span></span>`:''}</button></td>`;i+=span;
+        cells+=`<td colspan="${span}"><button class="calendar-booking ${statusColor(order.status)} ${order.resourceId?'':'provisional'} ${order.status} color-${escape(order.color||'default')} src-${escape(order.source||'direct')}" data-action="details" data-id="${escape(order.id)}" ${can('assign')&&order.resourceId&&!order.locked&&!(order.roomSegments?.length>1)&&(!auditedThrough||order.start>auditedThrough)?'draggable="true" data-stay-drag':''} title="${escape(labelFor(order)+' · '+guestPeriodText(order)+' · '+t(order.status))}"><strong>${reservation.start<date?'◀ ':''}${escape(labelFor(order))} ${order.locked?'🔒':''}</strong><small>${displaySource?escape(orderChannelName(order,t)):''}${reservation.end>nextDay(days.at(-1))?' ▶':''}</small>${displayBalance&&folio(order).due>0?`<span class="booking-balance" title="${escape(t('due')+': '+currency(folio(order).due))}">●<span class="sr-only">${currency(folio(order).due)}</span></span>`:''}</button></td>`;i+=span;
+      }else if(late&&!block){
+        cells+=`<td class="calendar-block" data-calendar-overdue="${escape(r.id)}" data-day="${d}">${rateLabel('未退房','Still in house','Masih menginap')}</td>`;
+        i++;
+      }else if(conflict&&!block){
+        cells+=`<td class="calendar-block" data-calendar-conflict="${escape(r.id)}" data-day="${d}">${rateLabel('分房冲突','Allocation conflict','Konflik penempatan')}</td>`;
+        i++;
       }else if(block||shared){cells+=block?`<td class="calendar-block"><button class="calendar-block-button ${statusColor(blockType(block))} block-${blockType(block)}" data-block-cell="${escape(r.id)}" data-day="${d}" title="${escape(block.summary||block.reason||t(blockType(block)))}"><span aria-hidden="true">⊖</span>${t(blockType(block))}${block.summary?' · '+escape(block.summary):''}</button></td>`:`<td class="calendar-block">${t('sharedOccupied')}</td>`;i++;}
-      else{cells+=`<td><button class="calendar-empty" ${can('create_reservation')||can('bulk_block')?'':'disabled'} data-cell="${escape(r.id)}" data-day="${d}" aria-label="${escape(r.label+' '+d+' '+t('emptyCell'))}">＋${(typeof displayPrice!=='undefined'&&displayPrice)?(()=>{const type=(state.roomTypes||[]).find(x=>x.propertyId===propertyId&&x.id===r.roomTypeId),code=type?.defaultRatePlanCode;if(!code)return '';const cell=(state.rateCells||[]).find(c=>c.propertyId===propertyId&&c.planCode===code&&c.roomTypeId===type.id&&c.date===d),plan=(state.ratePlans||[]).find(p=>p.propertyId===propertyId&&p.code===code),amount=cell?.amount??planDefaultAmount(plan,d);return cell?.sale==='closed'?`<span class="cell-price closed">${t('closedSale')}</span>`:Number.isSafeInteger(amount)?`<span class="cell-price">${escape((amount/100).toLocaleString('en-MY',{maximumFractionDigits:2}))}</span>`:'';})():''}</button></td>`;i++;}
+      else{cells+=`<td><button class="calendar-empty" ${can('create_reservation')||can('bulk_block')?'':'disabled'} data-cell="${escape(r.id)}" data-day="${d}" aria-label="${escape(r.label+' '+d+' '+t('emptyCell'))}">＋${cellPrice(r.roomTypeId,d)}</button></td>`;i++;}
     }
     return `<tr>${heading}<th class="unit-cell ${r.cleaning==='dirty'?'unit-dirty':''}" scope="row"><strong>${escape(r.label)}</strong><small title="${t(r.cleaning)}">${r.cleaning==='dirty'?'✦':''}<span class="sr-only">${t(r.cleaning)}</span></small></th>${cells}</tr>`;
   }).join('');
   const counts=(product,d)=>eligible.filter(r=>r.productId===product&&!plan.some(p=>p.start<=d&&p.end>d&&p.atoms.some(a=>r.atoms.includes(a)))&&!state.blocks.some(b=>b.propertyId===propertyId&&b.start<=d&&b.end>d&&b.atoms.some(a=>r.atoms.includes(a)))).length;
   const weekday=d=>new Intl.DateTimeFormat(lang==='zh'?'zh-CN':lang==='ms'?'ms-MY':'en-GB',{weekday:'short',timeZone:'UTC'}).format(new Date(d+'T00:00:00Z'));
-  return `<section class="panel calendar-panel"><div class="calendar-controls"><div class="calendar-mode"><button data-cal-view="calendar" class="selected">${t('navCalendar')}</button><button data-cal-view="dailyStays">${t('singleDay')}</button></div><input id="calendar-search" value="${escape(calendarQuery)}" placeholder="${t('calendarSearch')}" aria-label="${t('calendarSearch')}">${bulkMenu('batchCleaning',['dirty','clean'])}${bulkMenu('batchRoomState',['block','unblock'])}</div><div class="calendar-toolbox"><button type="button" class="calendar-toolbox-toggle" data-toolbox-toggle aria-expanded="false" aria-controls="calendar-tool-grid"><span aria-hidden="true" class="toolbox-glyph">▦</span><span>${t('calendarTools')}</span></button><div class="calendar-actions" id="calendar-tool-grid" hidden><button data-new-order ${can('create_reservation')?'':'disabled'}>${t('new')}</button><button data-cal-view="overview">${t('overview')}</button><button data-cal-tool="quick">${t('quickOrder')}</button><button data-cal-tool="today-overview">${typeof rateLabel==='function'?rateLabel('今日概览','Today','Hari ini'):'今日概览'}</button><button data-cal-tool="share">${typeof rateLabel==='function'?rateLabel('房态分享','Share availability','Kongsi'):'房态分享'}</button><button data-cal-tool="bundle">${typeof rateLabel==='function'?rateLabel('包栋','Bundle','Pakej'):'包栋'}</button><button data-cal-tool="queue">${t('unassignedQueue')} (${queue.length})</button><button data-cal-tool="box">${t('boxTitle')} (${orders.filter(isBoxed).filter(o=>o.status==='confirmed').length})</button><button data-range-toggle aria-pressed="false">${t('selectRange')}</button><button data-cal-tool="display">${t('displaySettings')}</button><button data-cal-view="audit">${t('audit')}</button><button data-cal-tool="legend">${t('legend')}</button><button data-cal-tool="room-logs">${t('roomLogs')}</button><button data-cal-tool="smart-lock">${t('smartLockList')}</button><button data-cal-tool="batch-print">${t('batchPrint')}</button><button id="export">${t('export')}</button><details class="calendar-guide"><summary>${t('viewInstructions')}</summary><p>${t('rangeHint')}</p><p>${t('roomDragHint')}</p><p>${t('holdExplanation')}</p></details></div></div><details class="calendar-filters" ${calendarQuery||calendarProduct!=='all'||calendarGender!=='all'||calendarRoomType!=='all'||chosenGroup!=='all'||calendarStatus!=='all'||calendarSource!=='all'?'open':''}><summary>${t('filters')}</summary><div class="calendar-toolbar"><button type="button" data-filter-toggle aria-haspopup="dialog">${t('roomTypes')}…</button>${select('calendar-product','product',['all','room','bed','suite'],calendarProduct)}<label class="compact-label">${t('roomTypes')}<select id="calendar-room-type">${Array.isArray(calendarRoomType)?`<option disabled selected>${t('roomTypes')} (${calendarRoomType.length})</option>`:''}<option value="all">${t('all')}</option>${(state.roomTypes||[]).filter(type=>type.propertyId===propertyId).sort((a,b)=>a.sortOrder-b.sortOrder).map(type=>`<option value="${escape(type.id)}" ${type.id===calendarRoomType?'selected':''}>${escape(typeName(type,lang,t(type.productId)+' · '+t(type.gender)))}</option>`).join('')}</select></label><label class="compact-label">${t('roomGroups')}<select id="calendar-room-group"><option value="all">${t('all')}</option><option value="ungrouped" ${chosenGroup==='ungrouped'?'selected':''}>${t('ungrouped')}</option>${groups.slice().sort((a,b)=>rank(preferences.groupOrder,a.id)-rank(preferences.groupOrder,b.id)).map(group=>`<option value="${escape(group.id)}" ${group.id===chosenGroup?'selected':''}>${escape(group.name)}</option>`).join('')}</select></label>${select('calendar-gender','gender',['all','female','male','any'],calendarGender)}${select('calendar-status','status',['all','confirmed','checked_in'],calendarStatus)}${select('calendar-source','source',['all',...sourceValues],calendarSource)}<button data-cal-tool="reset">${t('resetFilters')}</button></div></details><div class="calendar-wrap"><table class="calendar tone-${calendarTone} ${compactRows?'compact':''} scheme-${typeof calendarScheme==='string'?calendarScheme:'status'}" data-span="${calendarSpan}"><colgroup><col class="type-column"><col class="resource-column">${days.map(()=>'<col class="day-column">').join('')}</colgroup><thead><tr><th colspan="2" class="calendar-date-cell"><div><input id="calendar-date" type="date" value="${date}" aria-label="${t('viewStart')}" required><button data-cal-tool="today" title="${t('backToBusiness')}">${t('todayShort')}</button></div><div class="calendar-date-navigation"><button data-calendar-step="-1" aria-label="${t('previous')}">‹</button><span>${date.slice(5)} - ${days.at(-1).slice(5)}</span><button data-calendar-step="1" aria-label="${t('next')}">›</button></div></th>${days.map(d=>`<th class="date-heading ${d===businessDate()?'business-day':d<businessDate()?'past-day':''} ${[5,6].includes(new Date(d+'T00:00:00Z').getUTCDay())?'weekend':''}"><span class="unassigned-count" title="${t('unassignedQueue')}">${queue.filter(o=>o.start<=d&&o.end>d).length}</span><span>${d===businessDate()?t('today'):d.slice(5).replace('-','/')+'('+weekday(d)+')'}</span></th>`).join('')}</tr>${displayAvailability?`<tr class="availability"><th class="type-cell"><button data-filter-toggle aria-haspopup="dialog">${t('filters')}${calendarRoomType==='all'?'':' ('+(Array.isArray(calendarRoomType)?calendarRoomType.length:1)+')'} ▽</button></th><th class="unit-cell"><button data-collapse-rooms aria-expanded="${!collapsed}">${t(collapsed?'openGroups':'closeGroups')} ${collapsed?'⌄':'⌃'}</button></th>${days.map(d=>{const full=`${t('available')}: ${t('room')} ${counts('room',d)} / ${t('bed')} ${counts('bed',d)} / ${t('suite')} ${counts('suite',d)}`;const kinds=['room','bed','suite'].filter(k=>visible.some(r=>r.productId===k));const shown=kinds.length===1?String(counts(kinds[0],d)):kinds.map(k=>t(k)+' '+counts(k,d)).join(' · ');return `<th class="availability-count" title="${escape(full)}" aria-label="${escape(full)}">${shown||'0'}</th>`;}).join('')}</tr>`:''}</thead><tbody>${rows}</tbody></table></div>${visible.length?'':`<p>${t('noMatchingResources')}</p>`}<details id="calendar-queue"><summary>${t('unassignedQueue')} (${queue.length})</summary><p class="muted">${t('holdExplanation')}</p><div class="calendar-queue">${queue.map(o=>`<button data-action="details" data-id="${escape(o.id)}">${escape(labelFor(o))} · ${o.start} → ${o.end} · ${t(o.productId)}</button>`).join('')||t('empty')}</div></details></section>`;
+  return `<section class="panel calendar-panel"><div class="calendar-controls"><div class="calendar-mode"><button data-cal-view="calendar" class="selected">${t('navCalendar')}</button><button data-cal-view="dailyStays">${t('singleDay')}</button></div><input id="calendar-search" value="${escape(calendarQuery)}" placeholder="${t('calendarSearch')}" aria-label="${t('calendarSearch')}">${bulkMenu('batchCleaning',['dirty','clean'])}${bulkMenu('batchRoomState',['block','unblock'])}</div><div class="calendar-toolbox"><button type="button" class="calendar-toolbox-toggle" data-toolbox-toggle aria-expanded="false" aria-controls="calendar-tool-grid"><span aria-hidden="true" class="toolbox-glyph">▦</span><span>${t('calendarTools')}</span></button><div class="calendar-actions" id="calendar-tool-grid" hidden><button data-new-order ${can('create_reservation')?'':'disabled'}>${t('new')}</button><button data-cal-view="overview">${t('overview')}</button><button data-cal-tool="quick">${t('quickOrder')}</button><button data-cal-tool="today-overview">${typeof rateLabel==='function'?rateLabel('今日概览','Today','Hari ini'):'今日概览'}</button><button data-cal-tool="share">${typeof rateLabel==='function'?rateLabel('房态分享','Share availability','Kongsi'):'房态分享'}</button><button data-cal-tool="bundle">${typeof rateLabel==='function'?rateLabel('包栋','Bundle','Pakej'):'包栋'}</button><button data-cal-tool="queue">${t('unassignedQueue')} (${queue.length})</button><button data-cal-tool="box">${t('boxTitle')} (${orders.filter(isBoxed).filter(o=>o.status==='confirmed').length})</button><button data-range-toggle aria-pressed="false">${t('selectRange')}</button><button data-cal-tool="display">${t('displaySettings')}</button><button data-cal-view="audit">${t('audit')}</button><button data-cal-tool="legend">${t('legend')}</button><button data-cal-tool="room-logs">${t('roomLogs')}</button><button data-cal-tool="smart-lock">${t('smartLockList')}</button><button data-cal-tool="batch-print">${t('batchPrint')}</button><button id="export">${t('export')}</button><details class="calendar-guide"><summary>${t('viewInstructions')}</summary><p>${t('rangeHint')}</p><p>${t('roomDragHint')}</p><p>${t('holdExplanation')}</p></details></div></div><details class="calendar-filters" ${calendarQuery||calendarProduct!=='all'||calendarGender!=='all'||calendarRoomType!=='all'||chosenGroup!=='all'||calendarStatus!=='all'||calendarSource!=='all'?'open':''}><summary>${t('filters')}</summary><div class="calendar-toolbar"><button type="button" data-filter-toggle aria-haspopup="dialog">${t('roomTypes')}…</button>${select('calendar-product','product',['all','room','bed','suite'],calendarProduct)}<label class="compact-label">${t('roomTypes')}<select id="calendar-room-type">${Array.isArray(calendarRoomType)?`<option disabled selected>${t('roomTypes')} (${calendarRoomType.length})</option>`:''}<option value="all">${t('all')}</option>${(state.roomTypes||[]).filter(type=>type.propertyId===propertyId).sort((a,b)=>a.sortOrder-b.sortOrder).map(type=>`<option value="${escape(type.id)}" ${type.id===calendarRoomType?'selected':''}>${escape(typeName(type,lang,t(type.productId)+' · '+t(type.gender)))}</option>`).join('')}</select></label><label class="compact-label">${t('roomGroups')}<select id="calendar-room-group"><option value="all">${t('all')}</option><option value="ungrouped" ${chosenGroup==='ungrouped'?'selected':''}>${t('ungrouped')}</option>${groups.slice().sort((a,b)=>rank(preferences.groupOrder,a.id)-rank(preferences.groupOrder,b.id)).map(group=>`<option value="${escape(group.id)}" ${group.id===chosenGroup?'selected':''}>${escape(group.name)}</option>`).join('')}</select></label>${select('calendar-gender','gender',['all','female','male','any'],calendarGender)}${select('calendar-status','status',['all','confirmed','checked_in'],calendarStatus)}${select('calendar-source','source',['all',...sourceValues],calendarSource)}<button data-cal-tool="reset">${t('resetFilters')}</button></div></details><div class="calendar-wrap"><table class="calendar tone-${calendarTone} ${compactRows?'compact':''} scheme-${typeof calendarScheme==='string'?calendarScheme:'status'}" data-span="${calendarSpan}"><colgroup><col class="type-column"><col class="resource-column">${days.map(()=>'<col class="day-column">').join('')}</colgroup><thead><tr><th colspan="2" class="calendar-date-cell"><div><input id="calendar-date" type="date" value="${date}" aria-label="${t('viewStart')}" required><button data-cal-tool="today" title="${t('backToBusiness')}">${t('todayShort')}</button></div><div class="calendar-date-navigation"><button data-calendar-step="-1" aria-label="${t('previous')}">‹</button><span>${date.slice(5)} - ${days.at(-1).slice(5)}</span><button data-calendar-step="1" aria-label="${t('next')}">›</button></div></th>${days.map(d=>`<th class="date-heading ${d===businessDate()?'business-day':d<businessDate()?'past-day':''} ${[5,6].includes(new Date(d+'T00:00:00Z').getUTCDay())?'weekend':''}"><span class="unassigned-count" title="${t('unassignedQueue')}">${queue.filter(o=>o.start<=d&&o.end>d).length}</span><span>${d===businessDate()?t('today'):d.slice(5).replace('-','/')+'('+weekday(d)+')'}</span></th>`).join('')}</tr>${displayAvailability?`<tr class="availability"><th class="type-cell"><button data-filter-toggle aria-haspopup="dialog">${t('filters')}${calendarRoomType==='all'?'':' ('+(Array.isArray(calendarRoomType)?calendarRoomType.length:1)+')'} ▽</button></th><th class="unit-cell"><button data-collapse-rooms aria-expanded="${!collapsed}">${t(collapsed?'openGroups':'closeGroups')} ${collapsed?'⌄':'⌃'}</button></th>${days.map(d=>{const full=`${t('available')}: ${t('room')} ${counts('room',d)} / ${t('bed')} ${counts('bed',d)} / ${t('suite')} ${counts('suite',d)}`;const kinds=['room','bed','suite'].filter(k=>visible.some(r=>r.productId===k));const shown=kinds.length===1?String(counts(kinds[0],d)):kinds.map(k=>t(k)+' '+counts(k,d)).join(' · ');return `<th class="availability-count" title="${escape(full)}" aria-label="${escape(full)}">${shown||'0'}</th>`;}).join('')}</tr>`:''}</thead><tbody>${rows}</tbody></table></div>${visible.length?'':`<p>${t('noMatchingResources')}</p>`}<details id="calendar-queue"><summary>${t('unassignedQueue')} (${queue.length})</summary><p class="muted">${t('holdExplanation')}</p><div class="calendar-queue">${queue.map(o=>`<button data-action="details" data-id="${escape(o.id)}">${escape(labelFor(o))} · ${escape(guestPeriodText(o))} · ${t(o.productId)}</button>`).join('')||t('empty')}</div></details></section>`;
 }
 
 $('#content').addEventListener('change',e=>{
@@ -2073,35 +3198,214 @@ Object.assign(words.zh,{handoverMethod:"交班方式",handoverByShift:"按班次
 Object.assign(words.en,{handoverMethod:"Handover method",handoverByShift:"By Shift",handoverByPerson:"By Shift + Person",excludedFromAudit:"Excluded from Audit",handleAuditAll:"Handle All",handleAuditNote:"Updates stay status only. Stays without a viable allocation are skipped.",auditArrivalActions:"Check in, cancel or move arrival after the audit day",auditDepartureActions:"Check out or extend the stay",nightAuditSettings:'Night audit settings'});
 Object.assign(words.ms,{handoverMethod:"Kaedah serahan",handoverByShift:"Mengikut syif",handoverByPerson:"Mengikut syif dan orang",excludedFromAudit:"Dikecualikan daripada audit",handleAuditAll:"Kendalikan semua",handleAuditNote:"Kemas kini status sahaja. Langkau penginapan tanpa peruntukan yang tersedia.",auditArrivalActions:"Daftar masuk, batal atau pindah ketibaan selepas tarikh audit",auditDepartureActions:"Daftar keluar atau lanjutkan penginapan",nightAuditSettings:'Tetapan audit malam'});
 let detailTab='details', detailId=null, settlePending=null;
+// A prearranged move stores the final unit on the stay. Match check-in's
+// operating date until departure, then show the saved exit unit.
+function detailRoom(stay){
+  if(!stay.resourceId||stay.propertyId!==propertyId)return;
+  const id=orderRoomId(stay,businessDate());
+  return state.resources.find(r=>r.propertyId===propertyId&&r.id===id);
+}
+function staySummary(o){
+  return renderStaySummary(o,{propertyId,lang,t,resources:state.resources,roomTypes:state.roomTypes,ratePlans:state.ratePlans});
+}
+function hourlyStayNote(o){
+  if(!o.hourly)return '';
+  const occupancy=o.hourly.inventoryPolicy==='hour_slots'?
+    rateLabel('按小时段占用库存','Inventory reserved by time slot','Inventori ditempah mengikut slot masa'):
+    rateLabel('按整日占用库存','Inventory reserved for the whole day','Inventori ditempah sepanjang hari');
+  const note=rateLabel('钟点房不支持普通改期或改价','The regular date and rate editor is unavailable for hourly stays','Tarikh dan kadar penginapan mengikut jam tidak boleh diubah melalui borang biasa');
+  return '<p data-hourly-stay>'+occupancy+' · '+note+'</p>';
+}
+// Use the same parsed lines for the preview and the command. Money never travels
+// through a formatted DOM string and deposit movements are not netted into sales.
+function bindCashier(form,order){
+  const lines=form.querySelector('.pay-lines'),add=form.querySelector('[data-pay-add]');
+  const template=lines.firstElementChild.cloneNode(true);
+  const total=form.querySelector('[data-pay-total]'),save=form.querySelector('button.primary');
+  const fields=form.elements,corp=form.querySelector('.corp-pick');
+  const writable=can('payment')&&!order.folioClosed;
+  let saving=false,showingError=false;
+  function readDraft(){
+    let valid=writable&&!saving,needsCorp=false,needsBill=false;
+    const totals=new Map(),rows=[];
+    for(const row of lines.children){
+      const value=name=>row.querySelector('[name="'+name+'"]')?.value;
+      const kind=value('kind'),picked=paymentMethodValue(value('method')),method=picked.method;
+      const cur=value('currency')||'MYR',hint=row.querySelector('.fx-hint');
+      const lodging=kind==='payment'||kind==='refund';
+      needsBill||=lodging;needsCorp||=method==='corporate';
+      let typed=0;
+      try{typed=toMinor(value('amount'));}catch{valid=false;}
+      const fx=cur==='MYR'?null:directoryEntries(state,propertyId,'cashierCurrency').find(c=>c.active&&c.name===cur);
+      const amount=fx?convertToMyr(typed,fx.rateMicro):typed;
+      const invalidFx=cur!=='MYR'&&(!fx||!lodging||method&&!['cash','card'].includes(method));
+      const invalidCorp=method==='corporate'&&!lodging;
+      hint.textContent=invalidFx?rateLabel('外币仅限现金或卡收退款','Use cash or card for foreign payments and refunds','Mata wang asing hanya untuk bayaran atau bayaran balik tunai atau kad'):
+        invalidCorp?rateLabel('企业储值不可收退押金','Stored value cannot be used for deposits','Nilai tersimpan tidak boleh digunakan untuk deposit'):
+        fx&&typed>0?'≈ '+currency(amount)+' · 1 '+cur+' = '+Number((fx.rateMicro/1e6).toFixed(6))+' MYR':'';
+      if(!method||!kind||amount<=0||amount>100000000||invalidFx||invalidCorp)valid=false;
+      if(amount>0&&amount<=100000000&&!invalidFx&&!invalidCorp)totals.set(kind,(totals.get(kind)||0)+amount);
+      rows.push({kind,...picked,amount,...(fx?{currency:cur,foreignAmount:typed}:{}),
+        ...(method==='corporate'?{corporateId:fields.corporateId?.value}:{})});
+    }
+    if(corp)corp.hidden=!needsCorp;
+    if(needsCorp&&!fields.corporateId?.value||needsBill&&fields.billId&&!fields.billId.value)valid=false;
+    total.textContent=totals.size?[...totals].map(([k,v])=>t(k)+' '+currency(v)).join(' · '):'—';
+    add.disabled=!writable||saving||rows.length>=cashierLineLimit;
+    save.disabled=!valid;
+    return valid?rows:null;
+  }
+  function changed(){
+    if(showingError){$('#detail-error').textContent='';showingError=false;}
+    readDraft();
+  }
+  add.onclick=()=>{
+    if(add.disabled)return;
+    const row=template.cloneNode(true);
+    row.querySelector('[data-pay-remove]').hidden=false;
+    lines.append(row);changed();row.querySelector('[name=amount]').focus();
+  };
+  lines.onclick=e=>{
+    const remove=e.target.closest('[data-pay-remove]');
+    if(!saving&&remove&&lines.children.length>1){remove.closest('.pay-line').remove();changed();}
+  };
+  form.addEventListener('input',changed);
+  form.addEventListener('change',changed);
+  readDraft();
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(!form.isConnected||!$('#detail-dialog').open||detailId!==order.id||propertyId!==order.propertyId)return;
+    const rows=readDraft();
+    if(!rows)return;
+    const command={type:'payment',orderId:order.id,note:fields.note.value,reference:fields.reference.value,
+      ...(fields.billId?{billId:fields.billId.value}:{}),...(rows.length===1?rows[0]:{lines:rows})};
+    saving=true;
+    const controls=[...fields].filter(el=>!el.disabled);
+    for(const control of controls)control.disabled=true;
+    const current=()=>form.isConnected&&$('#detail-dialog').open&&detailId===order.id&&propertyId===order.propertyId;
+    try{
+      await commit(command);
+    }catch(err){
+      if(!current())return;
+      saving=false;
+      if(err.message==='stale_revision')openDetail(order.id);
+      else{
+        for(const control of controls)control.disabled=false;
+        readDraft();showingError=true;
+      }
+      $('#detail-error').textContent=errorText(err);
+      return;
+    }
+    if(!current())return;
+    openDetail(order.id);
+    if(settlePending!==order.id)return;
+    const updated=state.orders.find(x=>x.id===order.id&&x.propertyId===propertyId);
+    if(updated?.status==='checked_in'){
+      const balance=folio(updated);
+      if(!balance.due&&!balance.deposit){settlePending=null;openCheckout(order.id,{thenSettle:true});}
+    }
+  };
+}
+
+function bindStayAmendment(form,o,act){
+  const email=form.elements.email,originalEmail=email.value;
+  email.inputMode='email';
+  email.autocapitalize='none';
+  email.spellcheck=false;
+  email.oninput=()=>{
+    if($('#detail-error').textContent===t('invalid_email'))$('#detail-error').textContent='';
+  };
+  const submit=form.querySelector('button.primary'),panel=form.querySelector('[data-amend-totals]');
+  const editable=!submit.disabled;
+  function calculate(){
+    panel.replaceChildren();
+    if(!editable)return;
+    try{
+      const input=form.elements;
+      const terms={start:input.start.value,end:input.end.value,nightly:toMinor(input.nightly.value),source:input.source.value};
+      const bill=previewStayAmendment(nightAuditState(),o,{...terms,date:businessDate()});
+      const amounts=[['charge',bill.charge],['paid',bill.paid],['due',bill.due],
+        ...(bill.transferred?[['ar_post',bill.transferred]]:[]),...(bill.folioCredit?[['transfer_folio_credit',bill.folioCredit]]:[]),['deposit',bill.deposit]];
+      const heading=rateLabel('修改后预计金额','After changes','Anggaran selepas perubahan');
+      panel.innerHTML=`<strong>${heading} · ${bill.nights} ${t('nights')}</strong><div class="folio-grid">${amounts.map(([key,amount])=>
+        `<div><span>${t(key)}</span><strong ${key==='due'?'data-amend-due':''}>${currency(amount)}</strong></div>`).join('')}</div>`;
+      if(o.extraCharges?.length){
+        const note=document.createElement('small');
+        note.textContent=rateLabel('原附加费、折扣和已入账税费保留金额及入账日。','Posted charges, discounts and taxes keep their amounts and posting dates.','Caj, diskaun dan cukai yang telah direkodkan kekal pada amaun dan tarikh asal.');
+        panel.append(note);
+      }
+      submit.disabled=false;
+      return terms;
+    }catch(error){
+      panel.textContent=error.message==='No continuous allocation satisfies inventory constraints'?
+        rateLabel('无法安排完整住宿。请核对未退房、关房和其他预订。','No room is free for the full stay. Check late departures, closures and other bookings.','Tiada bilik kosong sepanjang penginapan. Semak tetamu yang belum keluar, bilik ditutup dan tempahan lain.'):errorText(error);
+      submit.disabled=true;
+    }
+  }
+  form.oninput=form.onchange=event=>{if(['start','end','nightly','source'].includes(event.target.name))calculate();};
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if(!form.isConnected||!$('#detail-dialog').open||detailId!==o.id||submit.disabled)return;
+    const terms=calculate();
+    if(!terms)return;
+    const values=Object.fromEntries(new FormData(form));
+    // Keep legacy addresses intact when changing a different field, even if
+    // the input has normalized the original spelling or removed newlines.
+    if(values.email===originalEmail)delete values.email;
+    else if(values.email&&!validContactEmail(values.email)){
+      $('#detail-error').textContent=t('invalid_email');
+      email.focus();
+      return;
+    }
+    submit.disabled=true;
+    try{
+      await act({type:'edit',...values,...terms,...(o.occupants?{occupants:o.occupants.map((p,i)=>({...p,name:values['occupant_'+i]}))}:{})});
+    }finally{if(form.isConnected)calculate();}
+  };
+  calculate();
+}
+
 function openDetail(id) {
   clearFlash();
   const o=state.orders.find(o=>o.id===id&&o.propertyId===propertyId);if(!o)return;
+  if(detailId!==id||!$('#detail-dialog').open)settlePending=null;
   if(detailId!==id){detailId=id;detailTab='details';}
-  const f=folio(o),settlementBalance=isBoxed(o)&&o.status==='confirmed'?folio({...o,inventoryStatus:'reserved'}):f,finished=['checked_out','cancelled'].includes(o.status),resource=state.resources.find(r=>r.id===o.resourceId);
+  const f=folio(o),settlementBalance=isBoxed(o)&&o.status==='confirmed'?folio({...o,inventoryStatus:'reserved'}):f,finished=['checked_out','cancelled'].includes(o.status),resource=detailRoom(o);
   const fields=()=>['email','phone','country','guestLanguage','channelOrderId'].map(name=>{const directory=name==='country'?countryOptions(lang):name==='guestLanguage'?languageOptions(lang):null;const listId='edit-'+name+'-directory';return `<label>${t(name)}<input name="${name}" value="${escape(o[name]||'')}" maxlength="${name==='email'?254:name==='channelOrderId'?100:name==='country'?80:40}" ${directory?'list="'+listId+'"':''}>${directory?'<datalist id="'+listId+'">'+directory.map(item=>'<option value="'+escape(item.value)+'" label="'+escape(item.label+' · '+item.english)+'"></option>').join('')+'</datalist>':''}</label>`;}).join('');
-  const editForm=`<details class="edit-section"><summary>${t('edit')}</summary>${`<p class="muted" data-amend-pricing>${t('snapshotEdit')}</p>`}<form id="edit-form"><label>${t('guest')}<input name="guest" value="${escape(o.guest)}" maxlength="100" required></label><div class="form-row"><label>${t('arrival')}<input name="start" type="date" value="${o.start}" required></label><label>${t('departure')}<input name="end" type="date" value="${o.end}" required></label></div><div class="form-row"><label>${t('nightly')}<input name="nightly" type="number" step="0.01" min="0" max="1000000" value="${(o.nightly||0)/100}" required></label><label>${t('source')}<select name="source">${opts(channelChoices(o.source||'direct'),o.source||'direct')}</select></label></div><div class="guest-fields">${fields()}${(o.occupants||[]).map((p,i)=>`<label>${t('occupantName')} ${i+1}<input name="occupant_${i}" value="${escape(p.name)}" maxlength="100"></label>`).join('')}</div><label>${t('notes')}<textarea name="notes" maxlength="2048">${escape(o.notes||'')}</textarea></label><label>${t('channelNotes')}<textarea name="channelNotes" maxlength="2000">${escape(o.channelNotes||'')}</textarea></label><label>${t('specialColor')}<select name="color">${opts(['','peach','blue','green','violet'],o.color||'')}</select></label><button class="primary" ${!finished&&!o.folioClosed&&can('edit')?'':'disabled'}>${t('apply')}</button></form></details>`;
+  const editForm=o.hourly?'':`<details class="edit-section"><summary>${t('edit')}</summary>${`<p class="muted" data-amend-pricing>${t('snapshotEdit')}</p>`}<form id="edit-form"><label>${t('guest')}<input name="guest" value="${escape(o.guest)}" maxlength="100" required></label><div class="form-row"><label>${t('arrival')}<input name="start" type="date" value="${o.start}" required></label><label>${t('departure')}<input name="end" type="date" value="${o.end}" required></label></div><div class="form-row"><label>${t('nightly')}<input name="nightly" type="number" step="0.01" min="0" max="1000000" value="${(o.nightly||0)/100}" required></label><label>${t('source')}<select name="source">${opts(channelChoices(o.source||'direct'),o.source||'direct')}</select></label></div><div class="guest-fields">${fields()}${(o.occupants||[]).map((p,i)=>`<label>${t('occupantName')} ${i+1}<input name="occupant_${i}" value="${escape(p.name)}" maxlength="100"></label>`).join('')}</div><label>${t('notes')}<textarea name="notes" maxlength="2048">${escape(o.notes||'')}</textarea></label><label>${t('channelNotes')}<textarea name="channelNotes" maxlength="2000">${escape(o.channelNotes||'')}</textarea></label><label>${t('specialColor')}<select name="color">${opts(['','peach','blue','green','violet'],o.color||'')}</select></label><div data-amend-totals aria-live="polite"></div><button class="primary" ${!finished&&!o.folioClosed&&can('edit')?'':'disabled'}>${t('apply')}</button></form></details>`;
   const allocation=!finished&&!isBoxed(o)?roomAllocation(o):'';
-  const basic=`<section><div class="panel-head"><h2>${escape(o.guest)}</h2><span class="badge">${t(o.source||'direct')} · ${t(o.status)} · ${t(inventoryState(o))}</span></div><dl class="guest-info">${['email','phone','country','guestLanguage'].map(name=>`<div><dt>${t(name)}</dt><dd>${escape(o[name]||'—')}</dd></div>`).join('')}<div><dt>${t('collection')}</dt><dd>${escape(t('collect_'+(o.collection||'hotel')))}</dd></div></dl>${tourismTaxLine(o)}<div class="folio-grid">${[['charge',f.charge],['paid',f.paid],['due',f.due],...(f.transferred?[['ar_post',f.transferred]]:[]),...(f.folioCredit?[['transfer_folio_credit',f.folioCredit]]:[]),['deposit',f.deposit]].map(([k,v])=>`<div><span>${t(k)}</span><strong>${currency(v)}</strong></div>`).join('')}</div><section class="stay-card"><h3>${t('stayInfo')}</h3><strong>${escape(resource?.label||t('unassigned'))}</strong><p>${o.start} → ${o.end} · ${o.hourly?o.hourly.hours+' h':f.nights+' '+t('nights')}</p><p>${o.hourly?'钟点房费（MYR）':t('nightly')}: ${currency(o.hourly?f.charge:o.nightly||0)} · ${t(o.status)}</p></section>${o.roomSegments?'<ul data-room-segments>'+o.roomSegments.map(p=>'<li>'+p.start+' → '+p.end+' · '+escape(state.resources.find(r=>r.id===p.resourceId)?.label||'—')+'</li>').join('')+'</ul>':''}${allocation}<h3>${t('channelNotes')}</h3><p class="text-block">${escape(o.channelNotes||'—')}</p><h3>${t('notes')}</h3><p class="text-block">${escape(o.notes||'—')}</p>${o.reservationId?`<button id="back-reservation">${t('backReservation')}</button><h3>${t('occupants')}</h3><p>${(o.occupants||[]).map(p=>escape(p.name||'—')+' · '+t(p.gender)).join(' / ')}</p><details><summary>${t('dailyRates')}</summary><div class="table-wrap"><table><tbody>${(o.nightlyRates||[]).map(r=>`<tr><td>${r.date}</td><td>${currency(r.amount)}</td></tr>`).join('')}</tbody></table></div></details><h3>${t('extraCharge')}</h3>${(o.extraCharges||[]).map(r=>`<p>${escape(r.name)} · ${r.quantity} × ${currency(r.unitAmount)} ${r.kind==='discount'?'−':'+'}</p>`).join('')}`:''}${editForm}<dl class="order-meta"><dt>ID</dt><dd>${escape(staffReportValue('orderId',o.id,state,lang))}</dd><dt>${t('createdAt')}</dt><dd>${escape(o.createdAt||'—')}</dd><dt>${t('createdBy')}</dt><dd>${escape(o.createdBy||'—')}</dd></dl></section>`;
+  const arrivalAction=!allocation||o.status!=='confirmed'?'':o.resourceId?button('checkin',id):
+    `<button type="button" data-assign-first ${can('assign')?'':'disabled'}>${rateLabel('先排房再入住','Assign before check-in','Tetapkan bilik dahulu')}</button>`;
+  const basic=`<section><div class="panel-head"><h2>${escape(o.guest)}</h2><span class="badge">${escape(orderChannelName(o,t))} · ${t(o.status)} · ${t(inventoryState(o))}</span></div><dl class="guest-info">${['email','phone','country','guestLanguage'].map(name=>`<div><dt>${t(name)}</dt><dd>${escape(contactLocaleLabel(name,o[name],lang)||'—')}</dd></div>`).join('')}<div><dt>${t('collection')}</dt><dd>${escape(t('collect_'+(o.collection||'hotel')))}</dd></div></dl>${tourismTaxLine(o)}${bookedPlanLine(o)}<div class="folio-grid">${[['charge',f.charge],['paid',f.paid],['due',f.due],...(f.transferred?[['ar_post',f.transferred]]:[]),...(f.folioCredit?[['transfer_folio_credit',f.folioCredit]]:[]),['deposit',f.deposit]].map(([k,v])=>`<div><span>${t(k)}</span><strong>${currency(v)}</strong></div>`).join('')}</div><section class="stay-card"><h3>${t('stayInfo')}</h3><strong>${escape(resource?.label||t('unassigned'))}</strong>${staySummary(o)}<p>${o.hourly?o.hourly.hours+' h':f.nights+' '+t('nights')}</p><p>${o.hourly?rateLabel('钟点房费（MYR）','Hourly room charge (MYR)','Caj bilik mengikut jam (MYR)'):t('nightly')}: ${currency(o.hourly?f.charge:o.nightly||0)} · ${t(o.status)}</p></section>${o.roomSegments?'<ul data-room-segments>'+o.roomSegments.map(p=>'<li>'+p.start+' → '+p.end+' · '+escape(state.resources.find(r=>r.propertyId===propertyId&&r.id===p.resourceId)?.label||'—')+'</li>').join('')+'</ul>':''}${allocation}<h3>${t('channelNotes')}</h3><p class="text-block">${escape(o.channelNotes||'—')}</p><h3>${t('notes')}</h3><p class="text-block">${escape(o.notes||'—')}</p>${o.reservationId?`<button id="back-reservation">${t('backReservation')}</button><h3>${t('occupants')}</h3><p>${(o.occupants||[]).map(p=>escape(p.name||'—')+' · '+t(p.gender)).join(' / ')}</p><details><summary>${t('dailyRates')}</summary><div class="table-wrap"><table><tbody>${(o.nightlyRates||[]).map(r=>`<tr><td>${r.date}</td><td>${currency(r.amount)}</td></tr>`).join('')}</tbody></table></div></details><h3>${t('extraCharge')}</h3>${(o.extraCharges||[]).map(r=>`<p>${escape(r.name)} · ${r.quantity} × ${currency(r.unitAmount)} ${r.kind==='discount'?'−':'+'}</p>`).join('')}`:''}${editForm}<dl class="order-meta"><dt>ID</dt><dd>${escape(staffReportValue('orderId',o.id,state,lang))}</dd><dt>${t('createdAt')}</dt><dd>${escape(o.createdAt||'—')}</dd><dt>${t('createdBy')}</dt><dd>${escape(o.createdBy||'—')}</dd></dl></section>`;
   const closing='<section><h3>'+t(o.folioClosed?'folioClosed':f.due===0&&f.deposit===0?'folioReadyToClose':'folioOpen')+'</h3>'+ (o.folioClosed?'<form id="reopen-folio-form"><label>'+t('folioReopenReason')+'<input name="reason" required maxlength="500"></label><label><input name="confirmed" type="checkbox" required>'+t('reopenConfirm')+'</label><button '+(can('reopen_folio')?'':'disabled')+'>'+t('reopenFolio')+'</button></form>':'<form id="settle-form"><p>'+t('settleNote')+'</p><label><input name="confirmed" type="checkbox" required>'+t('settleConfirm')+'</label><button '+(can('settle')&&settlementBalance.due===0&&settlementBalance.deposit===0?'':'disabled')+'>'+t('settle')+'</button></form>')+'</section>';
-  const bill=`${can('ar_post')&&can('ar_report_view')?arPostForm(state,o,{t,currency,totals:f}):''}${o.splitBills||(!o.folioClosed&&!o.folioTransfers?.length&&!isBoxed(o)&&can("settle_split"))?splitBillPanel(o,f):""}${o.splitBills?"":closing}<div class="folio-grid">${[['charge',f.charge],['paid',f.paid],['due',f.due],...(f.transferred?[['ar_post',f.transferred]]:[]),...(f.folioCredit?[['transfer_folio_credit',f.folioCredit]]:[]),['deposit',f.deposit]].map(([k,v])=>`<div><span>${t(k)}</span><strong>${currency(v)}</strong></div>`).join('')}</div><p class="muted">${t('billExplanation')}</p><form id="payment-form">${o.splitBills?`<label>${t("splitBill")}<select name="billId"><option value="">—</option>${o.splitBills.filter(b=>!b.closedBy).map(b=>`<option value="${escape(b.id)}">${escape(b.label)}</option>`).join("")}</select></label>`:""}<h3>${t('transactions')}</h3><p class="muted">${t('financialNote')}</p><div class="pay-lines"><div class="form-row pay-line"><label>${t('kind')}<select name="kind">${opts(['payment','refund','deposit_in','deposit_out'])}</select></label>${currencySelectFor()}<label>${t('amount')}<input name="amount" type="number" min="0.01" max="1000000" step="0.01" required><small class="fx-hint"></small></label><label>${t('method')}<select name="method" required>${paymentOptions()}${corporateOptionsFor()}</select></label><button type="button" class="pay-remove" data-pay-remove hidden aria-label="${escape(t('cancel'))}">×</button></div></div><button type="button" class="pay-add" data-pay-add ${can('payment')&&!o.folioClosed?'':'disabled'}>＋ ${escape({zh:'再加一笔',en:'Add another line',ms:'Tambah baris'}[lang]||'Add another line')}</button>${corporateSelectFor()}<label>${t('notes')}<input name="note" maxlength="500"></label><label>${t('reference')}<input name="reference" maxlength="100"></label><button class="primary" ${can('payment')&&!o.folioClosed?'':'disabled'}>${t('record')}</button></form><div class="table-wrap"><table><thead><tr>${['time','kind','amount','method','notes'].map(k=>`<th>${t(k)}</th>`).join('')}</tr></thead><tbody>${(o.transactions||[]).map(p=>`<tr><td>${escape(p.at.slice(0,16))} UTC</td><td>${t(p.kind)}</td><td>${currency(p.amount)}${p.currency?`<small class="muted"> (${escape(p.currency)} ${(p.foreignAmount/100).toFixed(2)})</small>`:''}</td><td>${p.methodName?escape(p.methodName)+' <small class="muted">('+t(p.method)+')</small>':t(p.method)}</td><td>${escape(p.note||'')}<small>${escape(p.reference||'')}</small></td></tr>`).join('')}</tbody></table></div>`;
+  const bill=`${can('ar_post')&&can('ar_report_view')?arPostForm(state,o,{t,currency,totals:f}):''}${o.splitBills||(!o.folioClosed&&!o.folioTransfers?.length&&!isBoxed(o)&&can("settle_split"))?splitBillPanel(o,f):""}${o.splitBills?"":closing}<div class="folio-grid">${[['charge',f.charge],['paid',f.paid],['due',f.due],...(f.transferred?[['ar_post',f.transferred]]:[]),...(f.folioCredit?[['transfer_folio_credit',f.folioCredit]]:[]),['deposit',f.deposit]].map(([k,v])=>`<div><span>${t(k)}</span><strong>${currency(v)}</strong></div>`).join('')}</div><p class="muted">${t('billExplanation')}</p><form id="payment-form">${o.splitBills?`<label>${t("splitBill")}<select name="billId"><option value="">—</option>${o.splitBills.filter(b=>!b.closedBy).map(b=>`<option value="${escape(b.id)}">${escape(b.label)}</option>`).join("")}</select></label>`:""}<h3>${t('transactions')}</h3><p class="muted">${t('financialNote')}</p><div class="pay-lines"><div class="form-row pay-line"><label>${t('kind')}<select name="kind">${opts(['payment','refund','deposit_in','deposit_out'])}</select></label>${currencySelectFor()}<label>${t('amount')}<input name="amount" type="number" min="0.01" max="1000000" step="0.01" required><small class="fx-hint"></small></label><label>${t('method')}<select name="method" required><option value="">${escape(rateLabel('请选择','Select','Pilih'))}</option>${paymentOptions()}${corporateOptionsFor()}</select></label><button type="button" class="pay-remove" data-pay-remove hidden aria-label="${escape(rateLabel('移除此笔','Remove line','Buang baris'))}">×</button></div></div><button type="button" class="pay-add" data-pay-add ${can('payment')&&!o.folioClosed?'':'disabled'}>＋ ${escape({zh:'再加一笔',en:'Add another line',ms:'Tambah baris'}[lang]||'Add another line')}</button>${corporateSelectFor()}<div class="pay-total"><span>${escape(rateLabel('本次合计','This transaction','Jumlah kali ini'))}</span><strong data-pay-total aria-live="polite">—</strong></div><label>${t('notes')}<input name="note" maxlength="500"></label><label>${t('reference')}<input name="reference" maxlength="100"></label><button class="primary" disabled>${t('record')}</button></form><div class="table-wrap"><table><thead><tr>${['time','kind','amount','method','notes'].map(k=>`<th>${t(k)}</th>`).join('')}</tr></thead><tbody>${(o.transactions||[]).map(p=>`<tr><td>${escape(p.at.slice(0,16))} UTC</td><td>${t(p.kind)}</td><td>${currency(p.amount)}${p.currency?`<small class="muted"> (${escape(p.currency)} ${(p.foreignAmount/100).toFixed(2)})</small>`:''}</td><td>${p.methodName?escape(p.methodName)+' <small class="muted">('+t(p.method)+')</small>':t(p.method)}</td><td>${escape(p.note||'')}<small>${escape(p.reference||'')}</small></td></tr>`).join('')}</tbody></table></div>`;
   const logs=needsHistory()?[]:associatedEvents(new Set([id]));
   const audit=`${renderFolioHistory(o,{t,currency})}<p class="muted">${t('auditLimit')}</p>${historyMessage()}<div class="table-wrap"><table><thead><tr><th>${t('time')}</th><th>${t('action')}</th><th>${t('createdBy')}</th></tr></thead><tbody data-stay-audit>${stayAuditRows(logs)}</tbody></table></div><h3>${t('inventoryHistory')}</h3><ul>${(o.inventoryHistory||[]).map(h=>`<li>${escape(h.at)} · ${t(h.action==='boxed'?'boxed':'reserved')} · ${escape(h.actor)} · ${escape(h.reason)}</li>`).join('')}</ul><h3>${t('assign')}</h3><ul>${(o.history||[]).map(h=>`<li>${escape(h.from||'—')} → ${escape(h.to)} · ${escape(h.at||'')}</li>`).join('')}</ul>`;
-  const channel=`<h3>${t('channelInfo')}</h3><dl class="order-meta"><dt>${t('source')}</dt><dd>${escape(t(o.source||'direct'))}</dd><dt>${t('channelOrderId')}</dt><dd>${escape(o.channelOrderId||'—')}</dd></dl><p class="muted">${t('channelNotConnected')}</p><h3>${t('channelNotes')}</h3><p class="text-block">${escape(o.channelNotes||'—')}</p>`;
+  const channel=`<h3>${t('channelInfo')}</h3><dl class="order-meta"><dt>${t('source')}</dt><dd>${escape(orderChannelName(o,t))}</dd><dt>${t('channelOrderId')}</dt><dd>${escape(o.channelOrderId||'—')}</dd></dl><p class="muted">${t('channelNotConnected')}</p><h3>${t('channelNotes')}</h3><p class="text-block">${escape(o.channelNotes||'—')}</p>`;
   let policyPreview='';try{const preview=previewCancellation(o,new Date().toISOString());policyPreview='<p>'+escape(rateLabel('订单政策快照','Booked policy snapshot','Polisi tempahan'))+': '+escape(o.cancellationPolicy?.kind||'manual')+' · '+(preview.fee===null?escape(rateLabel('人工核定费用','Manually confirm fee','Sahkan caj manual')):escape(currency(preview.fee)))+(preview.deadline?' · '+escape(preview.deadline):'')+'</p><p class="muted">'+escape(rateLabel('仅房费政策预览；附加消费需另核定，不会自动取消、收款或退款。','Room-fee policy preview only; confirm extras separately. No automatic cancellation, charge or refund.','Pratonton polisi caj bilik sahaja; semak caj tambahan berasingan. Tiada pembatalan atau bayaran automatik.'))+'</p>';}catch{policyPreview='<p>'+escape(rateLabel('政策预览不可用，请人工核定。','Policy preview unavailable; confirm manually.','Pratonton polisi tiada; sahkan manual.'))+'</p>';}
   const cancellation=o.status==='confirmed'&&!o.folioClosed?`<details><summary>${t('cancel')}</summary><form id="cancel-form">${policyPreview}<p class="muted">${t('cancelNote')}</p>${cancelRoomPicker(o)}<label>${t('reason')}<input name="reason" required maxlength="500"></label><label>${t('finalCharge')}<input name="finalCharge" type="number" min="0" max="1000000" step="0.01" required></label><button ${can('cancel')?'':'disabled'}>${t('cancel')}</button></form></details>`:'';
   const undo={checked_in:['undo_checkin','checkin'],checked_out:['undo_checkout','checkout'],cancelled:['restore_cancel','cancel']}[o.status];
-  $('#detail-body').innerHTML=`<div class="detail-head"><div role="tablist" aria-label="${t('details')}">${[['details','details'],['bill','billInfo'],['audit','audit'],['channel','channelInfo']].map(([key,label])=>`<button role="tab" id="detail-tab-${key}" aria-selected="${key===detailTab}" aria-controls="detail-panel" data-detail-tab="${key}" tabindex="${key===detailTab?0:-1}">${t(label)}</button>`).join('')}</div><button id="detail-close" aria-label="${t('close')}">×</button></div><div id="detail-error" role="alert"></div><div class="detail-scroll" id="detail-panel" role="tabpanel" aria-labelledby="detail-tab-${detailTab}">${o.external?`<p class="external-mirror" data-external-mirror>${escape(rateLabel('来自 SmartOrder · 订单号 ','From SmartOrder · order ','Dari SmartOrder · pesanan ')+o.external.orderNum+(o.external.channel?' · '+o.external.channel:'')+' · '+(o.external.released?rateLabel('已转为 JOVIAN 本地订单','converted to a JOVIAN stay','kini tempahan JOVIAN'):rateLabel('改期、改价、取消请在 SmartOrder 操作；入住、退房、收款、同房型换房在这里办理','change dates, price or cancel in SmartOrder; check-in, check-out, payments and same-type room moves are done here','tukar tarikh/harga/batal di SmartOrder; daftar masuk, keluar dan bayaran di sini')))}${o.external.conflict?`<br><strong class="external-conflict">${escape(rateLabel('⚠ SmartOrder 显示这张单已取消，但客人已在 JOVIAN 办理入住，请核对后在 SmartOrder 处理','⚠ SmartOrder shows this cancelled, but the guest is checked in here. Check and fix it in SmartOrder','⚠ SmartOrder menunjukkan batal tetapi tetamu sudah daftar masuk'))}</strong>`:''}</p>`:''}${o.hourly?'<p data-hourly-stay>'+escape(o.hourly.usageDate+' '+o.hourly.startTime+' → '+o.hourly.endTime+' · '+o.hourly.hours+'h · ')+rateLabel('按小时段占库存和计费；不可在普通改期中重报价。','Whole day inventory protection, hourly pricing; no repricing in the ordinary date editor.','Perlindungan inventori sehari, harga jam; tiada harga semula dalam editor tarikh biasa.')+'</p>':''}${{details:basic,bill,audit,channel}[detailTab]}${detailTab==='details'?cancellation:''}</div><div class="detail-footer"><div class="detail-footer-secondary"><details class="detail-more"><summary>${t('moreActions')} ⌃</summary><div class="detail-more-menu">${undo?`<button data-stay-reversal="${undo[0]}" ${can(undo[1])?'':'disabled'}>${t(undo[0])}</button>`:''}${o.status==='confirmed'?`<button id="detail-box" ${can(isBoxed(o)?'restore_stays':'box_stays')&&!o.locked&&(isBoxed(o)||!o.folioClosed&&!o.splitBills&&!o.arMoves?.length&&!o.folioTransfers?.length)?'':'disabled'}>${t(isBoxed(o)?'restore_stays':'box_stays')}</button>`:''}<button data-internal-invoice="${escape(id)}">${parityLabel('invoice',lang)}</button><button data-issue-invoice="${escape(id)}">${rateLabel('开具发票','Issue invoice','Keluarkan invois')}</button><button data-reservation-history="${escape(id)}">${rateLabel('整单住宿与日志','Reservation stays and history','Penginapan dan sejarah tempahan')}</button><button data-stay-preview="scheduled">${t('scheduled')}</button><button id="print-order" data-stay-preview="print">${t('printCenter')}</button><button data-stay-smart-lock ${can('smart_lock_passcodes')?'':'disabled'}>${t('smartLockList')}</button><button data-stay-preview="self-checkin">${t('selfCheckinPreview')}</button></div></details><button data-detail-go="details">${t('editOrder')}</button></div><div class="detail-footer-primary">${o.status==='checked_in'?`<button data-detail-go="details">${t('extendStay')}</button>${button('checkout',id)}<button data-detail-go="bill">${t('cashier')}</button><button class="primary" data-settle-flow="${escape(id)}" ${can('checkout')?'':'disabled'}>${t('settleOrder')}</button>`:`<button data-detail-go="bill">${t(o.status==='checked_out'&&!o.folioClosed?'cashier':'billInfo')}</button>${!finished&&!isBoxed(o)?button(o.status==='confirmed'?'checkin':'checkout',id):''}${o.status==='checked_out'&&!o.folioClosed?`<button class="primary" data-settle-flow="${escape(id)}">${t('settleOrder')}</button>`:''}`}</div></div>`;
+  $('#detail-body').innerHTML=`<div class="detail-head"><div role="tablist" aria-label="${t('details')}">${[['details','details'],['bill','billInfo'],['audit','audit'],['channel','channelInfo']].map(([key,label])=>`<button role="tab" id="detail-tab-${key}" aria-selected="${key===detailTab}" aria-controls="detail-panel" data-detail-tab="${key}" tabindex="${key===detailTab?0:-1}">${t(label)}</button>`).join('')}</div><button id="detail-close" aria-label="${t('close')}">×</button></div><div id="detail-error" role="alert"></div><div class="detail-scroll" id="detail-panel" role="tabpanel" aria-labelledby="detail-tab-${detailTab}">${o.external?`<p class="external-mirror" data-external-mirror>${escape(rateLabel('来自 SmartOrder · 订单号 ','From SmartOrder · order ','Dari SmartOrder · pesanan ')+o.external.orderNum+(o.external.channel?' · '+o.external.channel:'')+' · '+(o.external.released?rateLabel('已转为 JOVIAN 本地订单','converted to a JOVIAN stay','kini tempahan JOVIAN'):rateLabel('改期、改价、取消请在 SmartOrder 操作；入住、退房、收款、同房型换房在这里办理','change dates, price or cancel in SmartOrder; check-in, check-out, payments and same-type room moves are done here','tukar tarikh/harga/batal di SmartOrder; daftar masuk, keluar dan bayaran di sini')))}${o.external.conflict?`<br><strong class="external-conflict">${escape(rateLabel('⚠ SmartOrder 显示这张单已取消，但客人已在 JOVIAN 办理入住，请核对后在 SmartOrder 处理','⚠ SmartOrder shows this cancelled, but the guest is checked in here. Check and fix it in SmartOrder','⚠ SmartOrder menunjukkan batal tetapi tetamu sudah daftar masuk'))}</strong>`:''}</p>`:''}${hourlyStayNote(o)}${{details:basic,bill,audit,channel}[detailTab]}${detailTab==='details'?cancellation:''}</div><div class="detail-footer"><div class="detail-footer-secondary"><details class="detail-more"><summary>${t('moreActions')} ⌃</summary><div class="detail-more-menu">${undo?`<button data-stay-reversal="${undo[0]}" ${can(undo[1])?'':'disabled'}>${t(undo[0])}</button>`:''}${o.status==='confirmed'?`<button id="detail-box" ${can(isBoxed(o)?'restore_stays':'box_stays')&&!o.locked&&(isBoxed(o)||!o.folioClosed&&!o.splitBills&&!o.arMoves?.length&&!o.folioTransfers?.length)?'':'disabled'}>${t(isBoxed(o)?'restore_stays':'box_stays')}</button>`:''}<button data-internal-invoice="${escape(id)}">${parityLabel('invoice',lang)}</button><button data-issue-invoice="${escape(id)}">${rateLabel('开具发票','Issue invoice','Keluarkan invois')}</button><button data-reservation-history="${escape(id)}">${rateLabel('整单住宿与日志','Reservation stays and history','Penginapan dan sejarah tempahan')}</button><button data-stay-preview="scheduled">${t('scheduled')}</button><button id="print-order" data-stay-preview="print">${t('printCenter')}</button><button data-stay-smart-lock ${can('smart_lock_passcodes')?'':'disabled'}>${t('smartLockList')}</button><button data-stay-preview="self-checkin">${t('selfCheckinPreview')}</button></div></details>${o.hourly?'':`<button data-detail-go="details">${t('editOrder')}</button>`}</div><div class="detail-footer-primary">${o.status==='checked_in'?`${o.hourly?'':`<button data-detail-go="details">${t('extendStay')}</button>`}${button('checkout',id)}<button data-detail-go="bill">${t('cashier')}</button><button class="primary" data-settle-flow="${escape(id)}" ${can('checkout')?'':'disabled'}>${t('settleOrder')}</button>`:`<button data-detail-go="bill">${t(o.status==='checked_out'&&!o.folioClosed?'cashier':'billInfo')}</button>${arrivalAction}${o.status==='checked_out'&&!o.folioClosed?`<button class="primary" data-settle-flow="${escape(id)}">${t('settleOrder')}</button>`:''}`}</div></div>`;
   $('#detail-close').onclick=()=>$('#detail-dialog').close();
   if(detailTab==='audit'&&needsHistory()){
     const target=$('#detail-panel [data-stay-audit]');
     loadHistory($('#detail-panel [data-history-status]'),{kind:'stay',orderId:id},items=>{target.innerHTML=stayAuditRows(items);});
   }
-  const act=async command=>{try{await commit({...command,orderId:id});openDetail(id);autoPrintAfter(command.type,id);}catch(e){$('#detail-error').textContent=errorText(e);}};
+  const act=async command=>{try{await commit({...command,orderId:id});openDetail(id);autoPrintAfter(command.type,id);}catch(e){
+    if($('#detail-error'))$('#detail-error').textContent=e.message==='bill_state'&&['checkin','tourism_tax_set'].includes(command.type)?
+      rateLabel('本次操作会改变拆账或挂账金额，请先核对账单。','This would change a split or on-account amount. Review the bills first.','Tindakan ini mengubah amaun bil berpecah atau kredit. Semak bil dahulu.'):errorText(e);
+  }};
   $('#detail-body').onclick=e=>{
     const tab=e.target.closest('[data-detail-tab]'),go=e.target.closest('[data-detail-go]'),action=e.target.closest('[data-action]');
     if(tab||go){detailTab=(tab||go).dataset[tab?'detailTab':'detailGo'];openDetail(id);if(tab)$(`#detail-tab-${detailTab}`).focus();else if(detailTab==='details')$('#edit-form')?.closest('details')?.setAttribute('open','');}
     const ttx=e.target.closest('[data-ttx]');if(ttx){const o=state.orders.find(x=>x.id===id);if(ttx.dataset.ttx==='exempt'){const box=ttx.closest('.ttx-line');if(!box.querySelector('form')){box.insertAdjacentHTML('beforeend',`<form class="ttx-form"><input name="reason" required maxlength="200" placeholder="${escape(rateLabel('豁免原因，例如 MyPR 持有人','Reason, e.g. MyPR holder','Sebab'))}"><button>${rateLabel('确认','Confirm','Sahkan')}</button></form>`);const tf=box.querySelector('form');tf.elements.reason.focus();tf.onsubmit=ev=>{ev.preventDefault();act({type:'tourism_tax_set',orderId:o.id,exempt:true,reason:tf.elements.reason.value});};}}else act({type:'tourism_tax_set',orderId:o.id,exempt:false});return;}
     const settleFlow=e.target.closest('[data-settle-flow]');if(settleFlow){const order=state.orders.find(x=>x.id===settleFlow.dataset.settleFlow),f=order&&folio(order);if(order?.status==='checked_in'&&f.due===0&&f.deposit===0)openCheckout(order.id,{thenSettle:true});else{settlePending=order?.status==='checked_in'?order.id:null;detailTab='bill';openDetail(id);$('#detail-error').textContent=order?.status==='checked_in'?t('settleCollectFirst'):'';$('#settle-form,#payment-form')?.scrollIntoView({block:'nearest'});}return;}
+    if(e.target.closest('[data-assign-first]')&&can('assign')){
+      if(detailTab!=='details'){detailTab='details';openDetail(id);}
+      const select=$('#detail-resource');
+      (select?.disabled?$('#allocation-state'):select)?.focus();
+      return;
+    }
     if(action)act({type:action.dataset.action});
     const undoButton=e.target.closest('[data-stay-reversal]');
     if(undoButton&&!undoButton.disabled&&window.confirm(t(undoButton.dataset.stayReversal)+' — '+t('stayStateOnly')))act({type:undoButton.dataset.stayReversal});
@@ -2109,15 +3413,13 @@ function openDetail(id) {
     const previewButton=e.target.closest('[data-stay-preview]');
     if(previewButton)showStayPreview(previewButton.dataset.stayPreview,'general',id);
   };
-  $('#detail-panel').insertAdjacentHTML('beforeend',stayMorePanel({order:o,resource:state.resources.find(r=>r.propertyId===propertyId&&r.id===o.resourceId),lastClosed:nightAuditState().nightAudits.map(a=>a.businessDate).sort().at(-1),lang,escape,currency}));
+  $('#detail-panel').insertAdjacentHTML('beforeend',stayMorePanel({order:o,resource,lastClosed:nightAuditState().nightAudits.map(a=>a.businessDate).sort().at(-1),lang,escape,currency}));
   $('#detail-body').onkeydown=e=>{const tab=e.target.closest('[data-detail-tab]');if(!tab||!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const tabs=['details','bill','audit','channel'];detailTab=e.key==='Home'?tabs[0]:e.key==='End'?tabs.at(-1):tabs[(tabs.indexOf(detailTab)+(e.key==='ArrowRight'?1:3))%4];openDetail(id);$(`#detail-tab-${detailTab}`).focus();};
   if($('#detail-box'))$('#detail-box').onclick=()=>openBoxAction([id],isBoxed(o)?'restore_stays':'box_stays',()=>openDetail(id));
   if($('#back-reservation'))$('#back-reservation').onclick=()=>openReservation(o.reservationId);
   if($('#detail-assign'))bindRoomAllocation(o,act);
-  if($('#edit-form'))$('#edit-form').onsubmit=e=>{e.preventDefault();try{const values=Object.fromEntries(new FormData(e.target));act({type:'edit',...values,nightly:toMinor(values.nightly),...(o.occupants?{occupants:o.occupants.map((p,i)=>({...p,name:values['occupant_'+i]}))}:{})});}catch(e){$('#detail-error').textContent=errorText(e);}};
-  if($('#payment-form')){const pf=$('#payment-form'),lines=pf.querySelector('.pay-lines');pf.querySelector('[data-pay-add]').onclick=()=>{const first=lines.querySelector('.pay-line'),row=first.cloneNode(true);row.querySelector('[name=amount]').value='';row.querySelector('[data-pay-remove]').hidden=false;lines.append(row);row.querySelector('[name=amount]').focus();};lines.onclick=ev=>{const rm=ev.target.closest('[data-pay-remove]');if(rm&&lines.children.length>1)rm.closest('.pay-line').remove();syncCorp();};const syncFx=()=>pf.querySelectorAll('.pay-line').forEach(r=>{const cur=r.querySelector('[name=currency]')?.value||'MYR',hint=r.querySelector('.fx-hint'),fx=cur!=='MYR'?directoryEntries(state,propertyId,'cashierCurrency').find(c=>c.name===cur):null;if(!hint)return;const v=Number(r.querySelector('[name=amount]').value);hint.textContent=fx&&v>0?`≈ ${currency(convertToMyr(Math.round(v*100),fx.rateMicro))} · 1 ${cur} = ${(fx.rateMicro/1e6).toFixed(6).replace(/0+$/,'').replace(/\.$/,'')} MYR`:'';});pf.addEventListener('input',syncFx);pf.addEventListener('change',syncFx);const syncCorp=()=>{const pick=pf.querySelector('.corp-pick');if(pick)pick.hidden=![...pf.querySelectorAll('.pay-line [name=method]')].some(m=>m.value==='corporate');};pf.addEventListener('change',syncCorp);}
-  // Reference cashier: several payment lines (e.g. part cash, part card) are recorded in one save, one ledger entry each.
-  if($('#payment-form'))$('#payment-form').onsubmit=e=>{e.preventDefault();try{const form=e.target,common={note:form.elements.note.value,reference:form.elements.reference.value,...(form.elements.billId?{billId:form.elements.billId.value}:{})};const corpId=form.elements.corporateId?.value;const rows=[...form.querySelectorAll('.pay-line')].map(r=>{const picked=paymentMethodValue(r.querySelector('[name=method]').value),method=picked.method,cur=r.querySelector('[name=currency]')?.value||'MYR',typed=toMinor(r.querySelector('[name=amount]').value),fx=cur!=='MYR'?directoryEntries(state,propertyId,'cashierCurrency').find(c=>c.name===cur):null;return {kind:r.querySelector('[name=kind]').value,method,...(picked.methodId?{methodId:picked.methodId}:{}),amount:fx?convertToMyr(typed,fx.rateMicro):typed,...(fx?{currency:cur,foreignAmount:typed}:{}),...(method==='corporate'?{corporateId:corpId}:{})};});form.querySelector('button.primary').disabled=true;(async()=>{try{for(const row of rows)await commit({type:'payment',...common,...row,orderId:id});}catch(err){openDetail(id);$('#detail-error').textContent=errorText(err);return;}openDetail(id);})().then(()=>{if(settlePending!==id)return;const o2=state.orders.find(x=>x.id===id),f2=o2&&folio(o2);if(o2?.status==='checked_in'&&f2.due===0&&f2.deposit===0){settlePending=null;openCheckout(id,{thenSettle:true});}});}catch(e){$('#detail-error').textContent=errorText(e);}};
+  if($('#edit-form'))bindStayAmendment($('#edit-form'),o,act);
+  if($('#payment-form'))bindCashier($('#payment-form'),o);
   if($('#toggle-lock'))$('#toggle-lock').onchange=async e=>{const input=e.target;input.disabled=true;await act({type:'lock',locked:input.checked});if(input.isConnected){input.checked=o.locked;input.disabled=false;}};
   if ($('#split-form')) {
     const form = $('#split-form');
@@ -2186,9 +3488,58 @@ function openDetail(id) {
   };
   if($('#settle-form'))$('#settle-form').onsubmit=e=>{e.preventDefault();act({type:'settle'});};
   if($('#reopen-folio-form'))$('#reopen-folio-form').onsubmit=e=>{e.preventDefault();act({type:'reopen_folio',reason:new FormData(e.target).get('reason')});};
-  if($('#cancel-form')){const cf=$('#cancel-form'),sum=cf.querySelector('[data-cancel-total]');const refresh=()=>{if(!sum)return;const picked=[...cf.querySelectorAll('[name=cancelRoom]:checked')];sum.textContent=currency(picked.reduce((n,x)=>n+Number(x.dataset.charge||0),0));cf.querySelector('[data-cancel-count]').textContent=String(picked.length);cf.querySelectorAll('.cancel-room').forEach(r=>r.classList.toggle('picked',r.querySelector('input').checked));};cf.addEventListener('change',ev=>{if(ev.target.matches('[data-cancel-all]'))cf.querySelectorAll('[name=cancelRoom]').forEach(x=>x.checked=ev.target.checked);refresh();});refresh();}
-  // Reference behaviour: tick the rooms of one reservation to cancel together; the penalty is posted once, on the first ticked room.
-  if($('#cancel-form'))$('#cancel-form').onsubmit=e=>{e.preventDefault();const form=e.target;const picked=[...form.querySelectorAll('[name=cancelRoom]:checked')].map(x=>x.value);const ids=form.querySelector('[name=cancelRoom]')?picked:[id];if(!ids.length){$('#detail-error').textContent=t('cancelPickRoom');return;}let penalty;try{penalty=toMinor(form.elements.finalCharge.value);}catch(err){$('#detail-error').textContent=errorText(err);return;}const reason=form.elements.reason.value;form.querySelector('button').disabled=true;(async()=>{try{for(const [i,orderId] of ids.entries())await commit({type:'cancel',orderId,reason,finalCharge:i===0?penalty:0});}catch(err){openDetail(id);$('#detail-error').textContent=errorText(err);return;}openDetail(id);})();};
+  if($('#cancel-form .cancel-rooms')){
+    const cf=$('#cancel-form'),all=cf.querySelector('[data-cancel-all]'),boxes=[...cf.querySelectorAll('[name=cancelRoom]')];
+    const refresh=()=>{
+      const picked=boxes.filter(x=>x.checked);
+      all.checked=picked.length===boxes.length;
+      all.indeterminate=picked.length>0&&!all.checked;
+      cf.querySelector('[data-cancel-total]').textContent=currency(picked.reduce((n,x)=>n+Number(x.dataset.charge||0),0));
+      cf.querySelector('[data-cancel-count]').textContent=String(picked.length);
+      const note=cf.querySelector('[data-cancel-fee-room]');
+      note.hidden=!picked.length||!(cf.elements.finalCharge.valueAsNumber>0);
+      note.textContent=note.hidden?'':rateLabel('违约金只计入所选列表的第一间','Cancellation fee applies only to the first selected room','Caj pembatalan hanya dikenakan pada bilik pertama yang dipilih')+' · '+picked[0].closest('.cancel-room').querySelector('b').textContent;
+      boxes.forEach(x=>x.closest('.cancel-room').classList.toggle('picked',x.checked));
+    };
+    cf.addEventListener('change',ev=>{if(ev.target===all)boxes.forEach(x=>x.checked=all.checked);refresh();});
+    cf.elements.finalCharge.addEventListener('input',refresh);
+    refresh();
+  }
+  if($('#cancel-form')){
+    const form=$('#cancel-form'),submit=form.querySelector('button');
+    let failed=false;
+    form.addEventListener('input',()=>{
+      if(failed){$('#detail-error').textContent='';failed=false;}
+    });
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if(submit.disabled||!can('cancel'))return;
+      const ids=form.querySelector('[name=cancelRoom]')?
+        [...form.querySelectorAll('[name=cancelRoom]:checked')].map(x=>x.value):[id];
+      if(!ids.length){$('#detail-error').textContent=t('cancelPickRoom');failed=true;return;}
+      let finalCharge;
+      try{finalCharge=toMinor(form.elements.finalCharge.value);}
+      catch(err){$('#detail-error').textContent=errorText(err);failed=true;return;}
+      const command={type:'cancel',orderId:ids[0],reason:form.elements.reason.value,finalCharge,
+        ...(ids.length>1?{orderIds:ids}:{})};
+      const controls=[...form.elements].filter(el=>!el.disabled);
+      const current=()=>form.isConnected&&$('#detail-dialog').open&&detailId===id&&propertyId===o.propertyId;
+      for(const control of controls)control.disabled=true;
+      try{
+        await commit(command);
+      }catch(err){
+        if(!current())return;
+        if(err.message==='stale_revision')openDetail(id);
+        else{
+          for(const control of controls)control.disabled=false;
+          failed=true;
+        }
+        $('#detail-error').textContent=errorText(err);
+        return;
+      }
+      if(current())openDetail(id);
+    };
+  }
   if(!$('#detail-dialog').open)$('#detail-dialog').showModal();
 }
 function renderRoomBoard(plan){
@@ -2305,16 +3656,41 @@ $('#content').addEventListener('click',e=>{
     if(!allowed())return;
     const cleaning=type==='bulk_clean',resources=saleResources(state,scope);
     const requiredReason=op==='block'||(cleaning&&frontDeskRules(state,scope).cleaningNote);
-    const period=cleaning?'':`<div class="form-row">
-      <label>${rateLabel('开始日期','Start date','Tarikh mula')}<input type="date" name="start" value="${businessDate()}" required></label>
-      <label>${rateLabel('结束日期','End date','Tarikh akhir')}<input type="date" name="end" value="${nextDay(businessDate())}" required></label>
-    </div><p class="muted">${t('bulkDateExplanation')}</p>`;
+    const groups=new Map();
+    for(const r of resources){
+      if(!groups.has(r.roomTypeId))groups.set(r.roomTypeId,[]);
+      groups.get(r.roomTypeId).push(r);
+    }
+    const roomTree=[...groups].map(([id,units])=>{
+      const type=state.roomTypes.find(r=>r.propertyId===scope&&r.id===id);
+      const name=typeName(type,lang,[units[0].productId,type?.gender].filter(Boolean).map(t).join(' · ')||id);
+      return `<details open data-bulk-group>
+        <summary><label class="check-label"><input type="checkbox" data-bulk-group-all>${escape(name)} <span data-bulk-group-count></span></label></summary>
+        <div>${units.map(r=>`<label class="check-label"><input type="checkbox" name="resource" value="${escape(r.id)}">${escape(r.label)} · ${t(r.productId)} · ${t(r.cleaning)}</label>`).join('')}</div>
+      </details>`;
+    }).join('');
+    const datePair=first=>`<div data-block-range>
+      <label>${rateLabel('开始日期','Start date','Tarikh mula')}<input type="date" name="start" value="${first?businessDate():''}" required></label>
+      <label>${rateLabel('结束日期','End date','Tarikh akhir')}<input type="date" name="end" value="${first?nextDay(businessDate()):''}" required></label>
+      ${first?'':`<button type="button" data-remove-block-range>${rateLabel('移除','Remove','Buang')}</button>`}
+    </div>`;
+    const dayNames=rateLabel('周一 周二 周三 周四 周五 周六 周日','Mon Tue Wed Thu Fri Sat Sun','Isn Sel Rab Kha Jum Sab Ahd').split(' ');
+    const filters=op!=='block'?'':`<button type="button" data-add-block-range>＋ ${rateLabel('添加日期段','Add date range','Tambah julat tarikh')}</button>
+      <div class="block-weekdays">
+        <label class="check-label"><input type="checkbox" data-all-block-days checked>${t('all')}</label>
+        ${dayNames.map((d,i)=>`<label class="check-label"><input type="checkbox" name="weekday" value="${i+1}" checked>${d}</label>`).join('')}
+      </div>
+      <div data-block-preview role="status">
+        <strong>${rateLabel('关房晚数','Nights blocked per unit','Malam disekat setiap unit')} · <span data-block-nights></span></strong>
+        <ul></ul>
+      </div>`;
+    const period=cleaning?'':`<div data-block-periods>${datePair(true)}</div><p class="muted">${t('bulkDateExplanation')}</p>${filters}`;
     const blocking=op==='block'?`<label>${t('blockType')}<select name="blockType">${['out_of_service','maintenance','hold'].map(k=>`<option value="${k}">${t(k)}</option>`).join('')}</select></label><p class="muted">${t('blockPolicy')}</p>`:'';
     openUtility('batchOperations',`<form id="bulk-form" data-bulk-action="${op}">
       <div data-bulk-selection>
         <h3>${rateLabel('房间选择','Select rooms','Pilih bilik')}</h3>
         <label class="check-label"><input id="bulk-all" type="checkbox" ${resources.length?'':'disabled'}>${t('all')} <span data-bulk-count></span></label>
-        <div class="bulk-resources">${resources.map(r=>`<label class="check-label"><input type="checkbox" name="resource" value="${escape(r.id)}">${escape(r.label)} · ${t(r.productId)} · ${t(r.cleaning)}</label>`).join('')}</div>
+        <div class="bulk-resources">${roomTree}</div>
         ${resources.length?'':'<p class="muted">'+t('noMatchingResources')+'</p>'}
       </div>
       <p role="status" data-bulk-selected></p>
@@ -2323,7 +3699,7 @@ $('#content').addEventListener('click',e=>{
         <p data-bulk-summary></p>
         <p class="muted">${t('bulkExplanation')}</p>
         ${period}${blocking}
-        <label>${t(cleaning?'notes':'reason')}${requiredReason?' *':''}<input name="reason" maxlength="200" ${requiredReason?'required pattern=".*\\S.*"':''}></label>
+        <label>${cleaning?t('notes'):op==='block'?rateLabel('关房原因','Reason for closure','Sebab penutupan'):rateLabel('开房备注','Reopening notes','Nota pembukaan semula')}${requiredReason?' *':''}<input name="reason" maxlength="200" ${requiredReason?'required pattern=".*\\S.*"':''}></label>
         <label class="check-label"><input type="checkbox" name="confirmed" required>${t('confirmBulk')}</label>
       </fieldset>
       <button type="button" data-bulk-cancel>${rateLabel('取消','Cancel','Batal')}</button>
@@ -2336,15 +3712,58 @@ $('#content').addEventListener('click',e=>{
     const review=form.querySelector('[data-bulk-review]'),selection=form.querySelector('[data-bulk-selection]');
     const back=form.querySelector('[data-bulk-back]'),next=form.querySelector('[data-bulk-next]'),apply=form.querySelector('[data-bulk-apply]');
     const cancel=form.querySelector('[data-bulk-cancel]'),confirmed=form.elements.confirmed;
-    let submitting=false;
+    const grouped=[...form.querySelectorAll('[data-bulk-group]')].map(node=>({
+      all:node.querySelector('[data-bulk-group-all]'),count:node.querySelector('[data-bulk-group-count]'),
+      units:[...node.querySelectorAll('[name=resource]')]
+    }));
+    const dayChecks=[...form.querySelectorAll('[name=weekday]')],allDays=form.querySelector('[data-all-block-days]');
+    const add=form.querySelector('[data-add-block-range]'),dates=form.querySelector('[data-block-periods]');
+    const closure=()=>({
+      ranges:[...dates.querySelectorAll('[data-block-range]')].map(row=>({
+        start:row.querySelector('[name=start]').value,end:row.querySelector('[name=end]').value
+      })),
+      weekdays:dayChecks.filter(c=>c.checked).map(c=>Number(c.value))
+    });
+    let submitting=false,approved='';
     const selected=()=>checks.filter(c=>c.checked);
+    function draft(){
+      const resourceIds=selected().map(c=>c.value),reason=form.elements.reason.value;
+      if(cleaning)return {type,resourceIds,cleaning:op,note:reason};
+      if(op==='block')return {type,resourceIds,...closure(),reason,blockType:form.elements.blockType.value};
+      return {type,resourceIds,start:form.elements.start.value,end:form.elements.end.value,reason};
+    }
+    function showPeriods(){
+      const {ranges,weekdays}=closure();
+      add.disabled=ranges.length>=20;
+      allDays.checked=weekdays.length===7;
+      allDays.indeterminate=weekdays.length>0&&!allDays.checked;
+      let periods=[],problem='';
+      try{periods=blockPeriods({type,ranges,weekdays});}
+      catch{
+        problem=rateLabel('请检查日期和星期，至少选中一晚。每段和合计最多 366 晚。','Check dates and weekdays. Select at least one night, up to 366 per range and in total.','Semak tarikh dan hari. Pilih sekurang-kurangnya satu malam, maksimum 366 setiap julat dan keseluruhan.');
+      }
+      form.querySelector('[data-block-nights]').textContent=periods.reduce((n,r)=>n+(Date.parse(r.end)-Date.parse(r.start))/86400000,0);
+      form.querySelector('[data-block-preview] ul').innerHTML=periods.map(r=>`<li>${r.start} → ${r.end}</li>`).join('');
+      return problem;
+    }
     function update(){
-      const count=selected().length,valid=count>0&&count<=100&&allowed()&&!submitting;
+      const count=selected().length;
+      const problem=op==='block'&&!review.hidden?showPeriods():'';
+      const valid=count>0&&count<=100&&allowed()&&!submitting&&!problem;
+      confirmed.disabled=!valid;
+      if(!valid)confirmed.checked=false;
+      if(!confirmed.checked)approved='';
+      for(const group of grouped){
+        const n=group.units.filter(c=>c.checked).length;
+        group.all.checked=n===group.units.length;
+        group.all.indeterminate=n>0&&!group.all.checked;
+        group.count.textContent=n+'/'+group.units.length;
+      }
       all.checked=count>0&&count===checks.length;
       all.indeterminate=count>0&&!all.checked;
       form.querySelector('[data-bulk-count]').textContent=count+'/'+checks.length;
       form.querySelector('[data-bulk-selected]').textContent=rateLabel('已选'+count+'间房',count+' rooms selected',count+' bilik dipilih');
-      $('#utility-error').textContent=count>100?rateLabel('每次最多选择 100 个房间或床位。','Select up to 100 units.','Pilih sehingga 100 unit.'):'';
+      $('#utility-error').textContent=count>100?rateLabel('每次最多选择 100 个房间或床位。','Select up to 100 units.','Pilih sehingga 100 unit.'):problem;
       next.disabled=!valid;
       apply.disabled=!valid||review.hidden||!confirmed.checked;
     }
@@ -2360,22 +3779,40 @@ $('#content').addEventListener('click',e=>{
     cancel.onclick=()=>$('#utility-dialog').close();
     next.onclick=()=>step(true);
     back.onclick=()=>step(false);
+    if(add){
+      add.onclick=()=>{
+        if(dates.children.length>=20)return;
+        dates.insertAdjacentHTML('beforeend',datePair(false));
+        confirmed.checked=false;update();
+        dates.lastElementChild.querySelector('input').focus();
+      };
+      dates.onclick=event=>{
+        if(!event.target.closest('[data-remove-block-range]'))return;
+        event.target.closest('[data-block-range]').remove();
+        confirmed.checked=false;update();add.focus();
+      };
+    }
     form.onchange=event=>{
       if(event.target===all)checks.forEach(c=>{c.checked=all.checked;});
+      for(const group of grouped)if(event.target===group.all)group.units.forEach(c=>{c.checked=group.all.checked;});
+      if(event.target===allDays)dayChecks.forEach(c=>{c.checked=allDays.checked;});
+      if(event.target===confirmed&&confirmed.checked)approved=JSON.stringify(draft());
       if(event.target!==confirmed)confirmed.checked=false;
       update();
     };
     form.oninput=event=>{
-      if(event.target!==confirmed&&review.contains(event.target)){confirmed.checked=false;update();}
+      if(event.target!==confirmed&&event.target!==allDays&&review.contains(event.target)){confirmed.checked=false;update();}
     };
     form.onsubmit=async event=>{
       event.preventDefault();
       if(submitting||review.hidden||!allowed()||!confirmed.checked||!form.reportValidity())return;
-      const resourceIds=selected().map(c=>c.value);
-      if(!resourceIds.length||resourceIds.length>100)return;
-      const data=new FormData(form),reason=data.get('reason');
-      const command=cleaning?{type,resourceIds,cleaning:op,note:reason}:
-        {type,resourceIds,start:data.get('start'),end:data.get('end'),reason,...(op==='block'?{blockType:data.get('blockType')}:{})};
+      const command=draft();
+      if(approved!==JSON.stringify(command)){
+        confirmed.checked=false;update();
+        $('#utility-error').textContent=rateLabel('选择已更改，请重新核对。','Your selection changed. Please review again.','Pilihan berubah. Sila semak semula.');
+        return;
+      }
+      if(!command.resourceIds.length||command.resourceIds.length>100)return;
       submitting=review.disabled=true;
       apply.disabled=back.disabled=cancel.disabled=true;
       try{
@@ -2394,7 +3831,7 @@ $('#content').addEventListener('click',e=>{
 // Calendar actions are delegated so changing dates does not discard bindings.
 $('#content').addEventListener('click',e=>{
  if(e.target.closest('#export')){
-   const rows=[['ID','Guest','Source','Arrival','Departure','Status','Resource','Charge_MYR','NetPaid_MYR','Due_MYR','Deposit_MYR'],...state.orders.filter(o=>o.propertyId===propertyId).map(o=>{const f=folio(o);return[o.id,o.guest,o.source||'direct',o.start,o.end,o.status,o.resourceId||'',f.charge/100,f.paid/100,f.due/100,f.deposit/100];})];
+   const rows=[['ID','Guest','Source','Arrival','Departure','Status','Resource','Charge_MYR','NetPaid_MYR','Due_MYR','Deposit_MYR'],...state.orders.filter(o=>o.propertyId===propertyId).map(o=>{const f=folio(o);return[o.id,o.guest,o.source||'direct',o.start,departureDate(o),o.status,o.resourceId||'',f.charge/100,f.paid/100,f.due/100,f.deposit/100];})];
    const csv='\uFEFF'+rows.map(row=>row.map(v=>'"'+String(v).replace(/^[=+@\-]/,"'$&").replaceAll('"','""')+'"').join(',')).join('\r\n');
    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download=`JOVIAN-TEST-${propertyId}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
  }
@@ -2423,12 +3860,31 @@ function checkLoginAccount(){
 }
 loginFields.username.addEventListener('input',checkLoginAccount);
 loginFields.username.addEventListener('change',checkLoginAccount);
+function endDeskSession(){
+  setLoginChallenge();
+  loginFields.password.value='';
+  deskRead++;deskReadFailed=true;
+  backend.user=null;backend.csrf=null;
+  clearTimeout(memoTimer);memoDrafts.clear();clearFlash();
+  clearDeskOverlays();state=seed();view='home';setDeskProperty(null);
+  rateHistoryFilter={};customerQuery='';calendarQuery='';noticeCount=null;
+  $('#order-form').reset();
+  $('#workspace-options').open=false;
+  for(const id of ['content','nav','global-nav','property','utility-title','utility-error','session-label','staff-context'])
+    $('#'+id)?.replaceChildren();
+  for(const id of ['guest-messages','notifications']){
+    const el=$('#'+id);delete el.dataset.count;el.removeAttribute('title');
+  }
+  $('#refresh').hidden=true;$('#logout').hidden=true;
+  showLogin();
+}
 function showLogin(){
+  pendingMutation=null;deskReceiptNotices.clear();$('[data-desk-receipt]')?.remove();
   document.body.classList.add('auth-pending');
   for(const el of $('#login-dialog').querySelectorAll('[data-t]'))el.textContent=t(el.dataset.t);
   if(!$('#login-dialog').open)$('#login-dialog').showModal();
 }
-$('#login-language').onchange=e=>{lang=e.target.value;$('#language').value=lang;showLogin();};
+$('#login-language').onchange=e=>{selectDeskLanguage(e.target.value);showLogin();};
 $('#login-dialog').addEventListener('cancel',e=>e.preventDefault());
 $('#login-form').onsubmit=async e=>{
   e.preventDefault();
@@ -2445,7 +3901,8 @@ $('#login-form').onsubmit=async e=>{
     await request;
     setLoginChallenge();
     password.value='';
-    await refreshShared();$('#login-dialog').close();document.body.classList.remove('auth-pending');$('#login-error').textContent='';showPropertyPicker();
+    notifyDeskSession();
+    if(!await refreshShared())return;$('#login-dialog').close();document.body.classList.remove('auth-pending');$('#login-error').textContent='';showPropertyPicker();
   }catch(error){
     const challenge=error.status===401&&['mfa_required','mfa_invalid'].includes(error.message);
     setLoginChallenge(challenge?username.value:null);
@@ -2457,16 +3914,23 @@ $('#login-form').onsubmit=async e=>{
 };
 $('#refresh').onclick=async()=>{
   if(writing||!backend.user)return;
-  try{if(await refreshShared())clearFlash();}
+  try{clearFlash();await refreshShared();}
   catch(e){
+    if(!backend.user)return;
     deskReadFailed=true;
     clearDeskOverlays();
     showReadFailure();
     $('#message').textContent=t('connection');
-    if(e.status===401){backend.user=null;showLogin();}
   }
 };
-$('#logout').onclick=async()=>{if(!leaveDialogs()){$('#message').textContent=t('busy');return;}try{deskRead++;await backend.logout();setLoginChallenge();loginFields.password.value='';deskReadFailed=false;boardQuery=null;boardPage=0;resetHk();resetMealDesk();state=seed();memoDrafts.clear();composer.close();$('#detail-dialog').close();$('#order-dialog').close();$('#property-dialog').close();$('#utility-dialog').close();showLogin();}catch(e){$('#message').textContent=errorText(e);}};
+$('#logout').onclick=async()=>{
+  if(writing||!leaveDialogs()){$('#message').textContent=t('busy');return;}
+  try{deskRead++;await backend.logout();notifyDeskSession();endDeskSession();}
+  catch(e){
+    if(e.status===401||e.status===403&&e.message==='csrf')endDeskSession();
+    else $('#message').textContent=errorText(e);
+  }
+};
 for(const [language,values] of Object.entries({
  zh:{'':'使用默认色',all:'全部',tripcom:'Trip.com',previous:'上一段',next:'下一段',singleDay:'单日房态',quickOrder:'快速下单',orderBox:'待分房预订',displaySettings:'显示设置',legend:'图例说明',batchOperations:'批量清洁／开关房',viewStart:'日历开始日期',backToBusiness:'回到营业日期',calendarSearch:'姓名、邮箱、手机、订单号、备注',filters:'筛选',resetFilters:'重置筛选',salesGroup:'销售分组',dailyAvailable:'独立可售（房／床／整套）',sharedOccupied:'共用空间已占',noMatchingResources:'没有符合筛选的房间或床位。',holdExplanation:'未人工分配的订单已占用内部预留容量，以虚线显示；不是额外可售库存。',stayInfo:'住宿信息',nights:'晚',email:'邮箱',phone:'手机号码',country:'国家／地区',guestLanguage:'客人语言',channelOrderId:'渠道订单号（手工参考）',channelNotes:'渠道备注（手工记录）',specialColor:'订单特殊色',peach:'浅橙',blue:'玫瑰粉',green:'浅绿',violet:'浅紫',createdAt:'创建时间',createdBy:'操作员',lockRoom:'锁定房间',unlockRoom:'解锁房间',billInfo:'账单信息',channelInfo:'渠道信息',print:'打印当前标签',billExplanation:'住宿费用、净实收和押金分别核算。这里是测试收付记录，未连接银行或会计总账；取消不自动退款。',auditLimit:'本店此住宿项的可见操作，换房记录不代表按日期分段库存。',channelNotConnected:'尚未接通渠道。来源、渠道号和备注均为本系统记录，不表示已同步或收到OTA款项。',legendExplanation:'以下为JOVIAN当前图例；SmartOrder完整图例尚未验证。订单状态以文字和边框标识，底色可另行指定。',colorExplanation:'订单特殊色只用于标记，不改变入住、付款或库存状态。',windowDays:'显示天数',groupBy:'分组方式',physicalRoom:'物理房间',compactRows:'紧凑行高',bulkExplanation:'仅修改勾选的测试房床，整批成功或整批回退。存在在住客人时拒绝清洁变更及关房，不会挤掉已分配预订。',bulkDateExplanation:'日期区间只用于开关房；结束日期不包含在内。置脏净修改的是当前清洁状态。',markDirty:'置脏',closeRooms:'停用房床',openRooms:'开放所选日期',selectAll:'选择本店全部房床',confirmBulk:'确认执行所选测试操作',bulk_clean:'批量置脏净',bulk_block:'批量停用',bulk_unblock:'批量开放'},
  en:{'':'Default color',all:'All',tripcom:'Trip.com',previous:'Previous',next:'Next',singleDay:'Single day',quickOrder:'Quick reservation',orderBox:'Unassigned reservations',displaySettings:'Display settings',legend:'Legend',batchOperations:'Bulk cleaning / blocks',viewStart:'Calendar starts',backToBusiness:'Business date',calendarSearch:'Name, email, phone, reference or notes',filters:'Filters',resetFilters:'Reset filters',salesGroup:'Sales group',dailyAvailable:'Available individually (rooms / beds / suites)',sharedOccupied:'Shared space occupied',noMatchingResources:'No matching rooms or beds.',holdExplanation:'Unassigned reservations already consume internal capacity. Dashed holds are not extra availability.',stayInfo:'Accommodation',nights:'nights',email:'Email',phone:'Phone',country:'Country / region',guestLanguage:'Guest language',channelOrderId:'Channel reference (manual)',channelNotes:'Channel notes (manual)',specialColor:'Reservation color',peach:'Peach',blue:'Rose',green:'Green',violet:'Violet',createdAt:'Created',createdBy:'Operator',lockRoom:'Lock room',unlockRoom:'Unlock room',billInfo:'Billing',channelInfo:'Channel information',print:'Print current tab',billExplanation:'Accommodation, net payments and deposits are separate. Test records only; no banking or general ledger connection. Cancellation does not refund automatically.',auditLimit:'Visible operations for this stay at this property. Move logs do not represent dated allocation segments.',channelNotConnected:'No channel connection. Source, reference and notes are local records, not proof of synchronization or OTA settlement.',legendExplanation:'Current JOVIAN legend. SmartOrder’s full legend is unverified. Text and borders indicate state; the fill may be customized.',colorExplanation:'Custom color does not change occupancy, payment or inventory state.',windowDays:'Visible days',groupBy:'Group by',physicalRoom:'Physical room',compactRows:'Compact rows',bulkExplanation:'Selected test units only. All changes commit or roll back together. In-house units reject cleaning changes and blocks; fixed reservations are never displaced.',bulkDateExplanation:'Dates apply only to blocks / releases, excluding the end date. Cleaning changes the current state.',markDirty:'Mark dirty',closeRooms:'Block units',openRooms:'Release selected dates',selectAll:'Select all property units',confirmBulk:'Confirm selected test action',bulk_clean:'Bulk cleaning',bulk_block:'Bulk block',bulk_unblock:'Bulk release'},
@@ -2484,7 +3948,7 @@ function openBoxAction(ids,action,onDone=showOrderBox) {
   const stays=ids.map(id=>state.orders.find(o=>o.id===id&&o.propertyId===propertyId));
   if(!ids.length||stays.some(o=>!o)){ $('#message').textContent=t('scope');return; }
   $('#detail-dialog').close();
-  openUtility(action,`<form id="box-action-form"><p>${t('boxGuidance')}</p>${action==='box_stays'?`<p>${t('boxEntryRule')}</p>`:''}<div class="table-wrap"><table><thead><tr>${['guest','allocation','arrival','departure','charge','deposit'].map(k=>`<th>${t(k)}</th>`).join('')}</tr></thead><tbody>${stays.map(o=>`<tr><td>${escape(o.guest)}</td><td>${escape(state.resources.find(r=>r.id===o.resourceId)?.label||t(isBoxed(o)?'boxed':'unassigned'))}</td><td>${o.start}</td><td>${o.end}</td><td>${currency(folio(o).charge)}</td><td>${currency(folio(o).deposit)}</td></tr>`).join('')}</tbody></table></div><label>${t('reason')}<textarea name="reason" required maxlength="200"></textarea></label>${action==='restore_stays'?`<label class="check-label"><input type="checkbox" name="autoAssign">${t('restoreAssign')}</label>`:''}<label class="check-label"><input type="checkbox" name="confirmed" required>${t('boxConfirm')}</label><button class="primary" ${can(action)?'':'disabled'}>${t(action)}</button></form>`);
+  openUtility(action,`<form id="box-action-form"><p>${t('boxGuidance')}</p>${action==='box_stays'?`<p>${t('boxEntryRule')}</p>`:''}<div class="table-wrap"><table><thead><tr>${['guest','allocation','arrival','departure','charge','deposit'].map(k=>`<th>${t(k)}</th>`).join('')}</tr></thead><tbody>${stays.map(o=>`<tr><td>${escape(o.guest)}</td><td>${escape(detailRoom(o)?.label||t(isBoxed(o)?'boxed':'unassigned'))}</td><td>${o.start}</td><td>${departureDate(o)}</td><td>${currency(folio(o).charge)}</td><td>${currency(folio(o).deposit)}</td></tr>`).join('')}</tbody></table></div><label>${t('reason')}<textarea name="reason" required maxlength="200"></textarea></label>${action==='restore_stays'?`<label class="check-label"><input type="checkbox" name="autoAssign">${t('restoreAssign')}</label>`:''}<label class="check-label"><input type="checkbox" name="confirmed" required>${t('boxConfirm')}</label><button class="primary" ${can(action)?'':'disabled'}>${t(action)}</button></form>`);
   $('#box-action-form').onsubmit=async event=>{event.preventDefault();const form=event.target,controls=[...form.querySelectorAll('input,button,textarea')].map(node=>[node,node.disabled]);const command={type:action,orderIds:ids,reason:form.elements.reason.value,autoAssign:form.elements.autoAssign?.checked||false};controls.forEach(([node])=>node.disabled=true);try{await commit(command);$('#utility-dialog').close();onDone();}catch(error){$('#utility-error').textContent=errorText(error);}finally{controls.forEach(([node,disabled])=>node.disabled=disabled);}};
 }
 
@@ -2506,11 +3970,11 @@ function showOrderBox(tab='current',filters={}) {
       const current=o.status==='confirmed'&&isBoxed(o);
       const h=(o.inventoryHistory||[]).findLast(row=>row.action==='boxed');
       if(tab==='current'?!current:current||!h&&!isBoxed(o))return [];
-      if(filters.start&&o.start!==filters.start||filters.end&&o.end!==filters.end||filters.roomType&&o.roomTypeId!==filters.roomType||filters.source&&filters.source!=='all'&&(o.source||'direct')!==filters.source)return [];
+      if(filters.start&&o.start!==filters.start||filters.end&&departureDate(o)!==filters.end||filters.roomType&&o.roomTypeId!==filters.roomType||filters.source&&filters.source!=='all'&&(o.source||'direct')!==filters.source)return [];
       const parent=state.reservations?.find(r=>r.id===o.reservationId&&r.propertyId===propertyId);
       if(query&&![o.guest,o.phone,o.id,o.reservationId,parent?.guest,parent?.phone].some(value=>String(value||'').toLowerCase().includes(query)))return [];
       const no=escape(o.reservationId||o.id),id=escape(o.id);
-      return [`<article class="stay-card" data-box-stay="${id}"><strong>${escape(o.guest)}</strong><p>${t('reservationNo')}: ${no} · ${t(o.status)}</p><p>${o.start} → ${o.end} · ${escape(typeName(types.find(r=>r.id===o.roomTypeId),lang,t(o.productId)))} · ${t(o.source||'direct')}</p><p>${t('boxMovedAt')}: ${escape(h?.at||'—')} · ${t('boxOperator')}: ${escape(h?.actor||'—')}</p><div class="actions"><button type="button" data-open-stay="${id}">${t('details')}</button>${current?`<label class="check-label"><input name="orderId" type="checkbox" value="${id}" aria-label="${escape(o.guest+' '+o.start)}" ${can('restore_stays')?'':'disabled'}>${t('selection')}</label><button type="button" data-box-restore="${id}" ${can('restore_stays')?'':'disabled'}>${t('restore_stays')}</button><button type="button" data-box-cancel="${id}" ${can('cancel')&&!o.folioClosed?'':'disabled'}>${t('cancel')}</button>`:''}</div></article>`];
+      return [`<article class="stay-card" data-box-stay="${id}"><strong>${escape(o.guest)}</strong><p>${t('reservationNo')}: ${no} · ${t(o.status)}</p><p>${escape(guestPeriodText(o))} · ${escape(typeName(types.find(r=>r.id===o.roomTypeId),lang,t(o.productId)))} · ${escape(orderChannelName(o,t))}</p><p>${t('boxMovedAt')}: ${escape(h?.at||'—')} · ${t('boxOperator')}: ${escape(h?.actor||'—')}</p><div class="actions"><button type="button" data-open-stay="${id}">${t('details')}</button>${current?`<label class="check-label"><input name="orderId" type="checkbox" value="${id}" aria-label="${escape(o.guest+' '+o.start)}" ${can('restore_stays')?'':'disabled'}>${t('selection')}</label><button type="button" data-box-restore="${id}" ${can('restore_stays')?'':'disabled'}>${t('restore_stays')}</button><button type="button" data-box-cancel="${id}" ${can('cancel')&&!o.folioClosed?'':'disabled'}>${t('cancel')}</button>`:''}</div></article>`];
     });
     form.innerHTML=rows.join('')+(rows.length&&tab==='current'?`<button class="primary" ${can('restore_stays')?'':'disabled'}>${t('restore_stays')}</button>`:!rows.length?`<p>${t('boxEmpty')}</p>`:'');
   };
@@ -2547,7 +4011,7 @@ $('#content').addEventListener('drop',e=>{
   e.preventDefault();
   const {stay,room,date}=target;
   const command={type:'assign',orderId:stay.id,resourceId:room.id,dragDate:date};
-  const heading=`<p>${escape(stayDisplayName(stay,showOccupant))} · ${escape(room.label)} · ${escape(date)} → ${escape(stay.end)}</p>`;
+  const heading=`<p>${escape(stayDisplayName(stay,showOccupant))} · ${escape(room.label)} · ${escape(guestPeriodText(stay))}</p>`;
   // Validate the full range without retaining the preview state. Commit rechecks
   // permissions, audit boundary, occupancy and shared revision on the server.
   const scope=propertyId;
@@ -2719,9 +4183,12 @@ function showSmartLock(tab='private',query=''){
 }
 
 function stayPrintCard(order,tab='registration'){
- const settings=deskSettings(state,propertyId),resource=state.resources.find(r=>r.id===order.resourceId),f=folio(order),ps=printSettings(state,propertyId);
+ const settings=deskSettings(state,propertyId),resource=state.resources.find(r=>r.propertyId===propertyId&&r.id===order.resourceId),f=folio(order),ps=printSettings(state,propertyId);
  const copies=ps.documents[tab==='general'?'bill':'registration'].copies;
- return Array.from({length:copies},(_,i)=>`<article data-stay-print-card class="print-copy" data-copy="${i+1}">${ps.header?`<p class="print-header">${escape(ps.header)}</p>`:''}<h2>${escape(settings.print?.values.heading||t(tab==='general'?'printGeneral':'registrationCard'))}</h2><p>${escape(settings.property?.values.displayName||propertyId)}</p><dl>${[[t('guest'),order.guest],[t('roomNo'),resource?.label||'—'],[t('arrival'),order.start],[t('departure'),order.end],[t('status'),t(order.status)],...(tab==='general'?[[t('charge'),currency(f.charge)],[t('due'),currency(f.due)]]:[])].map(([k,v])=>`<dt>${escape(k)}</dt><dd>${escape(v)}</dd>`).join('')}</dl><p>${rateLabel('内部文件；非税务发票，不提交身份资料。','Internal document; not a tax invoice, no identity submission.','Dokumen dalaman; bukan invois cukai, tiada penyerahan identiti.')}</p>${ps.showSignature?`<p class="print-signature">${rateLabel('客人签名','Guest signature','Tandatangan tetamu')}：________________　${rateLabel('经办人','Staff','Staf')}：________________</p>`:''}<p>${escape(ps.footer||settings.print?.values.footer||'')}</p></article>`).join('');
+ const h=order.hourly;
+ const arrival=h?[h.usageDate||order.start,h.startTime].filter(Boolean).join(' '):order.start;
+ const departure=h?[h.usageDate||departureDate(order),h.endTime].filter(Boolean).join(' '):order.end;
+ return Array.from({length:copies},(_,i)=>`<article data-stay-print-card class="print-copy" data-copy="${i+1}">${ps.header?`<p class="print-header">${escape(ps.header)}</p>`:''}<h2>${escape(settings.print?.values.heading||t(tab==='general'?'printGeneral':'registrationCard'))}</h2><p>${escape(settings.property?.values.displayName||propertyId)}</p><dl>${[[t('guest'),order.guest],[t('roomNo'),resource?.label||'—'],[t('arrival'),arrival],[t('departure'),departure],[t('status'),t(order.status)],...(tab==='general'?[[t('charge'),currency(f.charge)],[t('due'),currency(f.due)]]:[])].map(([k,v])=>`<dt>${escape(k)}</dt><dd>${escape(v)}</dd>`).join('')}</dl><p>${rateLabel('内部文件；非税务发票，不提交身份资料。','Internal document; not a tax invoice, no identity submission.','Dokumen dalaman; bukan invois cukai, tiada penyerahan identiti.')}</p>${ps.showSignature?`<p class="print-signature">${rateLabel('客人签名','Guest signature','Tandatangan tetamu')}：________________　${rateLabel('经办人','Staff','Staf')}：________________</p>`:''}<p>${escape(ps.footer||settings.print?.values.footer||'')}</p></article>`).join('');
 }
 
 function showBatchPrint(){
@@ -2776,8 +4243,8 @@ function groupPaymentHistory(stays,partialScope=false){
     groupsByDate.map(({entry,amount,rows})=>'<details><summary>'+escape(entry.at.slice(0,16))+' UTC · '+
       currency(amount)+' · '+t(entry.method)+(entry.reference?' · '+escape(entry.reference):'')+'</summary>'+
       '<p>'+escape(entry.batchId)+(reversed.has(entry.batchId)?' · '+t('groupPaymentReversed'):'')+'</p><ul>'+rows.map(({stay,amount})=>{
-        const label=state.resources.find(r=>r.propertyId===propertyId&&r.id===stay.resourceId)?.label||t('unassigned');
-        return '<li>'+escape(label)+' · '+escape(stay.start)+' → '+escape(stay.end)+' · '+currency(amount)+
+        const label=detailRoom(stay)?.label||t('unassigned');
+        return '<li>'+escape(label)+' · '+escape(guestPeriodText(stay))+' · '+currency(amount)+
           ' <button type="button" data-open-stay="'+escape(stay.id)+'">'+t('details')+'</button></li>';
       }).join('')+'</ul>'+(!partialScope&&!reversed.has(entry.batchId)&&can('undo_reservation_payment')&&rows.every(({stay})=>!stay.folioClosed&&!stay.splitBills)?
         '<form data-undo-group-payment="'+escape(entry.batchId)+'"><label>'+t('folioReopenReason')+'<input name="reason" required maxlength="500"></label><button>'+t('undo_reservation_payment')+'</button></form>':'')+'</details>').join('')+'<p role="alert" id="group-payment-history-error"></p></section>';
@@ -2785,7 +4252,7 @@ function groupPaymentHistory(stays,partialScope=false){
 function folioCreditPanel(stays){
   const eligible=stays.filter(o=>!o.folioClosed&&!o.splitBills&&!o.arMoves?.length);
   const from=eligible.filter(o=>folio(o).due<0),to=eligible.filter(o=>folio(o).due>0);
-  const label=o=>state.resources.find(r=>r.propertyId===propertyId&&r.id===o.resourceId)?.label||t('unassigned');
+  const label=o=>detailRoom(o)?.label||t('unassigned');
   const options=orders=>orders.map(o=>'<option value="'+escape(o.id)+'">'+escape(label(o))+
     ' · '+escape(o.start)+' · '+escape(o.id.slice(0,8))+' · '+currency(Math.abs(folio(o).due))+'</option>').join('');
   const reversed=new Set(stays.flatMap(o=>(o.folioTransfers||[]).map(row=>row.reverses).filter(Boolean)));
@@ -2812,9 +4279,9 @@ function groupPaymentForm(stays){
   const eligible=stays.filter(stay=>!stay.folioClosed&&!stay.splitBills&&folio(stay).due>0);
   if(!can('payment_reservation')||eligible.length<2)return '';
   const allocations=eligible.map((stay,index)=>{
-    const label=state.resources.find(r=>r.propertyId===propertyId&&r.id===stay.resourceId)?.label||t('unassigned');
+    const label=detailRoom(stay)?.label||t('unassigned');
     const due=folio(stay).due;
-    return '<label>'+escape(label)+' · '+(index+1)+' · '+stay.start+' → '+stay.end+' · '+currency(due)+
+    return '<label>'+escape(label)+' · '+(index+1)+' · '+escape(guestPeriodText(stay))+' · '+currency(due)+
       '<input type="number" step=".01" min="0" max="'+(due/100)+'" value="0" required data-payment-stay="'+escape(stay.id)+'"></label>';
   }).join('');
   return '<details><summary>'+t('payment_reservation')+'</summary><form id="reservation-payment">'+
@@ -2838,9 +4305,12 @@ function openReservation(id){
     return !stay.splitBills&&totals.due===0&&totals.deposit===0;
   });
   const batch=canBatch&&pending.length?'<p>'+t('batchSettlementNote')+'</p><button id="settle-reservation" '+(ready?'':'disabled')+'>'+t('settle_reservation')+'</button><p role="alert" id="batch-settle-error"></p>':'';
-  openUtility('reservationDetails',`<h3>${escape(parent.guest)}</h3>${scopeNotice}<p>${t(parent.bookingKind)} ${escape(parent.companyName||'')}</p><p>${t('reservationNo')}: ${escape(parent.id)}</p><div class="folio-grid">${Object.entries(summary.totals).map(([key,value])=>`<div><span>${t(key)}</span><strong>${currency(value)}</strong></div>`).join('')}</div><div class="actions">${['box_stays','restore_stays'].map(action=>`<button data-parent-box="${action}" ${can(action)&&summary.stays.some(o=>o.status==='confirmed'&&!o.locked&&isBoxed(o)===(action==='restore_stays'))?'':'disabled'}>${t(action)}</button>`).join('')}</div>${groupPaymentForm(summary.stays)}${groupPaymentHistory(summary.stays,parent.partialScope)}${folioCreditPanel(summary.stays)}${batch}<h3>${t('partialState')}</h3><p>${t('openBalances')}: ${summary.unsettledStays}</p><p>${Object.entries(summary.counts).map(([key,value])=>`${t(key)}: ${value}`).join(' · ')}</p>${summary.stays.map(stay=>`<section class="stay-card"><div class="panel-head"><strong>${escape(state.resources.find(r=>r.propertyId===propertyId&&r.id===stay.resourceId)?.label||t('unassigned'))}</strong><button data-open-stay="${escape(stay.id)}">${t('details')}</button></div><p>${stay.start} ${escape(stay.arrivalTime||'15:00')} → ${stay.end} ${escape(stay.departureTime||'12:00')} · ${t(stay.status)} · ${t(inventoryState(stay))}</p><p>${t('guestCount')}: ${(stay.adults||1)+(stay.children||0)+(stay.infants||0)} · ${t('charge')}: ${currency(folio(stay).charge)} · ${t('due')}: ${currency(folio(stay).due)}</p></section>`).join('')}<h3>${t('reminders')}</h3><p class="muted">${t('reminderNote')}</p>${parent.reminders.map(r=>`<p>${escape(r.when)} · ${escape(r.text)}</p>`).join('')}`);
+  openUtility('reservationDetails',`<h3 data-bill-parent="${escape(id)}">${escape(orderContact({stays:summary.stays},'guest',propertyId,lang))}</h3>${scopeNotice}<p>${t(parent.bookingKind)} ${escape(parent.companyName||'')}</p><p>${t('reservationNo')}: ${escape(parent.id)}</p><div class="folio-grid">${Object.entries(summary.totals).map(([key,value])=>`<div><span>${t(key)}</span><strong>${currency(value)}</strong></div>`).join('')}</div><div class="actions">${['box_stays','restore_stays'].map(action=>`<button data-parent-box="${action}" ${can(action)&&summary.stays.some(o=>o.status==='confirmed'&&!o.locked&&isBoxed(o)===(action==='restore_stays'))?'':'disabled'}>${t(action)}</button>`).join('')}</div>${groupPaymentForm(summary.stays)}${groupPaymentHistory(summary.stays,parent.partialScope)}${folioCreditPanel(summary.stays)}${batch}<h3>${t('partialState')}</h3><p>${t('openBalances')}: ${summary.unsettledStays}</p><p>${Object.entries(summary.counts).map(([key,value])=>`${t(key)}: ${value}`).join(' · ')}</p>${summary.stays.map(stay=>`<section class="stay-card"><div class="panel-head"><strong>${escape(detailRoom(stay)?.label||t('unassigned'))}</strong><button data-open-stay="${escape(stay.id)}">${t('details')}</button></div><p data-stay-contact>${columnLabel('guest',lang)} · ${escape(stay.guest?.trim()||'—')}</p>${staySummary(stay)}<p>${stay.hourly?stay.hourly.hours+' h':folio(stay).nights+' '+t('nights')} · ${t(stay.status)} · ${t(inventoryState(stay))}</p><p>${t('guestCount')}: ${(stay.adults||1)+(stay.children||0)+(stay.infants||0)} · ${t('charge')}: ${currency(folio(stay).charge)} · ${t('due')}: ${currency(folio(stay).due)}</p></section>`).join('')}<h3>${t('reminders')}</h3><p class="muted">${t('reminderNote')}</p>${parent.reminders.map(r=>`<p>${escape(r.when)} · ${escape(r.text)}</p>`).join('')}`);
+  const heading=$('#utility-body [data-bill-parent]');
+  const current=()=>heading?.isConnected&&$('#utility-dialog').open&&propertyId===parent.propertyId;
   $('#utility-body').querySelectorAll('[data-undo-group-payment]').forEach(form=>form.onsubmit=async event=>{
     event.preventDefault();
+    if(!current())return;
     try{
       await commit({type:'undo_reservation_payment',reservationId:id,batchId:form.dataset.undoGroupPayment,reason:form.elements.reason.value});
       openReservation(id);
@@ -2851,6 +4321,7 @@ function openReservation(id){
   });
   $('#utility-body').querySelectorAll('[data-credit-reverse]').forEach(form=>form.onsubmit=async event=>{
     event.preventDefault();
+    if(!current())return;
     try{
       await commit({type:'transfer_folio_credit',reservationId:id,fromId:form.dataset.from,toId:form.dataset.to,
         reverses:form.dataset.creditReverse,reason:form.elements.reason.value});
@@ -2862,6 +4333,7 @@ function openReservation(id){
   });
   if($('#folio-credit-transfer'))$('#folio-credit-transfer').onsubmit=async event=>{
     event.preventDefault();
+    if(!current())return;
     const fields=new FormData(event.currentTarget);
     try{
       await commit({type:'transfer_folio_credit',reservationId:id,fromId:fields.get('fromId'),
@@ -2874,6 +4346,7 @@ function openReservation(id){
   };
   if($('#reservation-payment'))$('#reservation-payment').onsubmit=async event=>{
     event.preventDefault();
+    if(!current())return;
     const form=event.currentTarget;
     try{
       const fields=new FormData(form);
@@ -2891,7 +4364,7 @@ function openReservation(id){
     }
   };
   if($('#settle-reservation'))$('#settle-reservation').onclick=async()=>{
-    if(!window.confirm(t('batchSettlementNote')))return;
+    if(!current()||!window.confirm(t('batchSettlementNote')))return;
     try{
       await commit({type:'settle_reservation',reservationId:id});
       openReservation(id);
@@ -2938,6 +4411,10 @@ function reservationFilters(){
   const select=(key,id,title,choices)=>`<label>${escape(title)}<select id="${id}" data-list-filter="${key}">${choices.map(([value,label])=>`<option value="${escape(value)}" ${value===f[key]?'selected':''}>${escape(label)}</option>`).join('')}</select></label>`;
   const basic=(key,label,values)=>select(key,'order-'+key,t(label),values.map(k=>[k,t(k)]));
   const creators=[...new Set(state.orders.filter(o=>o.propertyId===propertyId).map(o=>o.createdBy).filter(Boolean))];
+  const sources=['all',...sourceValues].map(k=>[k,t(k)]);
+  if(state.orders.some(o=>o.propertyId===propertyId&&recordedChannelLabel(o)==='Hotels.com')){
+    sources.push(['recorded:Hotels.com','Hotels.com · '+t('other')]);
+  }
   const roomSelector=f.tab==='deletedResource'?'':f.tab==='unassigned'?
     select('roomType','list-room-type',L('房型','Room type','Jenis bilik'),available(state.roomTypes.filter(r=>r.propertyId===propertyId&&!r.archived).map(r=>[r.id,typeName(r,lang,r.id)]))):
     select('resourceId','list-room',L('房号 / 床号','Room / bed','Bilik / katil'),available(state.resources.filter(r=>r.propertyId===propertyId&&!r.archived).map(r=>[r.id,r.label])));
@@ -2948,7 +4425,7 @@ function reservationFilters(){
     ${basic('status','status',['all','confirmed','checked_in','checked_out','cancelled'])}
     ${basic('settlement','settlement',['all','folioOpen','folioPartial','folioClosed'])}
     ${select('cash','list-cash',L('收银状态','Payment status','Status bayaran'),available([['unpaid',L('未收齐','Outstanding','Belum dibayar penuh')],['paid',L('账目已平','Balanced','Seimbang')],['overpaid',L('超额支付','Overpaid','Terlebih bayar')]]))}
-    ${basic('source','source',['all',...sourceValues])}
+    ${select('source','order-source',t('source'),sources)}
     ${select('stayType','list-type',L('入住类型','Stay type','Jenis penginapan'),available([['normal',L('正常入住','Regular','Biasa')],['hourly',L('钟点房','Hourly','Mengikut jam')]]))}
     ${select('bundle','list-bundle',L('是否包栋','Bundle','Pakej'),available([['yes',L('是','Yes','Ya')],['no',L('否','No','Tidak')]]))}
     ${roomSelector}
@@ -2969,7 +4446,7 @@ function reservationList(){
     <div class="order-tabs" role="tablist">${orderTabs.map(id=>`<button role="tab" aria-selected="${orderFilters.tab===id}" data-order-tab="${id}">${t(id)}</button>`).join('')}</div>
     ${reservationFilters()}
     ${visible.some(g=>g.partialScope)?`<p data-scope-totals>${L('列表含部分可见的整单。金额和导出只含获授权的住宿项。','Some reservations are partially visible. Totals and exports include only permitted stays.','Sesetengah tempahan hanya dapat dilihat sebahagian. Jumlah dan eksport merangkumi penginapan yang dibenarkan sahaja.')}</p>`:''}
-    ${renderOrderTable(visible,selectedColumns,{lang,folio,currency,t,propertyId,resources:state.resources,roomTypes:state.roomTypes,ratePlans:state.ratePlans,roomGroups:displayPreferences().groups||[]})}
+    ${renderOrderTable(visible,selectedColumns,{lang,folio,currency,t,propertyId,day:businessDate(),resources:state.resources,roomTypes:state.roomTypes,ratePlans:state.ratePlans,roomGroups:displayPreferences().groups||[]})}
     ${visible.length?'':`<p class="empty">${t('empty')}</p>`}
     ${pages>1?`<div class="head-actions"><button data-list-page="-1" ${orderPage===1?'disabled':''}>${L('上一页','Previous','Sebelumnya')}</button><span>${orderPage} / ${pages}</span><button data-list-page="1" ${orderPage===pages?'disabled':''}>${L('下一页','Next','Seterusnya')}</button></div>`:''}</section>`;
 }
@@ -3064,25 +4541,59 @@ $('#content').addEventListener('click',event=>{
 // Team access. A new member and a change to an existing one go through the same
 // audited server command, so nothing here can grant a role the server would refuse.
 $('#content').addEventListener('submit',async event=>{
+  const scopeForm=event.target;
+  if(scopeForm.dataset.memberScope){
+    event.preventDefault();
+    const button=scopeForm.querySelector('button[type=submit]');
+    const username=scopeForm.dataset.memberScope,m=state.members?.find(row=>row.username===username);
+    if(!backend.shared||button.disabled||!m?.accountEditable||!m.memberVersion||!m.propertyIds.includes(propertyId))return;
+    const boxes=[...scopeForm.querySelectorAll('input[name=properties]:not(:disabled)')];
+    const add=boxes.filter(x=>x.checked&&!m.propertyIds.includes(x.value)).map(x=>x.value);
+    const remove=boxes.filter(x=>!x.checked&&m.propertyIds.includes(x.value)).map(x=>x.value);
+    if(!add.length&&!remove.length)return;
+    if(!add.length&&remove.length>=m.propertyIds.length){
+      $('#message').textContent=rateLabel('请至少保留一家门店。','Keep at least one property.','Kekalkan sekurang-kurangnya satu premis.');
+      return;
+    }
+    const names=remove.map(id=>(state.properties.find(p=>p.id===id)?.name||id)+' ('+id+')').join(' · ');
+    if(remove.length&&!window.confirm(rateLabel(
+      `确认移除 ${username} 在以下门店的权限？该店的角色与附加权限也会移除。\n${names}`,
+      `Remove access for ${username} at the properties below? This clears the corresponding roles and extra permissions.\n${names}`,
+      `Buang akses ${username} ke premis berikut? Peranan dan kebenaran tambahan yang berkaitan juga akan dibuang.\n${names}`)))return;
+    button.disabled=true;
+    try{
+      await commit({type:'member_save',username,expectedMemberVersion:m.memberVersion,
+        ...(add.length?{propertyIds:add}:{}),...(remove.length?{removePropertyIds:remove}:{})});
+    }catch(error){$('#message').textContent=errorText(error);}
+    finally{button.disabled=false;}
+    return;
+  }
   if(event.target.id!=='member-new')return;
   event.preventDefault();
   const data=new FormData(event.target),propertyIds=[...new Set(data.getAll('properties').filter(Boolean))];
-  try{await commit({type:'member_save',username:String(data.get('username')||'').trim(),password:String(data.get('password')||''),role:String(data.get('role')||''),propertyIds});render();}
-  catch(error){$('#message').textContent=errorText(error);}
+  const form=event.target,button=form.querySelector('button');
+  if(button.disabled)return;
+  button.disabled=true;
+  try{await commit({type:'member_save',createOnly:true,username:String(data.get('username')||'').trim(),password:String(data.get('password')||''),role:String(data.get('role')||''),propertyIds});render();}
+  catch(error){if(form.isConnected)$('#message').textContent=errorText(error);}
+  finally{form.elements.password.value='';button.disabled=false;}
 });
 // Roles. A role is saved as the exact set of ticked actions, so the page and the
 // server agree on what a role allows without either side keeping a second list.
 $('#content').addEventListener('submit',async event=>{
   const form=event.target;
   if(form.id!=='role-new'&&!form.dataset.roleForm&&!form.dataset.permsForm)return;
+  event.preventDefault();
+  if(form.querySelector('button.primary')?.disabled)return;
   if(form.dataset.permsForm){
     if(!backend.shared){$('#message').textContent=t('teamSharedOnly');return;}
-    event.preventDefault();
+    const member=state.members?.find(m=>m.username===form.dataset.permsForm&&m.propertyIds.includes(propertyId));
+    if(!member)return;
     const actions=[...new Set([...new FormData(form).getAll('actions').filter(Boolean)])];
     const button=form.querySelector('button.primary');
     if(button)button.disabled=true;
     try{
-      await commit({type:'member_permission_save',username:form.dataset.permsForm,actions});
+      await commit({type:'member_permission_save',username:form.dataset.permsForm,actions,expectedMemberVersion:member.memberVersion});
       render();
     }catch(error){$('#message').textContent=errorText(error);}
     finally{if(button)button.disabled=false;}
@@ -3095,7 +4606,7 @@ $('#content').addEventListener('submit',async event=>{
   const button=form.querySelector('button.primary');
   if(button)button.disabled=true;
   try{
-    await commit({type:'role_save',...(form.dataset.roleForm?{roleId:form.dataset.roleForm}:{}),name,actions,roomTypeIds:[...new Set(data.getAll('roomTypes').filter(Boolean))]});
+    await commit({type:'role_save',...(form.dataset.roleForm?{roleId:form.dataset.roleForm,expectedRoleVersion:state.roles?.find(r=>r.id===form.dataset.roleForm&&r.propertyId===propertyId)?.roleVersion}:{}),name,actions,roomTypeIds:[...new Set(data.getAll('roomTypes').filter(Boolean))]});
     render();
   }catch(error){$('#message').textContent=errorText(error);}
   finally{if(button)button.disabled=false;}
@@ -3107,7 +4618,7 @@ $('#content').addEventListener('click',async event=>{
   if(!confirm(t('roleDeleteConfirm')))return;
   if(!backend.shared){$('#message').textContent=t('teamSharedOnly');return;}
   drop.disabled=true;
-  try{ await commit({type:'role_delete',roleId:drop.dataset.roleDelete}); render(); }
+  try{ await commit({type:'role_delete',roleId:drop.dataset.roleDelete,expectedRoleVersion:state.roles?.find(r=>r.id===drop.dataset.roleDelete&&r.propertyId===propertyId)?.roleVersion}); render(); }
   catch(error){$('#message').textContent=errorText(error);drop.disabled=false;}
 });
 $('#content').addEventListener('submit',async event=>{
@@ -3184,27 +4695,25 @@ $('#content').addEventListener('submit',async event=>{
   }catch(error){$('#message').textContent=errorText(error);}
 });
 $('#content').addEventListener('click',async event=>{
-  // Clearing test bookings is destructive: the page asks before writing anything, and
-  // only stays whose guest name starts with the prefix given are removed.
-  const runButton=event.target.closest('[data-cleanup-run]');
-  if(runButton){
-    event.preventDefault();
-    if(!confirm(t('cleanupConfirm')))return;
-    const input=$('#content [data-cleanup-prefix]');
-    runButton.disabled=true;
-    try{ await commit({type:'purge_test_orders',prefix:(input?.value||'').trim()||'TEST'});render(); }
-    catch(error){$('#message').textContent=errorText(error);runButton.disabled=false;}
-    return;
-  }
   const button=event.target.closest('[data-member-apply]');if(!button)return;
   const username=button.dataset.memberApply;
   const pick=(attr,key)=>[...document.querySelectorAll(`#content [data-member-${attr}]`)].find(node=>node.dataset[key]===username);
+  const m=state.members?.find(row=>row.username===username&&row.propertyIds.includes(propertyId));
+  if(!backend.shared||button.disabled||!m)return;
+  const role=pick('role','memberRole'),active=pick('active','memberActive');
   const password=pick('password','memberPassword')?.value||'';
   const propertyRole=pick('property-role','memberPropertyRole')?.value||'';
+  const changes={};
+  if(m.accountEditable!==false&&backend.user?.role==='admin'){
+    if(role&&!role.disabled&&role.value!==m.role)changes.role=role.value;
+    if(active&&!active.disabled&&(active.value==='true')!==m.active)changes.active=active.value==='true';
+    if(password)changes.password=password;
+  }
+  if(propertyRole!==(m.propertyRoles?.[propertyId]||''))changes.propertyRoles={[propertyId]:propertyRole||null};
+  if(!Object.keys(changes).length)return;
   button.disabled=true;
   try{
-    await commit({type:'member_save',username,role:pick('role','memberRole')?.value,active:pick('active','memberActive')?.value!=='false',
-      propertyRoles:{[propertyId]:propertyRole||null},...(password?{password}:{})});
+    await commit({type:'member_save',username,expectedMemberVersion:m.memberVersion,...changes});
     render();
   }catch(error){$('#message').textContent=errorText(error);}
   finally{button.disabled=false;}
@@ -3216,7 +4725,12 @@ $('#content').addEventListener('click',async event=>{
   const accept=event.target.closest('[data-request-accept]');
   if(accept){
     event.preventDefault();
-    if(!confirm(t('requestConfirm')))return;
+    const pending=(state.bookingRequests||[]).find(r=>r.id===accept.dataset.requestAccept&&r.propertyId===propertyId&&r.status==='pending');
+    if(!pending||!can('create_reservation')||!can('booking_request_decision'))return;
+    const lines=requestBreakdown(pending,state.roomTypes,lang,t,currency);
+    const total=Number.isSafeInteger(pending.quotedTotal)?currency(pending.quotedTotal):t('requestNoQuote')+'\n'+
+      rateLabel('未报价的住宿项会以零房费建单，请在接单后核实补价。','Unpriced stays will have a zero room charge. Check and enter their rates after acceptance.','Penginapan tanpa harga akan direkodkan dengan caj bilik sifar. Semak dan masukkan kadar selepas menerima permintaan.');
+    if(!confirm(t('requestConfirm')+'\n'+lines.join('\n')+'\n'+t('requestRooms')+' '+(pending.rooms??1)+' · '+t('requestQuote')+' '+total))return;
     accept.disabled=true;
     try{ await commit({type:'booking_request_decision',requestId:accept.dataset.requestAccept,decision:'accept'});render(); }
     catch(error){$('#message').textContent=errorText(error);accept.disabled=false;}
@@ -3239,7 +4753,7 @@ function showQueue(queue){
     return;
   }
   const orders=queueOrders(state,propertyId,businessDate(),queue),n=new Set(orders.map(o=>o.reservationId||o.id)).size;
-  openUtility(queue,`<p>${t('orders')}: ${n} · ${t('stays')}: ${orders.length} · ${t('guestCount')}: ${orders.reduce((n,o)=>n+(o.adults||1)+(o.children||0)+(o.infants||0),0)}</p><div class="table-wrap"><table><thead><tr>${['guest','allocation','arrival','departure','status','due','action'].map(k=>`<th>${t(k)}</th>`).join('')}</tr></thead><tbody>${orders.map(o=>`<tr><td>${escape(o.guest)}</td><td>${escape(state.resources.find(r=>r.propertyId===propertyId&&r.id===o.resourceId)?.label||t('unassigned'))}</td><td>${o.start}</td><td>${departureDate(o)}</td><td>${t(o.status)}</td><td>${currency(folio(o).due)}</td><td><button data-open-stay="${escape(o.id)}">${t('details')}</button></td></tr>`).join('')}</tbody></table></div>${orders.length?'':`<p>${t('queueEmpty')}</p>`}`);
+  openUtility(queue,`<p>${t('orders')}: ${n} · ${t('stays')}: ${orders.length} · ${t('guestCount')}: ${orders.reduce((n,o)=>n+(o.adults||1)+(o.children||0)+(o.infants||0),0)}</p><div class="table-wrap"><table><thead><tr>${['guest','allocation','arrival','departure','status','due','action'].map(k=>`<th>${t(k)}</th>`).join('')}</tr></thead><tbody>${orders.map(o=>`<tr><td>${escape(o.guest)}</td><td>${escape(detailRoom(o)?.label||t('unassigned'))}</td><td>${o.start}</td><td>${departureDate(o)}</td><td>${t(o.status)}</td><td>${currency(folio(o).due)}</td><td><button data-open-stay="${escape(o.id)}">${t('details')}</button></td></tr>`).join('')}</tbody></table></div>${orders.length?'':`<p>${t('queueEmpty')}</p>`}`);
 }
 
 // 备忘录自动保存: two seconds after typing stops, the memo saves itself; typing focus and caret are kept.
@@ -3274,8 +4788,17 @@ $('#content').addEventListener('click',async event=>{
     },close,error);
   }
 });
-calendarInteractions=bindCalendarActions({root:$('#content'),getState:()=>state,getProperty:()=>propertyId,getPlan:()=>preview(state,propertyId),businessDate,t,can,commit,openUtility,closeUtility:()=>$('#utility-dialog').close(),openComposer:options=>composer.open(options),errorText});
+calendarInteractions=bindCalendarActions({root:$('#content'),getState:()=>state,getProperty:()=>propertyId,getPlan:range=>calendarInventory(state,propertyId,range.start,range.end,businessDate()),businessDate,t,can,commit,openUtility,closeUtility:()=>$('#utility-dialog').close(),openComposer:options=>composer.open(options),errorText});
+Object.assign(words.zh,{invalid_email:'请填写有效的邮箱地址，或留空。'});
+Object.assign(words.en,{invalid_email:'Enter a valid email address or leave the field blank.'});
+Object.assign(words.ms,{invalid_email:'Masukkan alamat e-mel yang sah atau biarkan medan ini kosong.'});
 const composer=createComposer({getState:()=>state,getProperty:()=>propertyId,getLanguage:()=>lang,businessDate,t,can,commit,currency,onSaved:()=>{},sources:channelChoices});
+$('#reservation-dialog').addEventListener('invalid',event=>{
+  if(event.target.matches('[data-field="email"]'))$('#reservation-error').textContent=t('invalid_email');
+},true);
+$('#reservation-dialog').addEventListener('input',event=>{
+  if(event.target.matches('[data-field="email"]')&&$('#reservation-error')?.textContent===t('invalid_email'))$('#reservation-error').textContent='';
+});
 communications=createCommunications({backend,getProperty:()=>propertyId,getState:()=>state,getLanguage:()=>lang,getContext:()=>view,can,t,openUtility,closeUtility:()=>$('#utility-dialog').close(),errorText});
 selfCheckinUI=createCheckinAdmin({backend,getProperty:()=>propertyId,getState:()=>state,can,t,openUtility,closeUtility:()=>$('#utility-dialog').close(),errorText,toMinor});
 $('#technical-support').onclick=()=>{if(!selfCheckinUI.leave())return;communications.openSupport();};$('#guest-messages').onclick=()=>{if(!selfCheckinUI.leave())return;communications.openMessages();};$('#help-center').onclick=()=>{if(!selfCheckinUI.leave())return;communications.openHelp();};$('#self-checkin').onclick=()=>{if(leaveDialogs())selfCheckinUI.open();};
@@ -3298,6 +4821,9 @@ Object.assign(words.zh,{boxed:'订单盒子',deletedResource:'房型/房间已�
 for(const language of Object.keys(words))Object.assign(words[language],financialWords[language]);
 for(const language of Object.keys(words))Object.assign(words[language],{dataCenter:financialWords[language].dataCenter});
 async function boot(){
+  let preferred;
+  try{preferred=window.sessionStorage.getItem(languageSlot);}catch{/* use default */}
+  selectDeskLanguage(preferred,false);
   $('#date').value=localDay(new Date().toISOString());calendarDate=calendarStartFor($('#date').value);
   // A trial signup lands here after a redirect from the plain form: the account and its
   // empty store already exist, so the login dialog just needs to say so.
@@ -3313,13 +4839,19 @@ async function boot(){
     await backend.connect();
     if(backend.shared){
       for(const language of Object.keys(words)){words[language].local=words[language].shared;words[language].footer=words[language].sharedFooter;}
+      watchDeskSession();
       if(!backend.user){showLogin();return;}
-      await refreshShared();document.body.classList.remove('auth-pending');showPropertyPicker();
+      if(!await refreshShared())return;
+      document.body.classList.remove('auth-pending');showPropertyPicker();
     }else{
       try{const saved=JSON.parse(localStorage.getItem(key));if(saved?.version===1&&Array.isArray(saved.audit)){saved.properties.forEach(p=>preview(saved,p.id));state=upgradeCatalog(saved);}}catch{}
       render();document.body.classList.remove('auth-pending');showPropertyPicker();
     }
-  }catch(e){$('#message').textContent=t('connection');document.body.classList.remove('auth-pending');}
+  }catch(e){
+    if($('#login-dialog').open)return;
+    if(backend.user){deskReadFailed=true;showReadFailure();}
+    $('#message').textContent=t('connection');document.body.classList.remove('auth-pending');
+  }
 }
 await boot();
 
@@ -3328,7 +4860,18 @@ function rateLabel(zh,en,ms){return ({zh,en,ms})[lang]||en;}
 function rateBatchForm(types,plans,standalone){
   const tr=rateLabel;
   const typeLabels=new Map(types.map(r=>[r.id,typeName(r,lang,[r.productId,r.gender].filter(Boolean).map(t).join(' · ')||r.id)]));
-  const active=plans.filter(p=>!p.archived&&p.kind==='independent'&&p.roomTypeIds.some(id=>types.some(r=>r.id===id)));
+  const active=plans.filter(p=>!p.archived&&p.kind==='independent'&&Array.isArray(p.roomTypeIds)&&p.roomTypeIds.some(id=>types.some(r=>r.id===id)));
+  // Show only unambiguous children of the selected room/plan pair. They
+  // never become inputs or independent bulk targets.
+  const readPlan=createRatePlanReader(state,propertyId);
+  const linked=new Map();
+  for(const child of plans){
+    if(child.kind!=='derived'||readPlan(child.code)!==child||!Array.isArray(child.roomTypeIds))continue;
+    const parent=readPlan(child.parentCode);
+    if(parent?.kind!=='independent'||parent.linkedConflict)continue;
+    if(!linked.has(parent.code))linked.set(parent.code,[]);
+    linked.get(parent.code).push(child);
+  }
   const targets=[];
   const tree=types.map(type=>{
     const name=typeLabels.get(type.id);
@@ -3344,12 +4887,16 @@ function rateBatchForm(types,plans,standalone){
   const unchanged=tr('不修改','Unchanged','Kekal');
   const options=(a,b)=>`<option value="">${unchanged}</option><option value="true">${a}</option><option value="false">${b}</option>`;
   const week=[1,2,3,4,5,6,7].map(n=>`<label class="rate-check"><input type="checkbox" name="weekday" value="${n}" checked>${escape(new Intl.DateTimeFormat(lang,{weekday:'short',timeZone:'UTC'}).format(new Date(Date.UTC(2027,0,3+n))))}</label>`).join('');
+  const currentLabel=tr('当前价','Current rate','Kadar semasa');
+  const adjustmentLabel=tr('调整幅度','Adjustment','Pelarasan');
+  const signs=value=>`<option value="plus" ${value==='plus'?'selected':''}>＋ ${tr('增加','Add','Tambah')}</option><option value="minus" ${value==='minus'?'selected':''}>− ${tr('减少','Subtract','Tolak')}</option>`;
   const html=`<form id="rate-bulk-form" class="rate-batch">
     <h3>${tr('批量更新','Bulk update','Kemas kini pukal')}</h3>
     <fieldset><legend>${tr('本地房型和价格计划','Room types and rate plans','Jenis bilik dan pelan kadar')}</legend>
     <div class="rate-filter"><input type="search" data-rate-search aria-label="${tr('搜索房型或计划','Find type or plan','Cari bilik atau pelan')}" placeholder="${tr('房型、计划名或编码','Room type, plan or code','Jenis, pelan atau kod')}">
     <select name="planCode" aria-label="${tr('按计划筛选','Filter plans','Tapis pelan')}">${active.length>1?`<option value="">${tr('全部计划','All plans','Semua pelan')}</option>`:''}${active.map(p=>`<option value="${escape(p.code)}">${escape(p.name)} · ${escape(p.code)}</option>`).join('')}</select></div>
     <div class="panel-head"><label class="rate-check"><input type="checkbox" data-rate-all>${tr('全选筛选结果','Select all results','Pilih semua hasil')}</label><span data-rate-count></span></div>
+    <small data-rate-hidden role="status" hidden></small>
     <div class="rate-tree">${tree||tr('暂无可更新的独立价格计划','No independent rates available','Tiada pelan bebas tersedia')}</div>
     <small>${tr('只可调整独立计划。关联的派生价会同步重算。','Only independent plans can be edited. Linked rates recalculate automatically.','Hanya pelan bebas boleh diubah. Kadar berkaitan dikira semula.')}</small></fieldset>
     <fieldset><legend>${tr('价格日期（含首尾）','Rate dates (inclusive)','Tarikh kadar (termasuk kedua-dua tarikh)')}</legend>
@@ -3357,7 +4904,9 @@ function rateBatchForm(types,plans,standalone){
     <div class="rate-week"><label class="rate-check"><input type="checkbox" data-all-weekdays checked>${tr('全部星期','Every day','Setiap hari')}</label>${week}</div></fieldset>
     <fieldset><legend>${tr('调整房价','Adjust rates','Laras kadar')}</legend>
     <div class="rate-filter"><label>${tr('调整模式','Adjustment','Pelarasan')}<select name="priceMode">${modes.map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select></label>
-    <label><span data-quick-label></span><input name="amount" type="number" step="0.01" max="1000000"></label></div>
+    <div class="rate-quick" hidden><label for="rate-quick-price" data-quick-label></label>
+    <div class="rate-entry"><select name="quickSign" aria-label="${tr('统一加减','Quick fill direction','Arah isian cepat')}" hidden>${signs('plus')}</select>
+    <input id="rate-quick-price" name="amount" type="number" step="0.01" max="1000000"></div></div></div>
     <div data-rate-values></div></fieldset>
     <fieldset><legend>${tr('销售和入住限制','Sale and stay restrictions','Jualan dan sekatan penginapan')}</legend>
     <div class="rate-limits"><label>${tr('销售','Sales','Jualan')}<select name="sale"><option value="unchanged">${unchanged}</option><option value="open">${tr('允许','Open','Buka')}</option><option value="closed">${tr('停售','Closed','Tutup')}</option></select></label>
@@ -3367,70 +4916,183 @@ function rateBatchForm(types,plans,standalone){
     <small>${tr('住宿晚数留空保留原值，填 0 清除限制。','Blank keeps existing stay limits. Enter 0 to clear.','Biarkan kosong untuk kekal. Masukkan 0 untuk padam.')}</small></fieldset>
     <div data-rate-preview aria-live="polite"></div>
     <div class="rate-final"><label class="rate-check"><input name="confirmed" type="checkbox" required disabled>${tr('已核对计划、日期、价格与限制','I checked the plans, dates, prices and limits','Saya telah menyemak pelan, tarikh, harga dan had')}</label>
-    <button class="primary" data-apply-rates disabled>${t('apply')}</button></div></form>`;
-  function bind(){
+    <div class="rate-actions">${standalone?`<button type="button" data-cancel-rates>${tr('取消','Cancel','Batal')}</button>`:''}
+    <button class="primary" data-apply-rates disabled>${t('apply')}</button></div></div></form>`;
+  function bind(onRevisionChange,onBatchSaved){
     const form=$('#rate-bulk-form'),q=sel=>form.querySelector(sel),all=sel=>[...form.querySelectorAll(sel)];
     const field=name=>form.elements.namedItem(name),confirm=field('confirmed'),submit=q('[data-apply-rates]');
     const checkboxes=all('[data-rate-target]'),visible=()=>checkboxes.filter(c=>!c.closest('[data-plan-choice]').hidden);
     const selected=()=>checkboxes.filter(c=>c.checked);
     const preview=q('[data-rate-preview]'),draft=new Map();
     const pid=propertyId,revision=state.revisions?.[pid];
-    let sending=false,confirmedPayload=null;
+    let displayedRevision=revision;
+    let sending=false,previewPayload=null,confirmedPayload=null;
     if(!standalone&&targets.length===1)checkboxes[0].checked=true;
     const checkGroup=(box,rows)=>{
       const count=rows.filter(r=>r.checked).length;
       box.disabled=!rows.length;box.checked=!!count&&count===rows.length;box.indeterminate=count>0&&count<rows.length;
     };
+    const filterKey=()=>JSON.stringify([q('[data-rate-search]').value,field('planCode').value]);
+    let shownFilter;
     function filter(){
+      shownFilter=filterKey();
       const query=q('[data-rate-search]').value.trim().toLowerCase(),code=field('planCode').value;
       for(const c of checkboxes){
         const r=targets[c.value];
         c.closest('[data-plan-choice]').hidden=!!((code&&code!==r.planCode)||![r.name,r.planName,r.planCode].join(' ').toLowerCase().includes(query));
       }
       for(const branch of all('[data-rate-branch]')){
-        const rows=visible().filter(c=>branch.contains(c));
+        const rows=[...branch.querySelectorAll('[data-plan-choice]:not([hidden]) [data-rate-target]')];
         branch.hidden=!rows.length;
         checkGroup(branch.querySelector('[data-rate-group]'),rows);
       }
       checkGroup(q('[data-rate-all]'),visible());
-      q('[data-rate-count]').textContent=tr('已选','Selected','Dipilih')+' '+selected().length+' / '+targets.length;
+      const chosen=selected(),hidden=chosen.filter(c=>c.closest('[data-plan-choice]').hidden).length;
+      q('[data-rate-count]').textContent=tr('已选','Selected','Dipilih')+' '+chosen.length+' / '+targets.length;
+      const warning=q('[data-rate-hidden]');
+      warning.hidden=!hidden;
+      warning.dataset.rateHidden=String(hidden);
+      warning.textContent=hidden?tr('仍会更新筛选范围外的已选项','Selections outside the filter will also be updated','Pilihan di luar tapisan juga akan dikemas kini')+' · '+hidden:'';
     }
     const mode=()=>field('priceMode').value;
     const unit=()=>mode()==='percent'?'%':'MYR';
     const min=()=>mode()==='fixed'?0:mode()==='percent'?-100:-1000000;
+    const quickSign=field('quickSign'),quickAmount=field('amount');
+    let editorMode=mode();
+    let lastQuickAmount=quickAmount.value,lastQuickSign=quickSign.value;
+    // Only a change to a quick-fill control should override a per-plan edit.
+    // The browser can restore these controls without dispatching input/change.
+    function syncQuick(control,normalize=true){
+      const fixed=mode()==='fixed';
+      const amountChanged=control===quickAmount||lastQuickAmount!==quickAmount.value;
+      if(!amountChanged&&(fixed||control!==quickSign&&lastQuickSign===quickSign.value))return false;
+      if(amountChanged){
+        if(!fixed&&quickAmount.value.startsWith('-'))quickSign.value='minus';
+        draft.clear();
+      }else{
+        for(const item of draft.values()){
+          item.sign=quickSign.value;
+          item.value=item.value.replace(/^-/,'');
+        }
+      }
+      if(!fixed&&normalize)quickAmount.value=quickAmount.value.replace(/^-/,'');
+      for(const row of all('[data-rate-row]')){
+        const input=row.querySelector('[data-rate-amount]');
+        const value=amountChanged?quickAmount.value:input.value;
+        input.value=fixed?value:value.replace(/^-/,'');
+        const select=row.querySelector('[data-rate-sign]');
+        if(!fixed&&select)select.value=quickSign.value;
+      }
+      lastQuickAmount=quickAmount.value;lastQuickSign=quickSign.value;
+      return true;
+    }
+    const readCell=createRateDisplayReader(state,pid);
     function populate(){
       filter();
-      q('[data-quick-label]').textContent=tr('快速填写','Quick fill','Isi cepat')+' · '+unit()+(mode()==='fixed'?'':tr('（负数减少）',' (negative reduces)',' (negatif mengurangkan)'));
+      const fixed=mode()==='fixed';
+      const chosen=selected();
+      q('.rate-quick').hidden=quickAmount.disabled=quickSign.disabled=!chosen.length;
+      q('[data-quick-label]').textContent=tr('快速填写','Quick fill','Isi cepat')+' · '+unit();
       field('amount').min=min();
-      q('[data-rate-values]').innerHTML=selected().map(c=>{
-        const r=targets[c.value],amount=draft.get(c.value)??field('amount').value;
-        return `<label class="rate-value"><span>${escape(r.name)} · ${escape(r.planName)} (${escape(r.planCode)})</span><input data-rate-amount="${c.value}" value="${escape(amount)}" type="number" step="0.01" min="${min()}" max="1000000" required><span>${unit()}</span></label>`;
+      quickSign.hidden=fixed;
+      q('[data-rate-values]').innerHTML=chosen.map(c=>{
+        const r=targets[c.value],saved=draft.get(c.value);
+        const amount=saved?.value??(fixed?quickAmount.value:quickAmount.value.replace(/^-/,''));
+        const sign=saved?.sign??quickSign.value;
+        const name=escape(r.name)+' · '+escape(r.planName)+' ('+escape(r.planCode)+')';
+        const inputId='rate-value-'+c.value;
+        const children=(linked.get(r.planCode)||[]).filter(p=>p.roomTypeIds.includes(r.roomTypeId));
+        const derived=children.map(p=>`<small data-rate-linked>${tr('派生计划','Derived rate','Kadar terbitan')} · ${escape(p.name)} (${escape(p.code)})</small>`).join('');
+        return `<div class="rate-value" data-rate-row="${c.value}">
+          <div class="rate-plan-label">${name}${derived}</div>
+          <div class="rate-current"><small>${currentLabel}</small><div data-rate-current>—</div></div>
+          <div><label for="${inputId}">${fixed?tr('新价格','New rate','Kadar baharu'):adjustmentLabel} · ${unit()}</label>
+          <div class="rate-entry">${fixed?'':`<select data-rate-sign aria-label="${name} · ${adjustmentLabel}">${signs(sign)}</select>`}
+          <input id="${inputId}" data-rate-amount="${c.value}" value="${escape(amount)}" type="number" step="0.01" min="${min()}" max="1000000" required></div></div>
+        </div>`;
       }).join('');
     }
+    // Use exactly the same calendar dates as the command, even before
+    // a proposed amount exists. A default is informational for delta mode.
+    const mealWarning=tr('含餐项目已停用或缺失，当前不可预订','Not bookable because an included meal is inactive or missing','Tidak boleh ditempah kerana hidangan tidak aktif atau tiada');
+    function currentRates(days){
+      const boxes=all('[data-rate-current]');
+      const usable=days.length&&boxes.length<=100&&days.length*boxes.length<=10000;
+      for(const box of boxes){
+        if(!usable){
+          box.textContent='—';
+          for(const key of ['days','missing','defaults','conflicts','invalid','closed','mealUnavailable','policyUnavailable'])delete box.dataset[key];
+          continue;
+        }
+        const {roomTypeId,planCode}=targets[box.closest('[data-rate-row]').dataset.rateRow];
+        let minPrice=Infinity,maxPrice=-Infinity,defaults=0,missing=0,conflicts=0,closed=0,invalid=0,firstConflict,firstInvalid,mealUnavailable=0,policyUnavailable=0;
+        for(const day of days){
+          const cell=readCell(planCode,roomTypeId,day);
+          if(cell.status==='conflict'){conflicts++;firstConflict??=day;continue;}
+          if(cell.reason==='rate_meal_unavailable')mealUnavailable++;
+          if(cell.reason==='policy_input'){
+            policyUnavailable++;
+            if(cell.recordedClosed)closed++;
+            continue;
+          }
+          if(cell.status==='invalid'){invalid++;firstInvalid??=day;continue;}
+          if(cell.status==='missing'){missing++;continue;}
+          if(cell.status==='default')defaults++;
+          if(cell.sale==='closed')closed++;
+          const {amount}=cell;
+          minPrice=Math.min(minPrice,amount);maxPrice=Math.max(maxPrice,amount);
+        }
+        const dates=days.length;
+        Object.assign(box.dataset,{days:dates,missing,defaults,conflicts,invalid,closed,mealUnavailable,policyUnavailable});
+        const price=maxPrice===-Infinity?'—':currency(minPrice)+(minPrice===maxPrice?'':' – '+currency(maxPrice));
+        const info=[dates+' '+tr('天','days','hari')];
+        if(defaults)info.push(tr('默认','Default','Lalai')+' '+defaults);
+        if(missing)info.push(tr('未设价','Missing','Tiada kadar')+' '+missing);
+        if(closed)info.push(tr('停售','Closed','Ditutup')+' '+closed);
+        if(conflicts)info.push(t('dailyConflict')+' '+conflicts+' ('+firstConflict+')');
+        if(invalid)info.push(tr('房价或限制异常','Invalid rate or limits','Kadar atau had tidak sah')+' '+invalid+' ('+firstInvalid+')');
+        if(mealUnavailable)info.push(mealWarning+' ('+mealUnavailable+')');
+        if(policyUnavailable)info.push(ratePolicyWarning(lang)+' ('+policyUnavailable+')');
+        box.innerHTML='<strong>'+escape(price)+'</strong><small>'+escape(info.join(' · '))+'</small>';
+      }
+    }
     const fail=msg=>{throw Error(msg);};
-    function collect(){
+    function collect(showCurrent=false){
       if(!can('rates_bulk_update')||pid!==propertyId)fail('forbidden');
+      if(filterKey()!==shownFilter){filter();fail('no_selection');}
       if(state.revisions?.[pid]!==revision)fail('stale_revision');
-      if(!selected().length)fail('no_selection');
+      const selectedTargets=selected(),amountInputs=all('[data-rate-amount]');
+      if(!selectedTargets.length)fail('no_selection');
+      // A restored form can change the selected plans without an input event.
+      // Check the target identities even when the selection count is identical.
+      if(amountInputs.length!==selectedTargets.length||amountInputs.some((box,i)=>box.dataset.rateAmount!==selectedTargets[i].value)){
+        populate();fail('no_selection');
+      }
       const fd=new FormData(form),endings=fd.getAll('extraTo');
       const ranges=[{from:fd.get('from'),to:fd.get('to')},...fd.getAll('extraFrom').map((from,i)=>({from,to:endings[i]}))];
       const weekdays=fd.getAll('weekday').map(Number);
       const days=rateDates(ranges,weekdays);
       if(!days.length)fail('empty_days');
+      if(days.length>730||selectedTargets.length>100||days.length*selectedTargets.length>10000)fail('rate_input');
+      if(showCurrent)currentRates(days);
       const command={type:'rates_bulk_update',ranges,weekdays,priceMode:mode(),sale:fd.get('sale')};
+      if(!quickAmount.validity.valid)fail('amountError');
       for(const key of ['minStay','maxStay'])if(fd.get(key)!=='')command[key]=Number(fd.get(key));
       for(const key of ['cta','ctd'])if(fd.get(key)!=='')command[key]=fd.get(key)==='true';
       if(command.minStay&&command.maxStay&&command.minStay>command.maxStay)fail('bad_limits');
-      command.targets=all('[data-rate-amount]').map(input=>{
+      command.targets=amountInputs.map(input=>{
         const {roomTypeId,planCode}=targets[input.dataset.rateAmount],v=input.value;
         if(!v||!input.validity.valid)fail('amountError');
-        return {planCode,roomTypeId,amount:(v.startsWith('-')?-1:1)*toMinor(v.replace(/^[-+]/,''))};
+        const sign=input.closest('[data-rate-row]').querySelector('[data-rate-sign]')?.value;
+        if(mode()!=='fixed'&&(!['plus','minus'].includes(sign)||v.startsWith('-')&&sign!=='minus'))fail('amountError');
+        return {planCode,roomTypeId,amount:(sign==='minus'?-1:1)*toMinor(v.replace(/^[-+]/,''))};
       });
-      if(command.targets.length!==selected().length)fail('no_selection');
       return {command,days};
     }
     function message(err){
       const messages={
+        policy_input:tr('所选或关联计划的取消政策异常，无法开售。请先核对取消政策。','Cannot open sales. Check the cancellation policy of the selected and linked plans.','Jualan tidak boleh dibuka. Semak polisi pembatalan pelan yang dipilih dan pelan berkaitan.'),
+        rate_meal_unavailable:tr('所选或关联计划包含已停用或缺失的餐项，无法开售。请核对含餐设置。','Cannot open sales. Check the inactive or missing meal in a selected or linked plan.','Jualan tidak boleh dibuka. Semak hidangan yang tidak aktif atau tiada dalam pelan terpilih atau berkaitan.'),
         no_selection:tr('请选择房型和独立计划。','Select room types and independent plans.','Pilih jenis bilik dan pelan bebas.'),
         rate_dates:tr('请填写有效的起止日期并选择星期。最多 20 段，合计最多 730 个价格日。','Check dates and weekdays. Up to 20 ranges and 730 rate dates.','Semak tarikh dan hari. Maksimum 20 julat dan 730 tarikh.'),
         empty_days:tr('所选区间没有符合星期条件的日期。','No dates match the weekdays.','Tiada tarikh sepadan dengan hari.'),
@@ -3442,24 +5104,68 @@ function rateBatchForm(types,plans,standalone){
       };
       return messages[err.message]||errorText(err);
     }
+    // Show the same changed fields as the saved rate history. A missing
+    // price must never be presented as proof that the room used to be open.
+    const ruleNames={
+      sale:tr('销售','Sales','Jualan'),minStay:tr('最短','Min','Min'),maxStay:tr('最长','Max','Maks'),
+      cta:'CTA',ctd:'CTD'
+    };
+    const ruleKeys=Object.keys(ruleNames);
+    const ruleValue=(key,value)=>{
+      if(key==='sale')return ['open','closed'].includes(value)?t(value):'—';
+      if(key==='cta'||key==='ctd')return value===true?'×':value===false?'✓':'—';
+      return value===0?tr('不限','No limit','Tiada had'):Number.isInteger(value)&&value>0&&value<=366?String(value):'—';
+    };
+    const changedRules=(before,after,previous)=>{
+      const prior=previous.status==='dated'||previous.status==='default'?previous:rateHistoryDisplayTerms(before);
+      return ruleKeys.filter(k=>rateItemChanged(before,after,k)).map(k=>{
+        const from=prior?.[k];
+        return `<small data-rate-rule="${k}">${ruleNames[k]} ${escape(ruleValue(k,from))} → ${escape(ruleValue(k,after[k]))}</small>`;
+      }).join('');
+    };
     function refresh(){
-      confirm.checked=false;confirm.disabled=true;submit.disabled=true;confirmedPayload=null;
+      confirm.checked=false;confirm.disabled=true;submit.disabled=true;previewPayload=null;confirmedPayload=null;
+      // A conflict refreshes the desk behind this dialog. Refresh only the
+      // reference tables here. The draft remains tied to its original revision.
+      if(pid===propertyId&&form.isConnected&&$('#utility-dialog').open&&displayedRevision!==state.revisions?.[pid]){
+        displayedRevision=state.revisions?.[pid];
+        onRevisionChange?.();
+      }
+      // A restored select may change without input/change. Never interpret a
+      // prior percentage as a price, even after the user checks the box again.
+      if(editorMode!==mode()){
+        editorMode=mode();
+        draft.clear();quickAmount.value='';quickSign.value='plus';
+        populate();
+      }
+      syncQuick();
       delete preview.dataset.days;
       checkGroup(q('[data-all-weekdays]'),all('[name=weekday]'));
       q('[data-add-rate-range]').disabled=all('[name=extraFrom]').length>=19;
       try{
-        const {command,days}=collect();
+        currentRates([]);
+        const {command,days}=collect(true);
         const rows=previewRateBatch(state,{...command,propertyId:pid});
         const children=rows.filter(r=>r.priceMode==='derived').length;
         const label=(r)=>escape(typeLabels.get(r.roomTypeId)||r.roomTypeId)+' · '+escape(r.planCode);
-        const summary=tr('价格日（去重）','Distinct dates','Tarikh unik')+' '+days.length+' · '+tr('直接更新','Direct','Langsung')+' '+(rows.length-children)+' · '+tr('派生','Linked','Terbitan')+' '+children;
+        const limitCount=rows.filter(row=>ruleKeys.some(k=>rateItemChanged(row.before,row.after,k))).length;
+        const summary=tr('价格日（去重）','Distinct dates','Tarikh unik')+' '+days.length+' · '+tr('直接更新','Direct','Langsung')+' '+(rows.length-children)+' · '+tr('派生','Linked','Terbitan')+' '+children+
+          ' · <span data-rate-limit-count="'+limitCount+'">'+tr('销售或限制变化','Sales or limits changed','Jualan atau had berubah')+' '+limitCount+'</span>';
         preview.dataset.days=String(days.length);
+        const hiddenMessage=q('[data-rate-hidden]').textContent;
         const pageSize=50,pageCount=Math.ceil(rows.length/pageSize);
         const draw=page=>{
-          preview.innerHTML=`<b>${summary}</b><div class="table-wrap"><table><thead><tr><th>${tr('计划 / 房型','Plan / type','Pelan / jenis')}</th><th>${tr('价格日期','Rate date','Tarikh kadar')}</th><th>${tr('当前价','Current','Semasa')}</th><th>${tr('新价格','New rate','Harga baru')}</th><th>${tr('销售与限制','Sales and limits','Jualan dan had')}</th></tr></thead><tbody>${rows.slice(page*pageSize,(page+1)*pageSize).map(({before,after:a,priceMode})=>{
-          const p=active.find(p=>p.code===a.planCode),fallback=planDefaultAmount(p,a.date);
-          const original=before?currency(before.amount):fallback!==null?currency(fallback)+' '+tr('默认','Default','Lalai'):'—';
-          return `<tr><td>${label(a)}${priceMode==='derived'?' · '+tr('派生','Linked','Terbitan'):''}</td><td>${a.date}</td><td>${escape(original)}</td><td>${escape(currency(a.amount))}</td><td>${escape(t(a.sale))} · ${a.minStay||'—'}/${a.maxStay||'—'} · CTA ${a.cta?'×':'✓'} · CTD ${a.ctd?'×':'✓'}</td></tr>`;
+          const columns=[tr('计划 / 房型','Plan / type','Pelan / jenis'),tr('价格日期','Rate date','Tarikh kadar'),
+            tr('当前价','Current','Semasa'),tr('新价格','New rate','Harga baru'),tr('销售与限制','Sales and limits','Jualan dan had')].map(escape);
+          preview.innerHTML=`<b>${summary}</b>${hiddenMessage?'<small data-rate-preview-hidden>'+escape(hiddenMessage)+'</small>':''}<div class="table-wrap"><table><thead><tr>${columns.map(label=>'<th scope="col">'+label+'</th>').join('')}</tr></thead><tbody>${rows.slice(page*pageSize,(page+1)*pageSize).map(({before,after:a,priceMode,defaultBefore})=>{
+          const previous=readCell(a.planCode,a.roomTypeId,a.date);
+          const blocked=previous.reason==='rate_meal_unavailable'?mealWarning:previous.reason==='policy_input'?ratePolicyWarning(lang):'';
+          const original=previous.status==='invalid'&&!blocked?t('dailyConflict'):before?currency(before.amount):Number.isSafeInteger(defaultBefore)?currency(defaultBefore)+' '+tr('默认价','Default rate','Kadar lalai'):'—';
+          const availability=blocked?`${a.sale==='closed'?escape(t('closed'))+' · ':''}<strong data-rate-unbookable>${escape(blocked)}</strong>`:escape(t(a.sale));
+          const planName=label(a)+(priceMode==='derived'?' · '+tr('派生','Linked','Terbitan'):'');
+          const limits=`${availability} · ${a.minStay||'—'}/${a.maxStay||'—'} · CTA ${a.cta?'×':'✓'} · CTD ${a.ctd?'×':'✓'}${changedRules(before,a,previous)}`;
+          return '<tr>'+[planName,escape(a.date),escape(original),escape(currency(a.amount)),limits]
+            .map((value,i)=>`<td data-rate-preview-label="${columns[i]}">${value}</td>`).join('')+'</tr>';
         }).join('')}</tbody></table></div>`;
           if(pageCount<=1)return;
           const pages=document.createElement('div');
@@ -3475,33 +5181,54 @@ function rateBatchForm(types,plans,standalone){
           preview.append(pages);
         };
         draw(0);
+        previewPayload=JSON.stringify(command);
         confirm.disabled=false;
       }catch(err){preview.textContent=message(err);}
     }
     function changed(e){
+      if(sending)return;
       const el=e.target;
+      if(editorMode!==mode()){refresh();return;}
       if(el===confirm){
         submit.disabled=true;confirmedPayload=null;
         if(confirm.checked&&!confirm.disabled&&!sending){
-          try{confirmedPayload=JSON.stringify(collect().command);submit.disabled=false;}catch{refresh();}
+          try{
+            if(syncQuick()||JSON.stringify(collect().command)!==previewPayload){refresh();return;}
+            confirmedPayload=previewPayload;submit.disabled=false;
+          }catch{refresh();}
         }
         return;
       }
-      if(el.matches('[data-rate-search],[name=planCode]')){filter();return;}
+      if(el.matches('[data-rate-search],[name=planCode]')){
+        if(filterKey()!==shownFilter){filter();refresh();}
+        return;
+      }
       if(el.matches('[data-all-weekdays]'))for(const box of all('[name=weekday]'))box.checked=el.checked;
       if(el.matches('[data-rate-group],[data-rate-all]')){
         const branch=el.closest('[data-rate-branch]');
         for(const box of visible())if(!branch||branch.contains(box))box.checked=el.checked;
       }
-      if(el.matches('[data-rate-amount]'))draft.set(el.dataset.rateAmount,el.value);
-      if(el.matches('[name=priceMode]')){draft.clear();field('amount').value='';}
-      if(el.matches('[name=amount]')){draft.clear();for(const input of all('[data-rate-amount]'))input.value=el.value;}
-      if(el.matches('[data-rate-target],[data-rate-group],[data-rate-all],[name=priceMode]'))populate();
+      if(el===quickAmount||el===quickSign)syncQuick(el,e.type==='change'||el===quickSign);
+      if(el.matches('[data-rate-amount],[data-rate-sign]')){
+        const row=el.closest('[data-rate-row]'),input=row.querySelector('[data-rate-amount]'),sign=row.querySelector('[data-rate-sign]');
+        if(el===sign)input.value=input.value.replace(/^-/,'');
+        else if(sign&&input.value.startsWith('-')){
+          sign.value='minus';
+          if(e.type==='change')input.value=input.value.slice(1);
+        }
+        draft.set(input.dataset.rateAmount,{value:input.value,sign:sign?.value});
+      }
+      if(el.matches('[data-rate-target],[data-rate-group],[data-rate-all]'))populate();
       refresh();
     }
     form.oninput=changed;
-    form.onchange=e=>{if(e.target.matches('select,input[type=checkbox],input[type=date]'))changed(e);};
+    form.onchange=e=>{if(e.target.matches('select,input[type=checkbox],input[type=date],input[type=number],[data-rate-search]'))changed(e);};
     form.onclick=e=>{
+      if(sending){e.preventDefault();return;}
+      if(standalone&&e.target.closest('[data-cancel-rates]')){
+        $('#utility-dialog').close();
+        return;
+      }
       if(e.target.closest('[data-add-rate-range]')){
         if(all('[name=extraFrom]').length>=19)return;
         q('#extra-rate-ranges').insertAdjacentHTML('beforeend',range(1));refresh();
@@ -3509,20 +5236,54 @@ function rateBatchForm(types,plans,standalone){
       if(e.target.closest('[data-remove-rate-range]')){e.target.closest('.rate-date-pair').remove();refresh();}
     };
     form.onkeydown=e=>{if(e.key==='Enter'&&e.target.matches('input'))e.preventDefault();};
+    async function sendReviewedBatch(command){
+      const dialog=$('#utility-dialog'),label=submit.textContent;
+      // The embedded plan form and the close button share the same dialog.
+      // Never let an edit made after submission masquerade as a saved value.
+      const enabled=[...dialog.querySelectorAll('input:enabled,select:enabled,button:enabled,textarea:enabled')];
+      const stopClose=event=>{if(form.isConnected)event.preventDefault();};
+      sending=true;
+      dialog.addEventListener('cancel',stopClose);
+      form.setAttribute('aria-busy','true');
+      for(const control of enabled)control.disabled=true;
+      submit.textContent=tr('正在保存…','Saving…','Sedang menyimpan…');
+      try{await commit(command);}
+      finally{
+        dialog.removeEventListener('cancel',stopClose);
+        for(const control of enabled)control.disabled=false;
+        form.removeAttribute('aria-busy');
+        submit.textContent=label;
+        submit.disabled=true;
+        sending=false;
+      }
+    }
     form.onsubmit=async e=>{
-      e.preventDefault();if(sending||!confirm.checked||submit.disabled)return;
+      e.preventDefault();
+      if(sending||!confirm.checked||submit.disabled||!form.isConnected||!$('#utility-dialog').open||pid!==propertyId)return;
       try{
+        if(editorMode!==mode()||syncQuick()){refresh();return;}
         const {command}=collect();
         if(JSON.stringify(command)!==confirmedPayload){refresh();return;}
-        sending=true;submit.disabled=true;
-        await commit(command);
-        if($('#rate-bulk-form')===form){
+        await sendReviewedBatch(command);
+        if($('#rate-bulk-form')===form&&$('#utility-dialog').open&&pid===propertyId){
           if(standalone)$('#utility-dialog').close();
-          else openRates();
+          else onBatchSaved(form);
         }
-      }catch(err){if(form.isConnected){refresh();preview.textContent=message(err);}}
-      finally{sending=false;}
+      }catch(err){
+        if(form.isConnected&&$('#utility-dialog').open){
+          refresh();
+          const reason=document.createElement('p');
+          reason.className='error';reason.setAttribute('role','alert');reason.textContent=message(err);
+          // A stale revision invalidates the preview with the very same message.
+          if(preview.textContent===reason.textContent)preview.replaceChildren(reason);
+          else preview.prepend(reason);
+        }else if(backend.user&&pid===propertyId)$('#message').textContent=errorText(err);
+      }
     };
+    openRateReviews.set(form,()=>{
+      // An in-flight command handles its own success or conflict after unlocking.
+      if(!sending&&pid===propertyId&&$('#utility-dialog').open&&displayedRevision!==state.revisions?.[pid])refresh();
+    });
     populate();refresh();
   }
   return {html,bind};
@@ -3533,29 +5294,135 @@ function openRateBatch(){
   openUtility('rateManagement',batch.html);
   batch.bind();
 }
+// Capture display state before detaching the table. The refreshed grid always
+// supplies its own prices, availability and restrictions, never an old preview.
+function rateGridCellKey(cell){
+ const {ratePlan,rateType}=cell.closest('[data-rate-plan]').dataset;
+ return JSON.stringify([ratePlan,rateType,cell.dataset.rateCell]);
+}
+function readRateGrid(root){
+ const grid=root.querySelector('.rate-calendar');
+ if(!grid)return null;
+ const {scrollLeft,scrollTop}=grid.querySelector('.table-wrap');
+ const controls=[];
+ for(const selector of ['[data-rate-type-filter]','[data-rate-plan-search]','[data-rate-view]','[data-rate-multi]']){
+   const input=grid.querySelector(selector);
+   if(input)controls.push([selector,input.type==='checkbox'?input.checked:input.value]);
+ }
+ const selected=new Set([...grid.querySelectorAll('[data-rate-cell][data-selected]')].map(rateGridCellKey));
+ return {propertyId,start:grid.querySelector('thead th + th').textContent,controls,selected,scrollLeft,scrollTop};
+}
+function restoreRateGrid(root,saved){
+ if(!saved||saved.propertyId!==propertyId)return;
+ const grid=root.querySelector('.rate-calendar');
+ // The two calendars both show a fixed 14-night window, even with no plans.
+ if(!grid||grid.querySelector('thead th + th').textContent!==saved.start)return;
+ for(const [selector,value] of saved.controls){
+   const target=grid.querySelector(selector);
+   if(!target)continue;
+   if(target.type==='checkbox')target.checked=value;
+   else if(!target.options||[...target.options].some(o=>o.value===value))target.value=value;
+   handleRateCalendarChange({target});
+ }
+ if(saved.selected.size)for(const cell of grid.querySelectorAll('[data-rate-cell]')){
+   if(!saved.selected.has(rateGridCellKey(cell)))continue;
+   const target=cell.querySelector('[data-rate-select]');
+   target.checked=true;
+   handleRateCalendarChange({target});
+ }
+ const wrap=grid.querySelector('.table-wrap');
+ wrap.scrollLeft=saved.scrollLeft;
+ wrap.scrollTop=saved.scrollTop;
+}
+function renderRateReferences(root){
+ const prior=readRateGrid(root);
+ const scope=reportScope(state,propertyId,t);
+ root.replaceChildren();
+ root.insertAdjacentHTML('beforeend','<h3>'+rateLabel('14天房价日历','14-day rate calendar','Kalendar kadar 14 hari')+'</h3>'+propertyRateCalendar(ratePageDates.get(propertyId)||businessDate()));
+ const changes=(state.rateChanges||[]).filter(r=>rateChangeInProperty(r,propertyId)).slice(-100).reverse();
+ root.insertAdjacentHTML('beforeend','<h3>'+rateLabel('最近100条价格变更','Latest 100 rate changes','100 perubahan kadar terkini')+'</h3><div class="table-wrap"><table><thead><tr>'+[rateLabel('价格日期','Rate date','Tarikh kadar'),rateLabel('计划 / 房型','Plan / room type','Pelan / jenis bilik'),rateLabel('原值','Before','Sebelum'),rateLabel('新值','After','Selepas'),rateLabel('操作人 / 时间 / 批次','Actor / time / batch','Pelaku / masa / kelompok')].map(h=>'<th>'+escape(h)+'</th>').join('')+'</tr></thead><tbody>'+changes.map(r=>'<tr><td>'+escape(rateHistoryField('date',r.after.date))+'</td><td>'+escape(r.after.planCode)+' / '+escape(reportCell({kind:'rateHistory'},'roomTypeId',r.after.roomTypeId,scope,lang))+'</td><td>'+escape(rateHistoryField('before',rateHistoryBefore(r)))+'</td><td>'+escape(rateHistoryField('after',r.after))+'</td><td>'+escape(r.actor||'—')+'<small>'+escape(rateHistoryField('at',r.at))+'</small><small>'+escape(rateHistoryField('batchId',r.batchId))+'</small></td></tr>').join('')+'</tbody></table></div>');
+ restoreRateGrid(root,prior);
+}
+function bindRateArchive(archive){
+ const {planCode,confirmed}=archive.elements;
+ let confirmedCode=null;
+ const clearConfirmation=()=>{confirmed.checked=false;confirmedCode=null;};
+ for(const event of ['input','change'])planCode.addEventListener(event,clearConfirmation);
+ confirmed.addEventListener('change',()=>{confirmedCode=confirmed.checked?planCode.value:null;});
+ const advanceArchive=bindPlanWrite(archive,()=>{
+   // Restoring a select or checkbox may bypass both input and change.
+   if(!confirmedCode||confirmedCode!==planCode.value){
+     clearConfirmation();
+     throw Error('plan_selection_changed');
+   }
+   return {type:'rate_plan_archive',planCode:confirmedCode};
+ },openRates);
+ return ()=>{clearConfirmation();advanceArchive();};
+}
+function bindRateCreation(form){
+ const readPolicy=bindRatePolicy(form);
+ const parent=form.elements.parentCode;
+ let chosenParent='';
+ for(const event of ['input','change'])parent.addEventListener(event,()=>{chosenParent=parent.value;});
+ return bindPlanWrite(form,()=>{
+   // The displayed cancellation policy belongs to the chosen parent. Do not
+   // silently substitute another plan or fall back to an independent price.
+   if(parent.selectedIndex<0||chosenParent!==parent.value){
+     parent.selectedIndex=-1;
+     parent.dispatchEvent(new window.Event('change',{bubbles:true}));
+     throw Error('plan_selection_changed');
+   }
+   const v=Object.fromEntries(new FormData(form)),cancellationPolicy=readPolicy();
+   return {type:'rate_plan_save',code:v.code,name:v.name,roomTypeIds:[v.roomTypeId],...(cancellationPolicy?{cancellationPolicy}:{}),
+     ...(v.parentCode?{parentCode:v.parentCode,adjustmentMode:v.adjustmentMode,adjustment:(v.adjustment.startsWith('-')?-1:1)*toMinor(v.adjustment.replace(/^[-+]/,''))}:{})};
+ },openRates);
+}
 function openRates(){
  const types=state.roomTypes.filter(r=>r.propertyId===propertyId&&!r.archived),plans=(state.ratePlans||[]).filter(r=>r.propertyId===propertyId);
- const typeOptions=types.map(r=>'<option value="'+escape(r.id)+'">'+escape(typeName(r,lang,r.id))+'</option>').join('');
- const batch=rateBatchForm(types,plans,false);
- openUtility('rateManagement','<h3>'+rateLabel('价格计划列表','Rate plans','Senarai pelan')+'</h3><div class="table-wrap"><table><tbody>'+plans.map(p=>'<tr><td>'+escape(p.code)+'</td><td>'+escape(p.name)+'</td><td>'+escape(p.kind==='derived'?rateLabel('派生','Derived','Terbitan'):rateLabel('独立','Independent','Bebas'))+'</td><td>'+escape(p.parentCode||'—')+'</td><td>'+escape(p.archived?rateLabel('已归档','Archived','Diarkib'):rateLabel('启用','Active','Aktif'))+'</td></tr>').join('')+'</tbody></table></div><form id="rate-archive-form"><label>'+rateLabel('归档计划','Archive plan','Arkib pelan')+'<select name="planCode">'+plans.filter(p=>!p.archived&&!p.partialScope).map(p=>'<option value="'+escape(p.code)+'">'+escape(p.name)+'</option>').join('')+'</select></label><label><input name="confirmed" type="checkbox" required>'+rateLabel('确认归档；保留历史及已有订单','Confirm archive; history and booked orders remain','Sahkan arkib; sejarah dan tempahan dikekalkan')+'</label><button '+(can('rate_plan_archive')?'':'disabled')+'>'+rateLabel('归档','Archive','Arkib')+'</button></form><form id="rate-plan-form"><h3>'+rateLabel('新增价格计划','New rate plan','Pelan kadar baharu')+'</h3><label>'+rateLabel('编码（字母数字，最多8位）','Code (alphanumeric, max 8)','Kod (maksimum 8)')+'<input name="code" required pattern="[A-Za-z0-9]{1,8}" maxlength="8"></label><label>'+rateLabel('名称','Name','Nama')+'<input name="name" required maxlength="100"></label><label>'+rateLabel('房型','Room type','Jenis bilik')+'<select name="roomTypeId">'+typeOptions+'</select></label><label>'+rateLabel('独立父计划（空白为独立价）','Independent parent (blank creates independent plan)','Pelan induk (kosong untuk bebas)')+'<select name="parentCode"><option value="">—</option>'+plans.filter(p=>p.kind==="independent"&&!p.archived).map(p=>'<option value="'+escape(p.code)+'">'+escape(p.name)+'</option>').join('')+'</select></label><label>'+rateLabel('派生规则','Derivation rule','Peraturan terbitan')+'<select name="adjustmentMode"><option value="delta">MYR</option><option value="percent">%</option></select></label><label>'+rateLabel('加减值（负数减少）','Adjustment (negative reduces)','Pelarasan (negatif kurang)')+'<input name="adjustment" type="number" step="0.01" value="0" required></label><label>'+rateLabel('取消政策','Cancellation policy','Polisi pembatalan')+'<select name="policyKind"><option value="inherit">'+rateLabel('沿用父政策／人工核定','Inherit parent / manual','Ikut induk / manual')+'</option><option value="free">'+rateLabel('免费取消','Free cancellation','Pembatalan percuma')+'</option><option value="nonrefundable">'+rateLabel('不可退款','Non-refundable','Tidak boleh dipulangkan')+'</option><option value="partial">'+rateLabel('部分退款','Partially refundable','Sebahagian boleh dipulangkan')+'</option><option value="flexible">'+rateLabel('灵活取消','Flexible cancellation','Pembatalan fleksibel')+'</option></select></label><label>'+rateLabel('罚金百分比','Penalty percentage','Peratus penalti')+'<input name="policyPercent" type="number" min="0" max="100" step="0.01" value="0"></label><label>'+rateLabel('免费截止：入住前天数','Free deadline: days before arrival','Tarikh akhir percuma: hari sebelum tiba')+'<input name="policyDays" type="number" min="0" max="730" step="1" value="0"></label><label>'+rateLabel('截止时刻（马来西亚）','Deadline time (Malaysia)','Masa akhir (Malaysia)')+'<input name="policyTime" type="time" value="15:00"></label><label>'+rateLabel('灵活罚金基数','Flexible penalty basis','Asas penalti fleksibel')+'<select name="policyBasis"><option value="total">'+rateLabel('总房费','Total room fees','Jumlah caj bilik')+'</option><option value="firstNight">'+rateLabel('首晚房费','First night','Malam pertama')+'</option></select></label><button '+(can('rate_plan_save')?'':'disabled')+'>'+rateLabel('创建计划','Create plan','Cipta pelan')+'</button></form>'+batch.html);
+ const typeOptions=types.map(r=>'<option value="'+escape(r.id)+'">'+escape(typeName(r,lang,[r.productId,r.gender].filter(Boolean).map(t).join(' · ')||r.id))+'</option>').join('');
+ const batch=can('rates_bulk_update')?rateBatchForm(types,plans,false):null;
+ const planByCode=createRatePlanReader(state,propertyId);
+ const planChoice=p=>'<option value="'+escape(p.code)+'">'+escape(p.name)+' · '+escape(p.code)+'</option>';
+ const list='<h3>'+rateLabel('价格计划列表','Rate plans','Senarai pelan')+'</h3><div class="table-wrap"><table><tbody>'+plans.map(p=>'<tr><td>'+escape(p.code)+'</td><td>'+escape(p.name)+'</td><td>'+escape(p.kind==='derived'?rateLabel('派生','Derived','Terbitan'):rateLabel('独立','Independent','Bebas'))+'</td><td>'+escape(p.parentCode||'—')+'</td><td>'+escape(planReviewNotice(p,planByCode)||(p.archived?rateLabel('已归档','Archived','Diarkib'):rateLabel('启用','Active','Aktif')))+'</td></tr>').join('')+'</tbody></table></div>';
+ const archiveHtml=can('rate_plan_archive')?'<form id="rate-archive-form"><label>'+rateLabel('归档计划','Archive plan','Arkib pelan')+'<select name="planCode" required>'+plans.filter(p=>planByCode(p.code)===p&&!p.partialScope).map(planChoice).join('')+'</select></label><label><input name="confirmed" type="checkbox" required>'+rateLabel('确认归档；保留历史及已有订单','Confirm archive; history and booked orders remain','Sahkan arkib; sejarah dan tempahan dikekalkan')+'</label><button>'+rateLabel('归档','Archive','Arkib')+'</button></form>':'';
+ const createHtml=can('rate_plan_save')?'<form id="rate-plan-form"><h3>'+rateLabel('新增价格计划','New rate plan','Pelan kadar baharu')+'</h3><label>'+rateLabel('编码（字母数字，最多8位）','Code (alphanumeric, max 8)','Kod (maksimum 8)')+'<input name="code" required pattern="[A-Za-z0-9]{1,8}" maxlength="8"></label><label>'+rateLabel('名称','Name','Nama')+'<input name="name" required maxlength="100"></label><label>'+rateLabel('房型','Room type','Jenis bilik')+'<select name="roomTypeId">'+typeOptions+'</select></label><label>'+rateLabel('独立父计划（空白为独立价）','Independent parent (blank creates independent plan)','Pelan induk (kosong untuk bebas)')+'<select name="parentCode"><option value="">—</option>'+plans.filter(p=>p.kind==="independent"&&planByCode(p.code)===p&&Array.isArray(p.roomTypeIds)&&p.roomTypeIds.length).map(planChoice).join('')+'</select></label><label>'+rateLabel('派生规则','Derivation rule','Peraturan terbitan')+'<select name="adjustmentMode"><option value="delta">MYR</option><option value="percent">%</option></select></label><label>'+rateLabel('加减值（负数减少）','Adjustment (negative reduces)','Pelarasan (negatif kurang)')+'<input name="adjustment" type="number" step="0.01" value="0" required></label>'+ratePolicyFields()+'<button>'+rateLabel('创建计划','Create plan','Cipta pelan')+'</button></form>':'';
+ openUtility('rateManagement',list+archiveHtml+createHtml+(batch?.html||''));
 
- $('#utility-body').insertAdjacentHTML('beforeend','<h3>'+rateLabel('14天房价日历','14-day rate calendar','Kalendar kadar 14 hari')+'</h3><p>'+rateLabel('—表示未设价；0/0表示未设最短/最长限制；CTA/CTD的×表示禁止抵达/离店。停售不等于库存售罄。','— means no price; 0/0 means no min/max restriction; CTA/CTD × prohibits arrival/departure. Closed sales do not mean sold out.','— bermakna tiada harga; 0/0 tiada had min/maks; CTA/CTD × melarang tiba/berlepas. Tutup jualan bukan habis bilik.')+'</p>'+rateCalendar(state,{propertyId,lang,start:ratePageDates.get(propertyId)||businessDate(),currency,t,availability:(id,day)=>rateAvailability(state,propertyId,id,day,businessDate())}));
- const changes=(state.rateChanges||[]).filter(r=>r.propertyId===propertyId).slice(-100).reverse();
- $('#utility-body').insertAdjacentHTML('beforeend','<h3>'+rateLabel('最近100条价格变更','Latest 100 rate changes','100 perubahan kadar terkini')+'</h3><div class="table-wrap"><table><thead><tr>'+[rateLabel('价格日期','Rate date','Tarikh kadar'),rateLabel('计划 / 房型','Plan / room type','Pelan / jenis bilik'),rateLabel('原值','Before','Sebelum'),rateLabel('新值','After','Selepas'),rateLabel('操作人 / 时间 / 批次','Actor / time / batch','Pelaku / masa / kelompok')].map(h=>'<th>'+escape(h)+'</th>').join('')+'</tr></thead><tbody>'+changes.map(r=>'<tr><td>'+escape(r.after.date)+'</td><td>'+escape(r.after.planCode)+' / '+escape(typeName(types.find(t=>t.id===r.after.roomTypeId)||{},lang,r.after.roomTypeId))+'</td><td>'+rateHistoryValue(r.before)+'</td><td>'+rateHistoryValue(r.after)+'</td><td>'+escape(r.actor||'—')+'<small>'+escape(r.at||'—')+'</small><small>'+escape(r.batchId||'—')+'</small></td></tr>').join('')+'</tbody></table></div>');
- $('#rate-archive-form').onsubmit=async e=>{e.preventDefault();const v=Object.fromEntries(new FormData(e.target));try{await commit({type:'rate_plan_archive',planCode:v.planCode});openRates();}catch(err){$('#utility-error').textContent=errorText(err);}};
- $('#rate-plan-form').onsubmit=async e=>{e.preventDefault();const v=Object.fromEntries(new FormData(e.target));try{await commit({type:'rate_plan_save',code:v.code,name:v.name,roomTypeIds:[v.roomTypeId],...(v.policyKind!=='inherit'?{cancellationPolicy:{kind:v.policyKind,percent:toMinor(v.policyPercent||'0'),days:Number(v.policyDays),time:v.policyTime,basis:v.policyBasis}}:{}),...(v.parentCode?{parentCode:v.parentCode,adjustmentMode:v.adjustmentMode,adjustment:(v.adjustment.startsWith('-')?-1:1)*toMinor(v.adjustment.replace(/^[-+]/,''))}:{})});openRates();}catch(err){$('#utility-error').textContent=errorText(err);}};
- batch.bind();
+ const references=document.createElement('div');
+ $('#utility-body').append(references);
+ renderRateReferences(references);
+ const archive=$('#rate-archive-form');
+ const form=$('#rate-plan-form');
+ const advanceArchive=archive&&bindRateArchive(archive),advancePlan=form&&bindRateCreation(form);
+ const redraw=()=>renderRateReferences(references);
+ function savedBatch(previous){
+   advanceArchive?.();advancePlan?.();
+   const next=rateBatchForm(state.roomTypes.filter(r=>r.propertyId===propertyId&&!r.archived),
+     state.ratePlans.filter(p=>p.propertyId===propertyId),false);
+   previous.outerHTML=next.html;
+   next.bind(redraw,savedBatch);
+   redraw();
+ }
+ batch?.bind(redraw,savedBatch);
 }
 $('#content').addEventListener('click',e=>{if(e.target.closest('[data-rate-batch-open]'))openRateBatch();else if(e.target.closest('[data-rates-open]'))openRates();});
 
 Object.assign(words.zh,{rateManagement:'房价管理'});Object.assign(words.en,{rateManagement:'Rate management'});Object.assign(words.ms,{rateManagement:'Pengurusan kadar'});
 
-function rateHistoryValue(row){if(!row)return '—';return escape(currency(row.amount))+' · '+escape(row.sale)+' · '+escape(rateLabel('最短/最长','Min/max','Min/maks'))+': '+escape(row.minStay||0)+'/'+escape(row.maxStay||0)+' · CTA: '+escape(row.cta?'×':'✓')+' · CTD: '+escape(row.ctd?'×':'✓');}
+function rateHistoryField(key,value){return reportCell({kind:'rateHistory'},key,value,{},lang);}
 
 Object.assign(words.zh,{open:'允许销售',closed:'停售'});Object.assign(words.en,{open:'Open for sale',closed:'Closed to sale'});Object.assign(words.ms,{open:'Dibuka untuk jualan',closed:'Ditutup untuk jualan'});
 
 const ratePageDates=new Map();
-$('#content').addEventListener('change',e=>{if(e.target.id==='rate-page-date'&&e.target.validity.valid&&e.target.value){ratePageDates.set(propertyId,e.target.value);render();}});
+$('#content').addEventListener('change',e=>{
+  if(e.target.id!=='rate-page-date')return;
+  if(!e.target.validity.valid||!validRateWindow(e.target.value)){
+    e.target.value=ratePageDates.get(propertyId)||businessDate();
+    $('#message').textContent=rateLabel('请选择有效的 14 天范围。','Choose a valid 14-day window.','Pilih tempoh 14 hari yang sah.');
+    return;
+  }
+  ratePageDates.set(propertyId,e.target.value);render();
+});
 Object.assign(words.zh,{rates:'房价&房量',rateInventory:'房价&房量',propertyNew:'新建门店'});Object.assign(words.en,{settleCollectFirst:'Settle: collect the balance (and deposit) below first; checkout review opens automatically once it is clear.',extendStay:'Extend stay',cashier:'Cashier',settleOrder:'Settle',collection:'Payment collected by',collect_hotel:'Hotel collects',collect_channel:'Channel collects',firstName:'First name',lastName:'Last name',showPrice:'Show rate in free cells',closedSale:'Closed',defaultPrice:'Default price',propertyNew:'New property',ratePlans:'Rate plans',colourScheme:'Colour scheme',scheme_status:'Status fill, channel edge',scheme_channel:'Channel fill, status edge',scheme_statusOnly:'Status only',scheme_channelOnly:'Channel only'});Object.assign(words.zh,{settleCollectFirst:'结账：先在下面收清还需付款（及押金），收清后会自动进入退房确认。',extendStay:'续住',cashier:'收银',settleOrder:'结账',collection:'收取方式',collect_hotel:'酒店收款',collect_channel:'渠道收款',firstName:'名字',lastName:'姓氏',showPrice:'空格显示房价',closedSale:'停售',defaultPrice:'默认价格',ratePlans:'价格计划',colourScheme:'配色',scheme_status:'状态主色（左边框为渠道）',scheme_channel:'渠道主色（左边框为状态）',scheme_statusOnly:'仅状态',scheme_channelOnly:'仅渠道'});Object.assign(words.ms,{settleCollectFirst:'Selesaikan bil: kutip baki (dan deposit) di bawah dahulu; semakan daftar keluar dibuka selepas itu.',extendStay:'Lanjut penginapan',cashier:'Juruwang',settleOrder:'Selesaikan bil',collection:'Kutipan bayaran',collect_hotel:'Hotel kutip',collect_channel:'Saluran kutip',firstName:'Nama pertama',lastName:'Nama keluarga',showPrice:'Tunjuk kadar di petak kosong',closedSale:'Ditutup',defaultPrice:'Harga lalai',propertyNew:'Hartanah baharu',ratePlans:'Pelan kadar',colourScheme:'Skema warna',scheme_status:'Warna status, tepi saluran',scheme_channel:'Warna saluran, tepi status',scheme_statusOnly:'Status sahaja',scheme_channelOnly:'Saluran sahaja'});Object.assign(words.en,{rates:'Rates and availability',rateInventory:'Rates and availability'});Object.assign(words.ms,{rates:'Kadar dan ketersediaan',rateInventory:'Kadar dan ketersediaan'});
 
 Object.assign(words.zh,{folioReadyToClose:'款项已结清，账单待关闭',settlement:"结账状态",folioPartial:"部分结账",folioClosed:'已结账',folioOpen:'未结账',settle:'确认结账',settleNote:'房费和押金分别结清后才能结账；结账后修改账务需管理员重开。',settleConfirm:'确认该住宿项已核对结清',reopenFolio:'重开账单',reopenConfirm:'确认重开并保留审计记录',folio_closed:'账单已结账，需管理员重开后修改。'});Object.assign(words.en,{folioReadyToClose:'Balance cleared · folio open',settlement:"Settlement status",folioPartial:"Partially settled",folioClosed:'Settled',folioOpen:'Not settled',settle:'Settle folio',settleNote:'Room balance and deposits must both be cleared. Financial changes require administrator reopening.',settleConfirm:'Confirm this stay has been reconciled',reopenFolio:'Reopen folio',reopenConfirm:'Confirm reopening with audit history',folio_closed:'Folio is settled. Ask an administrator to reopen it.'});Object.assign(words.ms,{folioReadyToClose:'Baki telah dijelaskan · folio masih dibuka',settlement:"Status penyelesaian",folioPartial:"Sebahagian selesai",folioClosed:'Diselesaikan',folioOpen:'Belum diselesaikan',settle:'Selesaikan folio',settleNote:'Baki bilik dan deposit mesti selesai. Pentadbir perlu membuka semula untuk perubahan.',settleConfirm:'Sahkan penginapan telah disemak',reopenFolio:'Buka semula folio',reopenConfirm:'Sahkan buka semula dengan rekod audit',folio_closed:'Folio selesai. Pentadbir perlu buka semula.'});
@@ -3593,23 +5460,34 @@ $('#content').addEventListener('click',async event=>{
   // request is decided and leaves the decision to a person.
   goView('bookingRequests');
 });
-// Something can arrive while the desk is working elsewhere. The whole state is not pulled
-// for this: the count alone is checked, and it only reloads when the count changed, so an
-// open page is not disturbed for nothing. A failed check is left silent on purpose.
-let noticeCount=null;
+// Check both the unread count and the current desk's permissions. Unrelated
+// edits and unchanged counts leave work in progress alone.
 const noticePoll=setInterval(async ()=>{
   // Never reload underneath someone mid-task: a dialog that is busy keeps its page.
   if(!backend.shared||!backend.user||writing||communications?.isBusy()||selfCheckinUI?.isBusy())return;
+  const before=deskRead,account=backend.user;
   try{
-    const before=deskRead,account=backend.user;
     const feed=await backend.notifications();
     if(writing||before!==deskRead||backend.user!==account||deskReadFailed)return;
+    if(feed.deskAccessVersion&&feed.deskAccessVersion!==state.deskAccessVersion){
+      noticeCount=feed.unread;
+      try{await refreshShared();}
+      catch(e){
+        if(backend.user===account&&!writing&&deskRead===before+1){
+          deskReadFailed=true;clearDeskOverlays();showReadFailure();
+        }
+        throw e;
+      }
+      return;
+    }
     // The first pass only learns the count, so a reload happens on a real change.
     if(noticeCount===null){noticeCount=feed.unread;return;}
     if(feed.unread===noticeCount)return;
     noticeCount=feed.unread;
     await refreshShared();
-  }catch(e){}
+  }catch(e){
+    if(e.status===401&&!writing&&before===deskRead&&backend.user===account)endDeskSession();
+  }
 },60000);
 // Outside a browser this timer would keep the process alive; in a browser it is a plain
 // number and this does nothing.
@@ -3617,10 +5495,14 @@ noticePoll?.unref?.();
 // 顶部“客人消息”按钮显示 OTA 未读数（Booking.com / Airbnb 经 Nobeds 每分钟收件）。
 async function updateGuestBadge(){
   const button=$('#guest-messages');if(!button||!backend.shared||!backend.user||!propertyId)return;
+  const account=backend.user,pid=propertyId,before=deskRead;
   try{const r=await backend.request('/api/guest-messages/unread?'+new URLSearchParams({propertyId}));
+    if(backend.user!==account||pid!==propertyId||deskRead!==before||deskReadFailed)return;
     if(r.unread>0){button.dataset.count=String(r.unread);button.title=rateLabel(`${r.unread} 条 OTA 客人消息未处理`,`${r.unread} unhandled OTA guest messages`,`${r.unread} mesej tetamu`);}
     else{delete button.dataset.count;button.removeAttribute('title');}
-  }catch(e){}
+  }catch(e){
+    if(e.status===401&&!writing&&before===deskRead&&backend.user===account)endDeskSession();
+  }
 }
 const guestBadgePoll=setInterval(updateGuestBadge,60000);guestBadgePoll?.unref?.();
 setTimeout(updateGuestBadge,3000);
@@ -3747,7 +5629,7 @@ $('#detail-body').addEventListener('click',event=>{
  const siblings=state.orders.filter(o=>o.propertyId===propertyId&&(stay.reservationId?o.reservationId===stay.reservationId:o.id===stay.id));
  const ids=new Set(siblings.map(o=>o.id));
  const scoped=reportScope(state,propertyId);
- openUtility(rateLabel('整单住宿与日志','Reservation stays and history','Penginapan dan sejarah tempahan'),`<section data-reservation-history-query><p>${siblings.map(o=>escape(staffReportValue('orderId',o.id,scoped,lang)+' · '+o.start+' → '+o.end+' · '+o.status+' · '+(staffReportValue('resourceId',o.resourceId,scoped,lang)||'—'))).join('<br>')}</p><table><tbody>${needsHistory()?'':reservationAuditRows(associatedEvents(ids,stay.reservationId))}</tbody></table>${historyMessage()}</section>`);
+ openUtility(rateLabel('整单住宿与日志','Reservation stays and history','Penginapan dan sejarah tempahan'),`<section data-reservation-history-query><p>${siblings.map(o=>escape(staffReportValue('orderId',o.id,scoped,lang)+' · '+guestPeriodText(o)+' · '+o.status+' · '+(staffReportValue('resourceId',o.resourceId,scoped,lang)||'—'))).join('<br>')}</p><table><tbody>${needsHistory()?'':reservationAuditRows(associatedEvents(ids,stay.reservationId))}</tbody></table>${historyMessage()}</section>`);
  if(needsHistory()){
    const root=$('[data-reservation-history-query]');
    loadHistory(root.querySelector('[data-history-status]'),{kind:'reservation',orderId:stay.id},items=>{
@@ -3760,7 +5642,7 @@ $('#content').addEventListener('click',event=>{
  if(!event.target.closest('[data-calendar-range-query]'))return;
  const end=new Date(Date.parse(calendarDate+'T00:00:00Z')+calendarSpan*86400000).toISOString().slice(0,10);
  const stays=state.orders.filter(o=>o.propertyId===propertyId&&o.start<end&&o.end>calendarDate);
- openUtility(rateLabel('日历区间住宿查询','Calendar range stay query','Carian penginapan julat kalendar'),`<section data-calendar-range-results><p>${escape(calendarDate+' → '+end)}</p><label>${t('search')}<input data-calendar-query-search></label><table><tbody>${stays.map(o=>`<tr data-calendar-query-row><td>${escape(staffReportValue('orderId',o.id,state,lang))}</td><td>${escape(o.guest)}</td><td>${escape(o.source)}</td><td>${escape(o.status)}</td><td>${escape(o.start+' → '+o.end)}</td><td>${escape(staffReportValue('resourceId',o.resourceId,state,lang)||'—')}</td></tr>`).join('')}</tbody></table></section>`);
+ openUtility(rateLabel('日历区间住宿查询','Calendar range stay query','Carian penginapan julat kalendar'),`<section data-calendar-range-results><p>${escape(calendarDate+' → '+end)}</p><label>${t('search')}<input data-calendar-query-search></label><table><tbody>${stays.map(o=>`<tr data-calendar-query-row><td>${escape(staffReportValue('orderId',o.id,state,lang))}</td><td>${escape(o.guest)}</td><td>${escape(o.source)}</td><td>${escape(o.status)}</td><td>${escape(guestPeriodText(o))}</td><td>${escape(staffReportValue('resourceId',o.resourceId,state,lang)||'—')}</td></tr>`).join('')}</tbody></table></section>`);
  $('[data-calendar-query-search]').oninput=event=>{for(const row of document.querySelectorAll('[data-calendar-query-row]'))row.hidden=!row.textContent.toLowerCase().includes(event.target.value.toLowerCase());};
 });
 
@@ -3769,6 +5651,19 @@ const receiptReports=new Set(['transactionDetail','transactionSummary']);
 function syncReportControls(form){
  const f=form.elements,kind=f.kind.value,previous=form.dataset.lastKind;
  const receipt=receiptReports.has(kind),detail=kind==='transactionDetail';
+ const rates=kind==='rateHistory';
+ const limit=reportRangeLimit(kind);
+ form.querySelector('[data-report-to-label]').textContent=limit===null?
+   rateLabel('至（价格日）','To (rate date)','Hingga (tarikh kadar)'):
+   rateLabel('至（最多 '+limit+' 天）','To (up to '+limit+' days)','Hingga (maksimum '+limit+' hari)');
+ // The general report filter accepts a free-form code. Keep its value separate
+ // while the history view offers plans and codes from this property's past.
+ const spare=form.querySelector('[data-rate-plan-control]')?.content;
+ if(spare&&rates!==f.planCode.matches('select')){
+  const previousPlan=f.planCode;
+  previousPlan.replaceWith(spare.firstElementChild);
+  spare.append(previousPlan);
+ }
  if(!detail)receiptDrills.delete(form);
  if(previous&&receiptReports.has(previous)!==receipt){
   f.lineKind.value='';f.dimension.value='';f.dimension2.value='';
@@ -3777,8 +5672,11 @@ function syncReportControls(form){
  form.dataset.lastKind=kind;
  const keys=['kind','from','to','search','source','roomTypeId','actor','method','lineKind'];
  if(!detail)keys.push('dimension','dimension2');
+ const rateOnly=['operationFrom','operationTo','adjustmentItem'];
+ const rateKeys=['kind','from','to','search','actor','roomTypeId','planCode',...rateOnly];
  for(const field of form.querySelectorAll('select,input')){
-  const hide=field.name==='dateType'?!detail:receipt&&!keys.includes(field.name);
+  const hide=rates?!rateKeys.includes(field.name):
+    rateOnly.includes(field.name)||(field.name==='dateType'?!detail:receipt&&!keys.includes(field.name));
   field.disabled=hide;field.closest('label').hidden=hide;
  }
  for(const item of f.lineKind.options){
@@ -3786,7 +5684,7 @@ function syncReportControls(form){
  }
  if(f.lineKind.selectedOptions[0]?.disabled)f.lineKind.value='';
  for(const b of document.querySelectorAll('[data-transaction-view]'))b.setAttribute('aria-pressed',String(b.dataset.transactionView===kind));
- $('[data-report-ical]').hidden=receipt;
+ $('[data-report-ical]').hidden=receipt||rates;
  const data=Object.fromEntries(new FormData(form));
  const drill=receiptDrills.get(form),panel=$('[data-receipt-group]');
  panel.hidden=!drill;panel.replaceChildren();
@@ -3819,6 +5717,12 @@ function runParityQuery({reuse=false}={}){
  const form=document.querySelector('[data-parity-query]');if(!form)return null;
  const output=form.querySelector('output'),csv=form.querySelector('[data-parity-csv]');
  try{const data=syncReportControls(form);
+  const unavailable=data.kind==='rateHistory'&&form.querySelector('option[data-rate-filter-unavailable]:checked');
+  if(unavailable){
+    csv.disabled=true;output.textContent=unavailable.textContent;
+    $('[data-parity-results]').replaceChildren();$('[data-parity-note]').textContent='';
+    return null;
+  }
   if(limitedDesk()&&['corporateTopups','corporateDeductions'].includes(data.kind)){
     output.textContent='';csv.disabled=true;
     $('[data-parity-note]').textContent='';
@@ -3850,23 +5754,31 @@ function runParityQuery({reuse=false}={}){
       return null;
     }
   }else reportHistory.delete(form);
+  // Match displayed prices, restrictions and MYT timestamps, not the stored JSON.
+  // Keep exact lookup by full batch reference without exposing it in the table or CSV.
+  const rateQuery=data.kind==='rateHistory'?(data.search||'').trim():'';
+  if(rateQuery)data.search='';
   const report=parityReport(reportState,{...data,propertyId,businessDate:businessDate()});
+  const scope=reportScope(state,propertyId,t);
+  if(rateQuery)report.rows=report.rows.filter(rateHistoryMatcher(report,scope,lang,rateQuery));
   if(receiptReports.has(data.kind)){
    report.dimension=data.dimension||'method';report.dimension2=data.dimension2||'';
   }
-  $('[data-parity-results]').innerHTML=parityReportTable(report,lang,escape,reportScope(state,propertyId));
+  $('[data-parity-results]').innerHTML=parityReportTable(report,lang,escape,scope);
   const note=receiptReports.has(data.kind)?rateLabel(
    '住宿收银按交易行统计，合并收款按分摊行列示。汇总按马来西亚交易日，明细可改按订单日期选单。退款和退押金从各自净额扣除，押金独立核算。内部转移不计流水。',
    'Stay transactions count allocated lines. Summary uses Malaysian transaction days. Details can also select by stay dates. Refunds reduce their respective net amounts. Deposits are separate. Internal transfers are excluded.',
    'Transaksi penginapan dikira mengikut baris agihan. Ringkasan mengikut hari transaksi Malaysia. Butiran boleh ditapis mengikut tarikh tempahan. Pulangan mengurangkan jumlah bersih masing-masing. Deposit diasingkan. Pindahan dalaman dikecualikan.'):
    ['shiftAccrual','managerBusiness','ledgerRecords','accrualOperating','guestBalances'].includes(data.kind)?rateLabel('本页只按已记录营业日选账，交易另列马来西亚自然日；旧交易缺营业日不倒填。权责经营的月累计截至所选结束日，押金独列负债。客账期末=期初+费用−净收款−AR−账单转入，缺日期时仅为已知账项余额。完整住宿账簿页为当前整单快照。班次仅筛选已交班窗口内有时间记录的操作，房晚不凭空分班；接待历史按营业日核对可见记录，同一事件只记一次。未接通实体发卡及外部储值。','This page selects only recorded business dates and separately displays Malaysia transaction days; missing legacy business dates are not inferred. Month-to-date ends on the selected end date; deposits are separate liabilities. Guest closing = opening + charges − net receipts − AR − folio credit, covering known dated items only. Full stay ledger is a current complete snapshot. Shift filters use completed handover windows for timestamped events; nights are not assigned to shifts. Visible reception events are counted once per event on the posted business day. Physical card issuance and external stored value are not connected.','Halaman ini memilih hari perniagaan direkod dan memaparkan hari transaksi Malaysia berasingan; tarikh lama tiada tidak diteka. Jumlah bulanan berakhir pada tarikh akhir dipilih; deposit ialah liabiliti berasingan. Baki akhir = awal + caj − terimaan bersih − AR − kredit folio untuk item bertarikh diketahui. Lejar penuh ialah petikan semasa. Syif menggunakan jendela serahan lengkap bagi rekod bermasa; malam tidak ditugaskan kepada syif. Setiap rekod penerimaan yang dibenarkan dikira sekali pada hari perniagaan direkod. Kad fizikal dan nilai tersimpan luar belum disambung.'):
    ['housekeepingCalendar','housekeepingList'].includes(data.kind)?rateLabel('保洁按任务日期统计，检查按马来西亚操作日统计。日历不推断历史脏净。房间检查不代表任务审批。','Tasks follow scheduled dates. Inspections use Malaysian operation dates. No historical cleaning status or task approval is inferred.','Tugas mengikut tarikh yang dijadualkan. Pemeriksaan mengikut tarikh operasi Malaysia. Status kebersihan lalu dan kelulusan tugas tidak diandaikan.'):
-   data.kind==='rateHistory'?rateLabel('按受影响房价日筛选；操作时间另列，原快照保留。','Filtered by affected rate date; recorded time is separate and original snapshots remain.','Ditapis mengikut tarikh kadar terjejas; masa rekod berasingan dan petikan asal kekal.'):
+   data.kind==='rateHistory'?rateLabel('起止日期筛选实际价格日，操作日期按马来西亚时间。每行是一项房型、计划和日期的变更，批号取前八位供查询。','From and To filter the affected rate dates. Operation dates use Malaysia time. Each row covers one room type, plan and day. Use the first eight batch characters to search.','Dari dan Hingga menapis tarikh kadar. Tarikh operasi mengikut waktu Malaysia. Setiap baris untuk satu jenis bilik, pelan dan hari. Cari dengan lapan aksara pertama kumpulan.'):
    data.kind==='invoice'?rateLabel('完整住宿项费用快照，不按查询区间切割账项；仅内部核对，无税务提交。搜索住宿项编号可查看单项。','Full stay charges, not sliced by query dates; internal review only, no tax submission. Search a stay ID for one invoice.','Caj penuh penginapan, tidak dipotong mengikut julat; semakan dalaman sahaja, tiada penyerahan cukai. Cari ID penginapan untuk satu invois.'):
    data.kind==='salesSummary'?rateLabel('按已记录的预订类型和公司分组；没有业务员归属时不推断。','Groups recorded booking types and companies; salesperson attribution is not inferred.','Kumpulan jenis tempahan dan syarikat direkod; jurujual tidak disimpulkan.'):
    data.kind==='customerDetails'?rateLabel('每住宿项独立显示，不按同名合并客户；账页余额为当前完整快照。','One row per stay; matching names do not merge customers. Balances are current complete folios.','Satu baris setiap penginapan; nama sama tidak menggabungkan pelanggan. Baki ialah folio penuh semasa.'):
    data.kind==='quickNoteSummary'?rateLabel('仅本版本起保存的备注历史；旧备忘录无营业日，不倒填。','History begins with this version; legacy notes without a business date are not backdated.','Sejarah bermula versi ini; nota lama tanpa hari perniagaan tidak ditarikh semula.') : '';
-  $('[data-parity-note]').textContent=note+' '+rateLabel('历史未注明日期账项数（当前门店及住宿筛选，非所选日期新增；旧记录不推测补日）：','Historical items without recorded dates (current store/stay filters, not additions in this date range; dates are never inferred): ','Item sejarah tanpa tarikh (penapis premis/penginapan, bukan tambahan julat ini; tarikh tidak diteka): ')+report.unallocated;
+  if(['dailyInventory','futureInventory'].includes(data.kind))$('[data-parity-note]').textContent=inventoryDayLabel();
+  else if(data.kind==='rateHistory')$('[data-parity-note]').textContent=note;
+  else $('[data-parity-note]').textContent=note+' '+rateLabel('历史未注明日期账项数（当前门店及住宿筛选，非所选日期新增；旧记录不推测补日）：','Historical items without recorded dates (current store/stay filters, not additions in this date range; dates are never inferred): ','Item sejarah tanpa tarikh (penapis premis/penginapan, bukan tambahan julat ini; tarikh tidak diteka): ')+report.unallocated;
   output.textContent='';csv.disabled=false;return report;
  }catch{output.textContent=rateLabel('查询无效：请检查日期及范围。','Invalid query: check dates and range.','Pertanyaan tidak sah: semak tarikh dan julat.');$('[data-parity-results]').textContent='';$('[data-parity-note]').textContent='';csv.disabled=true;return null;}
 }
@@ -3900,7 +5812,7 @@ $('#content').addEventListener('click',event=>{
  }
  if(event.target.closest('[data-parity-csv]')){
   const report=runParityQuery({reuse:true});if(!report)return;
-  const scope=reportScope(state,propertyId);
+  const scope=reportScope(state,propertyId,t);
   const rows=report.rows.map(row=>Object.fromEntries(report.columns.map(k=>[k,reportCell(report,k,row[k],scope,lang)])));
   parityDownload(parityCsv({...report,rows},k=>parityLabel(reportColumn(report,k),lang)),'jovian-'+report.kind+'-'+report.from+'-'+report.to+'.csv','text/csv;charset=utf-8');
  }
@@ -3931,21 +5843,65 @@ $('#detail-body').addEventListener('click',event=>{
 $('#content').addEventListener('submit',async event=>{
  const form=event.target;if(!form.matches('[data-operations-command]'))return;event.preventDefault();const data=Object.fromEntries(new FormData(form)),type=form.dataset.operationsCommand;
  if('quantity'in data)data.quantity=Number(data.quantity);
- if(type==='inspection_record'){data.results=[...form.querySelectorAll('[data-inspection-item]')].filter(i=>!i.dataset.roomType||i.dataset.roomType===state.resources.find(r=>r.id===data.resourceId)?.roomTypeId).map(i=>({itemId:i.dataset.inspectionItem,passed:i.checked}));for(const k of Object.keys(data))if(k.startsWith('inspection:'))delete data[k];}
- const button=form.querySelector('button');button.disabled=true;
- try{await commit({type,...data});render();}catch(error){form.querySelector('output').textContent=errorText(error);button.disabled=false;}
+ if(type==='housekeeping_task'){
+   if(!data.taskId)data.status='open';
+   else{
+     const row=manualCleaningTask(data.taskId);
+     if(!row){form.querySelector('output').textContent=t('stale_revision');return;}
+     // Disabled controls are absent from FormData. Use the existing schedule,
+     // and leave the original task type to the command handler on every edit.
+     if(row.scheduleSource){data.resourceId=row.resourceId;data.date=row.date;}
+   }
+ }
+ if(type==='inspection_record'){
+   const roomTypeId=inspectionRoomType(data.resourceId);
+   data.results=[...form.querySelectorAll('[data-inspection-item]')]
+     .filter(i=>!i.dataset.roomType||i.dataset.roomType===roomTypeId)
+     .map(i=>({itemId:i.dataset.inspectionItem,passed:i.checked}));
+   for(const k of Object.keys(data))if(k.startsWith('inspection:'))delete data[k];
+ }
+ const button=form.querySelector('button'),pid=propertyId,actor=backend.user;
+ button.disabled=true;
+ try{await commit({type,...data});render();}
+ catch(error){
+   // A revision conflict refreshes the desk before returning the error.
+   // Address the current form only if the same account and property remain.
+   if(pid!==propertyId||actor!==backend.user||deskReadFailed)return;
+   clearFlash();
+   const current=form.isConnected?form:$('#content [data-operations-command="'+type+'"]');
+   (current?.querySelector('output')||$('#message')).textContent=errorText(error);
+   if(form.isConnected)button.disabled=false;
+ }
 });
 
+function manualCleaningTask(taskId){
+ return taskId&&housekeepingTasks(state,propertyId).find(x=>x.taskId===taskId&&hkActive(x)&&!x.scheduleReview);
+}
 $('#content').addEventListener('change',event=>{
  if(event.target.name!=='taskId'||!event.target.closest('[data-operations-command="housekeeping_task"]'))return;
- const form=event.target.form,row=(state.operationsHistory||[]).filter(r=>r.propertyId===propertyId&&r.taskId===event.target.value).at(-1);if(!row)return;
+ const form=event.target.form,row=manualCleaningTask(event.target.value);
+ form.querySelector('output').textContent='';
+ form.elements.status.disabled=!row;
+ form.elements.resourceId.disabled=form.elements.date.disabled=Boolean(row?.scheduleSource);
+ if(!row){form.reset();return;}
  for(const key of ['resourceId','date','assignee','status','note'])form.elements[key].value=row[key]||'';
 });
 
+function inspectionRoomType(resourceId){
+ return state.resources.find(r=>r.propertyId===propertyId&&r.id===resourceId)?.roomTypeId;
+}
 function updateInspectionItems(){
  const form=document.querySelector('[data-operations-command="inspection_record"]');if(!form)return;
- const roomTypeId=state.resources.find(r=>r.id===form.elements.resourceId.value&&r.propertyId===propertyId)?.roomTypeId;
- for(const input of form.querySelectorAll('[data-inspection-item]')){const applies=!input.dataset.roomType||input.dataset.roomType===roomTypeId;input.disabled=!applies;input.closest('label').hidden=!applies;}
+ const resourceId=form.elements.resourceId.value,roomTypeId=inspectionRoomType(resourceId);
+ // Check results and notes belong to one room, including items shared by all room types.
+ const changed=form.dataset.inspectedRoom!==resourceId;
+ form.dataset.inspectedRoom=resourceId;
+ if(changed)form.elements.note.value='';
+ for(const input of form.querySelectorAll('[data-inspection-item]')){
+   if(changed)input.checked=false;
+   const applies=!input.dataset.roomType||input.dataset.roomType===roomTypeId;
+   input.disabled=!applies;input.closest('label').hidden=!applies;
+ }
 }
 $('#content').addEventListener('change',event=>{if(event.target.matches('[data-operations-command="inspection_record"] [name=resourceId]'))updateInspectionItems();});
 

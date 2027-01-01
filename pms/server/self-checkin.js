@@ -151,7 +151,7 @@ export class SelfCheckin {
     // Once the identity payload has been purged there is nothing left to approve or
     // to copy into the stay, so check-in from this registration is closed for good.
     if(grant.purged_at)reasons.push('checkin_identity_purged');
-    if(!policy.enabled||!['confirmed','checked_in'].includes(order.status)||isBoxed(order))reasons.push('checkin_unavailable');
+    if(grant.status!=='active'||grant.expires_at<=this.now()||!policy.enabled||!['confirmed','checked_in'].includes(order.status)||isBoxed(order))reasons.push('checkin_unavailable');
     const reviewer=grant.reviewer_id&&this.db.prepare("SELECT 1 FROM users u JOIN user_properties p ON p.user_id=u.id WHERE u.id=? AND u.active=1 AND u.role IN ('admin','operations') AND p.property_id=?").get(grant.reviewer_id,grant.property_id);
     if(grant.review!=='approved'||grant.approved_sig!==signature(order)||!reviewer)reasons.push('checkin_review_pending');
     if(this.now()<times.start||this.now()>=times.end)reasons.push('checkin_time');
@@ -310,14 +310,23 @@ export class SelfCheckin {
       this.audit(fresh.property_id,fresh.id,null,'guest_registration',{people:normalized.length});return this.session(token);
     });
   }
-  onOrderChange(before,next){
+  onOrderChange(before,next,actor){
     const current=new Map(next.orders.map(order=>[order.id,order]));
-    for(const order of before.orders){const updated=current.get(order.id);if(!updated)continue;
-      if(signature(order)===signature(updated)&&order.status===updated.status&&isBoxed(order)===isBoxed(updated))continue;
+    for(const order of before.orders){
+      const updated=current.get(order.id);
+      if(!updated||updated.propertyId!==order.propertyId)continue;
+      const changed=signature(order)!==signature(updated);
+      if(!changed&&order.status===updated.status&&isBoxed(order)===isBoxed(updated))continue;
+      // Retire the original invitation with the cancellation. Restoring an older
+      // cancelled stay must not revive a registration that predates this guard.
+      const cancelled=order.status!==updated.status&&[order.status,updated.status].includes('cancelled');
       const grants=this.db.prepare("SELECT id FROM sc_grants WHERE order_id=? AND property_id=? AND status='active'").all(order.id,order.propertyId);
       for(const grant of grants){
-        if(signature(order)!==signature(updated))this.db.prepare("UPDATE sc_grants SET review=CASE WHEN submission IS NULL THEN 'unsubmitted' ELSE 'pending' END,approved_sig=NULL,rejection_reason=NULL,revision=revision+1 WHERE id=?").run(grant.id);
-        if(signature(order)!==signature(updated)||['cancelled','checked_out'].includes(updated.status)||isBoxed(updated))this.db.prepare("UPDATE sc_access SET status='revoke_pending',pin=NULL,reason='order_changed' WHERE grant_id=? AND status IN ('active','provisioning','unknown')").run(grant.id);
+        if(cancelled){
+          this.db.prepare("UPDATE sc_grants SET status='revoked',revision=revision+1 WHERE id=?").run(grant.id);
+          this.audit(order.propertyId,grant.id,actor,'sc_revoke',{reason:'order_cancelled',orderId:order.id});
+        }else if(changed)this.db.prepare("UPDATE sc_grants SET review=CASE WHEN submission IS NULL THEN 'unsubmitted' ELSE 'pending' END,approved_sig=NULL,rejection_reason=NULL,revision=revision+1 WHERE id=?").run(grant.id);
+        if(cancelled||changed||updated.status==='checked_out'||isBoxed(updated))this.db.prepare("UPDATE sc_access SET status='revoke_pending',pin=NULL,reason='order_changed' WHERE grant_id=? AND status IN ('active','provisioning','unknown')").run(grant.id);
       }
     }
   }

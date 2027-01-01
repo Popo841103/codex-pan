@@ -31,7 +31,8 @@ const base='http://127.0.0.1:'+server.address().port;
 let browser;
 try{
   browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true});
-  const page=await browser.newPage({viewport:{width:1440,height:940},serviceWorkers:'block'});
+  const sharedTabs=await browser.newContext({viewport:{width:1440,height:940},serviceWorkers:'block'});
+  const page=await sharedTabs.newPage();
   await page.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
@@ -51,6 +52,32 @@ try{
   await click('[data-property="TEST-KL"]');
   await shot('home','.shortcut-grid');
   const fits=async selector=>assert(await page.locator(selector).evaluate(el=>el.scrollWidth<=el.clientWidth+1),selector+' overflow');
+  // All three clocks are needed by the desk when the business day lags the calendar.
+  for(const [language,width] of [['en',360],['ms',320],['zh',390]]){
+    await page.setViewportSize({width,height:844});
+    await page.locator('#language').selectOption(language);
+    await fits('#staff-context');
+    const clocks=page.locator('#staff-context [data-desk-date]');
+    assert.equal(await clocks.count(),3);
+    for(const k of ['operation','business','local']){
+      const cell=page.locator('[data-desk-date='+k+']');
+      assert(await cell.isVisible());
+      assert(await cell.evaluate(e=>e.scrollWidth<=e.clientWidth+1&&e.scrollHeight<=e.clientHeight+1),'cropped '+k);
+    }
+    const bottom=await page.locator('#staff-context').evaluate(el=>el.getBoundingClientRect().bottom);
+    assert((await page.locator('#content').boundingBox()).y>=bottom,'home hidden behind date bar');
+    await shot('mobile-dates-'+language,'#staff-context');
+    const menu=page.locator('#workspace-options summary');
+    assert(await menu.isVisible(),'A mobile clerk must have a way to sign out');
+    assert((await menu.boundingBox()).height<=38,'the account summary must fit the first mobile row');
+    await menu.click();
+    await fits('.workspace-options-panel');
+    const leave=await page.locator('#logout').boundingBox();
+    assert(leave&&leave.x>=0&&leave.x+leave.width<=width&&leave.y+leave.height<=844,'Sign out must fit the screen');
+    if(language==='ms')await shot('mobile-account-menu','#logout');
+    await menu.click();
+  }
+  await page.setViewportSize({width:1440,height:940});
   await click('[data-home=configure]');
   const item=id=>page.locator('[data-shortcut-id="'+id+'"]');
   await item('orders').locator('.shortcut-grip').dragTo(item('calendar'));
@@ -194,6 +221,16 @@ try{
   await click('[data-command=toggle-bulk]');
   await page.locator('#composer-bulk').scrollIntoViewIfNeeded();
   await shot('batch-stays','#composer-bulk');
+  const quantity=page.locator('#composer-bulk [data-bulk=quantity]');
+  await quantity.fill('31');
+  const issue=page.locator('#reservation-error');
+  assert(await issue.isVisible());
+  assert.match(await issue.innerText(),/30/);
+  for(const action of ['bulk-stage','bulk-assign'])assert(await page.locator('[data-command="'+action+'"]').isDisabled());
+  assert.equal(await page.locator('[data-row]').count(),1);
+  await shot('batch-count-warning','#reservation-error');
+  await quantity.fill('0');
+  assert.equal(await issue.textContent(),'');
   await click('[data-command=bulk-multiple]');
   const batch=page.locator('[data-bulk-type]');
   assert(await batch.count()>=2);
@@ -265,6 +302,7 @@ try{
   const message=desk.locator('#utility-dialog [data-limited-reservation]');
   await message.waitFor({state:'visible'});
   assert.equal(await desk.locator('#utility-dialog .stay-card').count(),2);
+  assert.equal(await desk.locator('#utility-dialog [data-stay-summary]').count(),2);
   assert.equal(await desk.locator('#settle-reservation').count(),0);
   const content=await desk.locator('#utility-body').textContent();
   assert.match(content,/175\.50/);assert.doesNotMatch(content,/73\.25|248\.75|TEST B1/);
@@ -496,6 +534,9 @@ try{
   assert.equal(afterMove.nightly,oldStay.nightly);
   await page.setViewportSize({width:1440,height:940});
   await page.locator('[data-room-segments]').scrollIntoViewIfNeeded();
+  const listRoom=await page.locator(`#content [data-open-stay="${stay}"]`).evaluate(button=>
+    Array.from(button.closest('tr').cells,cell=>cell.textContent.trim()));
+  assert(listRoom.includes('R02')&&!listRoom.includes('R04'),'order table must show the first room before a planned move');
   await shot('room-segments','[data-room-segments]');
   await click('#detail-close');
   const timeout=route=>route.abort('timedout');
@@ -510,9 +551,184 @@ try{
   assert.equal(store.read(user).revisions[propertyId],baseline+2);
   assert.deepEqual(errors,[]);
   console.log('Synthetic assign R02, move R04, 2 revisions, original receipts, bundle filter and refresh retry passed');
+  const hourlyType=store.read(user).resources.find(r=>r.id===room(4)).roomTypeId;
+  post({type:'directory_entry_save',kind:'hourly',name:'TEST Late',roomTypeId:hourlyType,minHours:1,maxHours:4,
+    unitHours:1,baseAmount:4000,unitAmount:1500});
+  const hourlyId=directoryEntries(store.read(user),propertyId,'hourly').find(row=>row.name==='TEST Late').entryId;
+  const late=post({type:'create_hourly',guest:'TEST Midnight',resourceId:room(4),hourlyId,usageDate:last,startTime:'22:00',hours:2}).id;
+  const saved=store.read(user);
+  await click('#refresh');
+  await click(`[data-open-stay="${late}"]`);
+  const summary=page.locator('#detail-dialog [data-stay-summary]');
+  assert.equal(await summary.locator('[data-stay-period]').textContent(),last+' 22:00 → 24:00');
+  assert.equal(await summary.locator('[data-stay-plan]').textContent(),'TEST Late');
+  assert.notEqual(await summary.locator('[data-stay-type]').textContent(),'—');
+  assert((await page.locator('#allocation-state').textContent()).includes(last+' 22:00 → 24:00'));
+  assert.equal(await page.locator('#edit-form,.detail-footer [data-detail-go="details"]').count(),0);
+  for(const width of [1440,390]){
+    await page.setViewportSize({width,height:width===390?844:940});
+    await fits('#detail-dialog .stay-card');
+    await summary.scrollIntoViewIfNeeded();
+    await shot(width===390?'mobile-hourly-summary':'hourly-summary','#detail-dialog .stay-card');
+  }
+  await click('#detail-close');
+  assert.deepEqual(store.read(user).revisions,saved.revisions);
+  assert.deepEqual(store.read(user).orders,saved.orders);
+  assert.deepEqual(errors,[]);
+  console.log('Hourly card passed at 22:00 to 24:00, no next-day checkout or change to stored stays');
+  // Exercise the real shared payment command against the temporary in-memory property.
+  await click(`[data-open-stay="${late}"]`);
+  await click('#detail-dialog [data-detail-tab="bill"]');
+  const pay=page.locator('#payment-form'),rows=pay.locator('.pay-line'),save=pay.locator('button.primary');
+  assert(await save.isDisabled());
+  assert.equal(await rows.first().locator('[name=method]').inputValue(),'');
+  await rows.first().locator('[name=amount]').fill('35.25');
+  await rows.first().locator('[name=method]').selectOption('cash');
+  await pay.locator('[data-pay-add]').click();
+  assert(await save.isDisabled());
+  await rows.nth(1).locator('[name=amount]').fill('19.75');
+  await rows.nth(1).locator('[name=method]').selectOption('card');
+  await rows.nth(1).locator('[name=kind]').selectOption('deposit_out');
+  await save.click();
+  await page.locator('#detail-error:not(:empty)').waitFor();
+  assert.deepEqual(store.read(user).revisions,saved.revisions);
+  assert.deepEqual(store.read(user).orders,saved.orders);
+  assert.equal(await rows.nth(0).locator('[name=amount]').inputValue(),'35.25');
+  await rows.nth(1).locator('[name=kind]').selectOption('payment');
+  assert.match(await pay.locator('[data-pay-total]').innerText(),/55\.00/);
+  for(const width of [390,1440]){
+    await page.setViewportSize({width,height:width===390?844:940});
+    await fits('#payment-form');await fits('#payment-form .pay-lines');
+    assert.equal(await pay.locator('.corp-pick:visible').count(),0,'cash and card must hide corporate balance');
+    assert(await rows.first().locator('[name=method]').evaluate(el=>el.clientWidth>=120),'payment method is readable');
+    await pay.evaluate(e=>e.scrollIntoView({block:'center'}));
+    await shot(width===390?'mobile-cashier-lines':'cashier-lines','#payment-form');
+  }
+  await save.click();
+  await rows.nth(1).waitFor({state:'detached'});
+  const paid=store.read(user),posted=paid.orders.find(o=>o.id===late).transactions;
+  assert.equal(paid.revisions[propertyId],saved.revisions[propertyId]+1);
+  assert.deepEqual(posted.map(x=>[x.method,x.amount]),[['cash',3525],['card',1975]]);
+  assert(posted[0].cashierBatchId&&posted[1].cashierBatchId===posted[0].cashierBatchId);
+  assert.notEqual(posted[0].id,posted[1].id);
+  assert.deepEqual(errors,[]);
+  await click('#detail-close');
+  await page.setViewportSize({width:390,height:844});
+  console.log('Cashier rejected both lines, retained draft and saved corrected cash + card in one revision');
+  // Drop only the responses from this private loopback server after it
+  // finishes the write. Both browser attempts must use a single receipt.
+  await click(`[data-open-stay="${late}"]`);
+  await click('#detail-dialog [data-detail-tab="bill"]');
+  await rows.first().locator('[name=kind]').selectOption('deposit_in');
+  await rows.first().locator('[name=method]').selectOption('cash');
+  await rows.first().locator('[name=amount]').fill('10.00');
+  const attempts=[];
+  const loseReply=async route=>{
+    assert.equal(new URL(route.request().url()).origin,base);
+    const response=await route.fetch({maxRedirects:0});
+    const data=await response.json();
+    attempts.push({status:response.status(),replayed:!!data.replayed,id:data.id});
+    await route.abort('failed');
+  };
+  await page.route(base+'/api/commands',loseReply);
+  await save.click();
+  await page.locator('[data-desk-refresh-error]').waitFor();
+  assert.deepEqual(attempts.map(row=>[row.status,row.replayed]),[[200,false],[200,true]]);
+  assert(attempts[0].id&&attempts[0].id===attempts[1].id);
+  await fits('[data-desk-refresh-error]');
+  await shot('mobile-receipt-offline','[data-desk-refresh-error]');
+  await click('[data-desk-retry]');
+  await page.locator('[data-desk-receipt=saved]').waitFor();
+  await fits('[data-desk-receipt]');
+  await shot('mobile-receipt-saved','[data-desk-receipt]');
+  await page.unroute(base+'/api/commands',loseReply);
+  const recovered=store.read(user);
+  assert.equal(attempts.length,2);
+  assert.equal(recovered.revisions[propertyId],paid.revisions[propertyId]+1);
+  assert.deepEqual(recovered.orders.find(o=>o.id===late).transactions.map(t=>[t.kind,t.amount]),
+    [['payment',3525],['payment',1975],['deposit_in',1000]]);
+  assert.deepEqual(errors,[]);
+  console.log('Two lost replies: one saved deposit and a read-only recovery');
+  // Synthetic in-memory checkout, separate from the read-only card pass above.
+  const due=post({type:'create_hourly',guest:'TEST Departure',resourceId:room(7),hourlyId,usageDate:today,startTime:'10:00',hours:2}).id;
+  post({type:'checkin',orderId:due,date:today});
+  post({type:'payment',orderId:due,kind:'payment',method:'cash',amount:5500});
+  const beforeExit=store.read(user);
+  const active=beforeExit.orders.find(o=>o.id===due);
+  await click('#refresh');
+  await click(`[data-open-stay="${due}"]`);
+  await click('#detail-dialog [data-action="checkout"]');
+  const exitForm=page.locator('#checkout-review');
+  await exitForm.waitFor();
+  assert((await exitForm.locator('p').first().textContent()).includes(today+' 10:00 → 12:00'));
+  assert.equal(await exitForm.locator('[name=earlyChoice]').count(),0);
+  assert.equal(await exitForm.locator('[name=date]').inputValue(),today);
+  await fits('#checkout-review');
+  assert(await exitForm.locator('[name=confirmed]').evaluate(el=>{
+    const check=el.getBoundingClientRect(),label=el.closest('label').getBoundingClientRect();
+    return check.width<=22&&check.height<=22&&check.left-label.left<=4;
+  }),'confirmation checkbox should be next to its label');
+  await shot('mobile-hourly-checkout','#checkout-review');
+  await page.setViewportSize({width:1440,height:940});
+  await shot('hourly-checkout','#checkout-review');
+  await exitForm.locator('[name=confirmed]').check();
+  await exitForm.locator('button').click();
+  await exitForm.waitFor({state:'hidden',timeout:10000});
+  const finished=store.read(user);
+  const left=finished.orders.find(o=>o.id===due);
+  assert.equal(left.status,'checked_out');
+  assert.equal(left.end,addDays(today,1));
+  assert.equal(left.nightly,active.nightly);
+  assert.equal(left.earlyDeparture,undefined);
+  assert.deepEqual(left.transactions,active.transactions);
+  assert.equal(finished.revisions[propertyId],beforeExit.revisions[propertyId]+1);
+  assert.deepEqual(errors,[]);
+  console.log('Hourly checkout kept the payment, original charge and exclusive inventory end in one revision');
+
+  // Two browser tabs share a login, but only their own operator may use an old desk.
+  const colleague=await sharedTabs.newPage();
+  colleague.setDefaultTimeout(12000);
+  colleague.on('pageerror',e=>errors.push(e.message));
+  await colleague.route('**/*',route=>new URL(route.request().url()).origin===base?route.continue():route.abort());
+  console.log('Opening synthetic colleague tab');
+  await colleague.goto(base+'/web/');
+  await colleague.click('[data-property="TEST-KL"]');
+  await colleague.setViewportSize({width:320,height:740});
+  await colleague.click('#workspace-options summary');
+  await colleague.click('#logout');
+  console.log('Signing in the second clerk');
+  await colleague.locator('#login-dialog[open]').waitFor();
+  await colleague.fill('#login-form [name=username]',username);
+  await colleague.fill('#login-form [name=password]',deskPass);
+  await colleague.click('#login-form button');await colleague.click('[data-property="TEST-KL"]');
+  console.log('Checking original tab');
+  await page.bringToFront();
+  // Do not manually close the bill or refresh. Logout should clear both tabs.
+  await page.locator('#login-dialog[open]').waitFor();
+  assert.equal(await page.locator('#content').textContent(),'');
+  assert.equal(await page.locator('#session-label').textContent(),'');
+  assert.equal(await page.locator('#property option, #payment-form, #reservation-payment').count(),0);
+  await shot('account-switch','#login-dialog');
+  await colleague.bringToFront();
+  await colleague.click('#refresh');
+  await colleague.locator('#staff-context').waitFor();
+  assert((await colleague.locator('#session-label').textContent()).includes(username));
+  assert.equal(await colleague.locator('#login-dialog[open]').count(),0);
+  assert.deepEqual(store.read(user).revisions,finished.revisions);
+  assert.deepEqual(errors,[]);
+  console.log('Two real tabs: previous desk cleared, colleague retained access, no additional posting');
 }finally{
-  await browser?.close();
-  server.closeAllConnections();
-  await new Promise(r=>server.close(r));
-  store.close();
+  // Close the synthetic profiles first so pending refreshes cannot reconnect
+  // between draining the server and stopping its listener on Windows.
+  try{
+    if(browser?.isConnected())await Promise.all(browser.contexts().map(context=>context.close()));
+  }finally{
+    const stopped=new Promise(resolve=>server.close(resolve));
+    server.closeAllConnections();
+    await stopped;
+    store.close();
+    console.log('Synthetic server and store closed');
+    await browser?.close();
+  }
 }
+console.log('Synthetic browser closed');

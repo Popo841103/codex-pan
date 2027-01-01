@@ -111,6 +111,24 @@ test('document lookup only works with a private code after identity approval, an
 test('guest encryption keys persist privately and missing keys never silently replace encrypted history',()=>{
  const dir=mkdtempSync(join(tmpdir(),'jovian-key-'));try{const path=join(dir,'key'),first=loadOrCreateGuestKey(path);assert.deepEqual(loadOrCreateGuestKey(path),first);assert.equal(readFileSync(path).length,32);assert.throws(()=>loadOrCreateGuestKey(join(dir,'missing'),{allowCreate:false}),/original guest data key/);assert.equal(existsSync(join(dir,'missing')),false);chmodSync(path,0o644);assert.throws(()=>loadOrCreateGuestKey(path),/private regular file/);}finally{rmSync(dir,{recursive:true,force:true});}
 });
+test('the guest logo uses a same-origin stylesheet under the check-in page policy',async t=>{
+ const store=new Store(':memory:');
+ const server=makeServer(store);
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(async()=>{server.closeAllConnections();await new Promise(r=>server.close(r));store.close();});
+ const base='http://127.0.0.1:'+server.address().port;
+ const page=await fetch(base+'/checkin/');
+ assert.equal(page.status,200);
+ assert.match(page.headers.get('content-security-policy'),/style-src 'self';/);
+ const html=await page.text();
+ assert.match(html,/<link[^>]+href="\/web\/style\.css"/);
+ const logo=html.match(/<img[^>]*src="\/web\/logo\.png"[^>]*>/)?.[0];
+ assert(logo);
+ assert.doesNotMatch(logo,/\sstyle=/i,'inline dimensions are ignored under this policy');
+ const css=await fetch(base+'/web/style.css');
+ assert.equal(css.status,200);
+ assert.match(await css.text(),/\.guest-checkin-brand\s*>?\s*img\s*\{[^}]*\bwidth\s*:/);
+});
 test('public check-in API separates bearer scope from staff cookies, rejects cross-origin writes and serves a private registration page',async t=>{
  const f=fixture(),server=makeServer(f.store);await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(async()=>{server.closeAllConnections();await new Promise(resolve=>server.close(resolve));f.store.close();});
  const origin='http://127.0.0.1:'+server.address().port;

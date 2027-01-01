@@ -1,5 +1,1098 @@
 # JOVIAN PMS · 验证与发布核验清单
 
+### 2027-01-01 · 桌面 Edge、日期回归与旧渠道升级（仅本机）
+
+**版本核对。** 远端 [30fe0a7](https://github.com/Popo841103/codex-pan/commit/30fe0a74cadb6e1cc330f4618f5da02488020c54) 的 [Actions 52887282627](https://github.com/Popo841103/codex-pan/actions/runs/52887282627) 成功。以下是未发布的本机结果。运行时和四组浏览器脚本的共同 SHA-256 为 `b0e32ea11d2cd1627f2fd6139d04589f46320fa723543a4a19d46531eb7463fa`，与 Git 提交号分开记录。
+
+| 覆盖 | 结果 |
+|---|---|
+| 桌面 Edge 159.0.4402.78 | 4/4。由使用者启动本机测试窗口，在独立上下文中连接回环服务。结果位于工作区外层 `outputs/Edge-Desk-19485-23129/checks.json`，标识 msedge，结论 EDGE PASS。早先隔离环境启动空白页失败未当作网站错误 |
+| Chrome 159.0.8154.113 | 4/4。同版本摘要，`outputs/jovian-0101-price-date-browser/checks.json`。另有 320、390、1366 像素网格，验证语言、取消、滚动、筛选、历史与返回 |
+| 两个浏览器分别复跑 | 两组多区间提交、缺价拒绝与重载，三语 27 个调价检查点含冲突、跨年两晚的独立 CSV 记录和关联计划修复。前台三语各 12 步，房费 RM240、净押金与交班差额均为 0，重载无重复收款 |
+| 本地自动测试 | Windows Node 24.22.1 全量 1,488/1,490，零跳过。仅 NOBEDS 配置和客人密钥文件私有权限两项失败，未削弱 Ubuntu CI。Python 5/5。三语 DOM 共 13 组通过。7 项日期单测在吉隆坡、洛杉矶、UTC 环境各通过一次 |
+| 旧记录与对账 | Chrome 三种时区实测近期列表、改价记录、筛选、明细与实际下载 CSV。异常数据仅注入虚构响应，0 次业务命令。6 批共 5,832 行做 84 次查询，累计 42,156 条匹配，三店 24 格核对一致 |
+| 渠道与升级 | 两套旧库演练通过。30fe0a7 与候选往返保留 3 张主预订、288 条占位、22 条房价变动及 5 次重放。另用 30fe0a7 建立旧渠道表，两店重复升级后保留映射和回执，原先开启的一店待复核，自动推送选中 0 店。4,380 个日历格及 372 个报表格与独立计算一致。Chrome 三语渠道试算、差异查询和镜像复核均使用虚构响应 |
+
+从仓库根目录运行。下方的 RELEASE_PMS 只接受 `30fe0a7` 的程序目录，脚本核对摘要并自建临时或内存库。浏览器分别指定本机程序，所有输出用新目录。四组入口会排除真实服务环境变量，禁用 Edge 回退。以下测试不使用任何线上门店。
+
+```powershell
+Push-Location pms
+try { node --test --test-concurrency=2 --test-reporter=spec } finally { Pop-Location }
+python -m unittest discover -s pms/test -p 'test_*.py'
+foreach ($test in 'rate-readonly','rate-batch','rate-calendar','rate-history','rate-history-safety','rate-query-refresh','rates','rate-conflict','rate-policy-edit','bulk-rate-default','bulk-types','composer-parity','parity-workbench') {
+  node "pms/verification/dom-$test.mjs" $env:JSDOM_ENTRY
+  if ($LASTEXITCODE) { throw $test }
+}
+node pms/verification/run-desk-and-rates.mjs $env:PLAYWRIGHT_ENTRY .\edge-new msedge
+node pms/verification/run-desk-and-rates.mjs $env:PLAYWRIGHT_ENTRY .\chrome-new chrome
+node pms/verification/upgrade-rate-synthetic.mjs $env:RELEASE_PMS
+node pms/verification/upgrade-push-synthetic.mjs $env:RELEASE_PMS
+node pms/verification/upgrade-rehearsal.mjs
+node pms/verification/desk-backup-drill.mjs
+node pms/verification/rate-history-reconciliation.mjs
+node pms/verification/channel-price-reconciliation.mjs
+# 以下 Chrome 专项在仅设置 CHROME_PATH 的新进程中运行
+node pms/verification/browser-rate-grid.mjs $env:PLAYWRIGHT_ENTRY .\chrome-grid
+node pms/verification/browser-rate-audit-dates.mjs $env:PLAYWRIGHT_ENTRY .\chrome-dates
+node pms/verification/browser-channel-preview.mjs $env:PLAYWRIGHT_ENTRY .\chrome-trial
+node pms/verification/browser-channel-review.mjs $env:PLAYWRIGHT_ENTRY .\chrome-review
+node pms/verification/browser-channel-review.mjs $env:PLAYWRIGHT_ENTRY .\chrome-mirror --smartorder
+```
+
+**未验证。** 本候选尚无线上或 Ubuntu 结果。旧版自动推送若曾启用，需先核实各店安排，升级后重新试算、明确启用。未查询真实开关或多店账号数。未切换三店，未进行真实 OTA、支付或门锁联调。合并和发布须使用者明确批准。
+
+### 2026-12-31 · 官网夜审边界、旧报价和房价历史
+
+本机验证范围为合成门店和临时 SQLite。未读取或改写 ISOLA、Lakeview 或其他线上门店的账号、订单、资金、库存。未修改 OTA 连接。远端 [30fe0a7](https://github.com/Popo841103/codex-pan/commit/30fe0a74cadb6e1cc330f4618f5da02488020c54) 与 [Actions 52887282627](https://github.com/Popo841103/codex-pan/actions/runs/52887282627) 只证明前次测试服务发布。本次候选没有推送、合并或部署，须先获本人明确同意。当前记录取代下面同日旧版结果。
+
+| 验收 | 当前证据 |
+|---|---|
+| Node 与 Python | Windows Node 24.22.1 全量 1,481/1,483，跳过 0。仅 NOBEDS 配置与住客密钥私有文件两项平台差异。Python 5/5。未放宽 Linux 检查，本地结果不能代替本候选的 Ubuntu CI |
+| 三语 DOM | 11 组通过。只读、单独新增、单独归档、单独批量分别核对控件、房型、价格与无写入。查询覆盖同码跨店、金额与百分比区别、刷新、语言切换、收藏、失效条件和 CSV |
+| 官网 HTTP | 已审日查询和旧页提交、未审首日、闰日、共用空间、已卖完、无价转有价、同价停售、总价相同而逐夜不同、超限优惠、丢失标识、合法大表单和超长输入均覆盖。旧版无标识兼容的限制见[口径说明](../docs/pms/rate-scope-2026-12-28.md) |
+| Chrome 共享服务 | Chrome 159.0.8154.113，四组全过，运行摘要 `37b4da1fb734662176701f7f548f1740530c273ff26b069aae0dae74147a14e0`。两笔多区间提交和 20 条历史，另组一笔提交 12 条改动、4 项抵达限制，三语 27 个调价检查点、36 步前台。每种语言房费 RM240，净押金和差额均为 0。换色期间版本不一致的旧轮次未计入 |
+| Chrome 专项 | 320 英文、390 马来文、1366 中文验证历史与日历往返、12 条筛至 1 条和标题无遮挡。390 像素三语均核对房间和床位 RM255.50、两次阻止旧报价、改价后原请求仍按 RM477 接单、人数提示无标签原文、自助入住标志宽 160 和页面宽 390。三语离线图集在 320、390、1366 三种宽度下均加载 27 张图片且无页面横滚 |
+| 升级与对账 | `30fe0a7` 与本机候选在同一临时库往返，最终 3 个主预订、288 个库存占位和 22 条变价记录，混合收款、押金、5 次回执重放一致。演练备份恢复成功。三店同房号 24 格一致。6 批 5,832 行历史做 84 次查询，累计匹配 42,156 条 |
+| Edge | 同一版本的独立 Edge 在加载网页之前启动失败，完成 0/4。桌面离线 PASS 仅适用于当时版本。本轮 Chrome 离线和共享服务结果不计作 Edge |
+| 交付 | 隔离索引相对 `30fe0a7` 生成本地补丁，按既有发布器打包并解压。75 个文件逐字节相同，33 个运行时变更均为现有文件，核对 203 处本地引用。未改变原暂存区、工作流或远端 |
+
+**隔离边界。** `run-desk-and-rates.mjs` 清除子进程的 PMS 和运营接口环境变量。四个子脚本与下方四个浏览器专项均用独立浏览器上下文、内存库、虚构账号和回环 HTTP，拦截外部请求。`upgrade-rate-synthetic.mjs` 校验旧版程序摘要，只使用生成的临时库并禁用 fetch。不得传入现有酒店库、将演练库恢复到真实门店或依据演练断开原有渠道。
+
+在仓库根目录运行。每次用不同的输出目录。JSDOM_ENTRY 指向 jsdom/lib/api.js，PLAYWRIGHT_ENTRY 指向本机 Playwright 入口。CHROME_PATH 指向本机 Chrome，EDGE_PATH 指向本机 Edge。网格专项优先采用 EDGE_PATH，若要用 Chrome 复跑四个专项，只在该组进程内移除 EDGE_PATH。按实际可执行文件记录浏览器。
+
+```powershell
+Push-Location pms
+try { node --test --test-concurrency=2 --test-reporter=spec } finally { Pop-Location }
+python -m unittest discover -s pms/test -p 'test_*.py'
+foreach ($case in 'rate-calendar','rate-readonly','rate-batch','rates','rate-query-refresh','rate-history','rate-history-safety','bulk-rate-default','bulk-types','composer-parity','parity-workbench') {
+  node "pms/verification/dom-$case.mjs" $env:JSDOM_ENTRY
+  if ($LASTEXITCODE) { throw $case }
+}
+node pms/verification/upgrade-rate-synthetic.mjs $env:BASELINE_PMS_DIR
+node pms/verification/desk-backup-drill.mjs
+node pms/verification/rate-history-reconciliation.mjs
+node pms/verification/run-desk-and-rates.mjs $env:PLAYWRIGHT_ENTRY $env:CHROME_TEST_OUTPUT chrome
+foreach ($case in 'rate-grid','bulk-default','booking-quote','guest-mobile') {
+  $savedEdgePath = $env:EDGE_PATH
+  try {
+    $env:EDGE_PATH = $null
+    node "pms/verification/browser-$case.mjs" $env:PLAYWRIGHT_ENTRY (Join-Path $env:TEST_SCREENSHOTS $case)
+    if ($LASTEXITCODE) { throw $case }
+  } finally { $env:EDGE_PATH = $savedEdgePath }
+}
+node pms/verification/run-desk-and-rates.mjs $env:PLAYWRIGHT_ENTRY $env:EDGE_TEST_OUTPUT msedge
+```
+
+**实测缺口。** 线上跨物业账号数量、反代实际配置、管理员验证码启用状态及分店密钥未核验。真实渠道同步、支付和门锁均未测试。
+
+### 2026-12-31 · 收到新版价格后立即撤销旧确认
+
+**范围**　仅本机制成的候选与虚构门店，无线上写入。本节为本轮最新记录，早先同日结果仅对应各自文件版本。远端 `jovian-pms-test` 与成功的 [Actions 52887282627](https://github.com/Popo841103/codex-pan/actions/runs/52887282627) 仍对应 `30fe0a7`。本轮未推送，未合并，未核对真实店数据。
+
+| 验证 | 结果 |
+|---|---|
+| Windows Node 24.22.1、Python | Node 1,467/1,469，跳过 0。仍为 NOBEDS 配置文件、住客密钥文件的两项私有权限检查。Python 5/5。未削弱校验，本候选尚无 Linux CI 结果 |
+| DOM | 下方 14 个脚本全部通过。独立及内嵌窗口均在本店新版本到达时失效，其他店不会清除确认。检查保留草稿、0 个旧提交、三语复制金额、导出行数、越权房型不展示 |
+| Chrome 159 合成共享服务 | 四组通过（运行摘要前缀 280bbeded8eb），包括 27 个三语调价检查点、36 步前台。拦截本机通知数量并推进浏览器时钟，实际价格读取、改价和 CSV 下载走被测逻辑。模拟闰日三晚，新价 1,234.56 与派生价 1,358.02 同批保存，复制母计划金额仅返回三行。新增 390 × 844 滚动验收后另一次运行的调价模块也已通过，三个语言版本逐一命中三行金额 |
+| Edge | 桌面实见离线 PASS（含 MYR 1,234.56 x 3 langs），离线文件摘要 `4473efd0e9fa0fca9332c7534e81b8a94312f64e8446ed80d6b89e263949bcc5`。桌面连接两个独立的回环测试地址均超时。受限进程启动独立 Edge 在网页加载前失败。此问题不代表线上服务异常，Edge 共享验收仍待完成 |
+| 旧库及历史 | 用 30fe0a7 生成空白临时测试库，先后两版各自读取同一份临时数据。3 单、288 个库存时段、22 条改价及 5 笔请求重放核对通过。新订单应付 510.35，已收 195 加补收 50，独立押金 30，待收 265.35。另通过临时备份恢复、三店同房号及 5,832 行历史共 84 组查询 |
+
+加入窄屏命中检查后的最终 Chrome 四组全部通过，运行摘要 `06c79f8fbfc7f1362dc735a4b70d5ebd9de9cedc516a7e28668f411b15493b93`。桌面 Edge 离线演练与此次共享窗口检查仍需分开记录。
+
+发布前在本机从 `30fe0a7` 重建候选，再按现有工作流的四个路径打包，交给仓库的 `pms/deploy/ci/extract-release.py` 解包。75 个文件字节一致，33 个运行时变更均沿用原文件，核对了 203 处本地引用。此项未连接主机，无法由此判断主机预装更新程序或在线后端。后续若本人明确同意发布，先核对目标分支未前移和完整候选变更范围，再核对新 Actions 部署步骤、测试站健康与静态资源。后端仅能在获授权的主机上复核，禁止公开 /server/。
+
+在仓库根目录运行。旧版本目录只接受受信任的程序副本。禁止传业务库或用任何旧快照覆盖有新交易的门店。浏览器测试必须使用新的输出目录和对应浏览器可执行文件。
+
+```powershell
+Push-Location pms
+try { node --test --test-concurrency=2 --test-reporter=spec } finally { Pop-Location }
+python -m unittest discover -s pms/test -p 'test_*.py'
+foreach ($case in 'rate-batch','rate-history-safety','rate-history','rate-conflict','rates','rate-calendar','rate-policy-edit','plan-concurrency','desk-refresh','desk-stale-form','desk-access','login-mfa','team-access','trial-signup') {
+  node "pms/verification/dom-$case.mjs" $env:JSDOM_ENTRY
+  if ($LASTEXITCODE) { throw $case }
+}
+node pms/verification/upgrade-rate-synthetic.mjs $env:BASELINE_PMS_DIR
+node pms/verification/desk-backup-drill.mjs
+node pms/verification/rate-history-reconciliation.mjs
+node pms/verification/offline-rate-review.mjs $env:OFFLINE_TEST_HTML
+node pms/verification/run-desk-and-rates.mjs $env:PLAYWRIGHT_ENTRY $env:CHROME_TEST_OUTPUT chrome
+node pms/verification/run-desk-and-rates.mjs $env:PLAYWRIGHT_ENTRY $env:EDGE_TEST_OUTPUT msedge
+```
+
+### 2026-12-31 · 延迟回包、未提交计划与改价历史检索
+
+本次仅运行合成验证。以下结果取代同日较早的浏览器状态。已发布版本为 `30fe0a7`，新候选未推送。
+
+| 环境 | 实际结果 |
+|---|---|
+| Windows 候选 | Node 24.22.1 通过 1,466/1,468。仅 NOBEDS 私有配置文件和住客密钥权限两项失败，未削弱校验。Python 5/5。六组房价 DOM 通过 |
+| Chrome 159.0.8154.113 | `run-desk-and-rates` 4/4，摘要 `5e66c7693d2bf5c92bce1b6b7d82c4fdd2763d676bb4cf67dac0f06a9f4e7936`。三语分别拦住本机服务成功响应，核对仅保存一次、禁止编辑和关闭、恢复响应后正常结束。三语前台共 36 步 |
+| Microsoft Edge 桌面 | 打开本地离线页，核对文件与 PASS 标题，包含 20 条变更、2031 和 2034 两个日期、草稿取消、只读派生计划、房型检索及三语前台。离线文件 SHA-256 为 `8c589a68fd4c2184f06cff43aa910cfece9779394328a7ecd492ebeb3ade0c34`。该页使用内存模拟，不验证后端。独立 Edge 进程在页面打开前退出，未取得共享服务 Edge 的四项结果 |
+| 数据保留 | 旧版两店升级、备份恢复、三店同名计划与同号房间通过。5,832 行历史和 84 组查询通过。跨店账号计数只在临时数据库核对空库、填充、升级、调价及重启，线上仍无统计结果 |
+| 已发布安全版的隔离副本 | 复测成员授权、密码、注册、代理限次、运营汇总、酒店账本及恢复，44/44。无需用真实账号尝试登录或重置 |
+
+在候选仓库根目录执行，输出指向新的本地路径。离线页用桌面 Edge 打开后核对完整 PASS 标题。共享测试要求四个模块全部通过，且 `checks.json` 的 browser、source、pass 必须对应本轮。不得用 Chrome 代替 Edge 记录。
+
+```powershell
+node pms/verification/offline-rate-review.mjs $env:OFFLINE_TEST_HTML
+node pms/verification/upgrade-rate-synthetic.mjs $env:BASELINE_PMS_DIR
+foreach ($name in 'rate-batch','rates','rate-history-safety','rate-conflict','rate-policy-edit','rate-history') {
+  node "pms/verification/dom-$name.mjs" $env:JSDOM_ENTRY
+  if ($LASTEXITCODE) { throw $name }
+}
+node pms/verification/run-desk-and-rates.mjs $env:PLAYWRIGHT_ENTRY $env:CHROME_TEST_OUTPUT chrome
+node pms/verification/run-desk-and-rates.mjs $env:PLAYWRIGHT_ENTRY $env:EDGE_TEST_OUTPUT msedge
+```
+
+在 `30fe0a7` 的隔离程序副本的 pms 目录复跑安全测试。
+
+```powershell
+node --test test/security-members.test.js test/security-login.test.js test/trial-signup.test.js test/proxy-limits.test.js test/hotel-ledger.test.js test/server.test.js test/account-recovery.test.js
+```
+
+### 2026-12-31 · 房型授权异常与升级保留测试
+
+本节为本地验收，未推送。线上基线仍为 `30fe0a7`。全部使用临时生成的门店、账号和账务。没有查询真实跨店账号、操作 Lakeview、提交线上改价或变更部署流程。
+
+| 版本 | 验证结果 |
+|---|---|
+| 本机完整工作树 | Windows Node 24.22.1 共 1,468 项，1,466 通过、2 失败、0 跳过。重建副本在最后增加一条损坏角色防覆盖测试前为 1,465/1,467，Python 5/5。两者运行时代码一致 |
+| 本机完整候选 | 10 组 DOM 通过，含批量调价、历史过滤与导出、并发、登录和成员权限。旧库升级、SQLite 备份恢复、6 批 5,832 行共 84 组查询核对通过。虚构三店同号测试拒绝过期写入和不同内容的重试各 3 次 |
+| 浏览器 | Chrome 159.0.8154.113 四组均通过，源码摘要 `d593fc90734995c3b962be925c180e9897c954ab323259b24ab95e7232b99d74`。两次写入共 20 条，一次写入 12 条含 4 组禁止到店，三语价格校验共 24 项，前台三语 36 步。客用网页独立测试 2/2，390 像素三语共 6 张截图，标志宽 160 像素，选单右边界 370 像素 |
+| 基于 30fe0a7 的独立权限补丁 | 只含 5 个已有运行时文件和 1 个测试。Windows Node 893/895、Python 5/5、6 组 DOM 通过。旧导出按原格式核对整数分，完整候选按三语货币格式核对。此补丁与完整候选互为备选 |
+
+Windows 失败项均为 NOBEDS 配置与住客密钥文件权限检查，未调整断言。未在 Ubuntu 运行本轮改动，旧版 Actions 结果不能代替。Edge 仍待本版独立验证。
+
+在仓库根运行。基线路径只能指向已核实的 `30fe0a7` 程序树的 pms 目录。升级脚本自行创建、检查并回收临时 SQLite，不接受已有数据库路径。
+
+```powershell
+node pms/verification/upgrade-rate-synthetic.mjs $env:BASELINE_PMS_DIR
+node pms/verification/desk-backup-drill.mjs
+node pms/verification/rate-history-reconciliation.mjs
+node --test pms/test/rate-legacy-scope.test.js pms/test/rate-record-report.test.js
+node pms/verification/dom-rate-batch.mjs $env:JSDOM_ENTRY
+node pms/verification/run-desk-and-rates.mjs $env:PLAYWRIGHT_ENTRY $env:TEST_OUTPUT chrome
+node pms/verification/browser-guest-mobile.mjs $env:PLAYWRIGHT_ENTRY $env:GUEST_TEST_OUTPUT
+```
+
+若验证 Edge，单独指定 `EDGE_PATH`、新输出目录与 `msedge` 参数，核对 `checks.json` 的浏览器、源码摘要、四项完成状态与通过标志。不得复用 Chrome 的 PASS。
+
+### 2026-12-31 · 房价与共享前台候选
+
+**已发布基线**　GitHub `jovian-pms-test` 的 `30fe0a74cadb6e1cc330f4618f5da02488020c54` 仅含安全更新。[任务 52887282627](https://github.com/Popo841103/codex-pan/actions/runs/52887282627) 核对 Ubuntu 891 项和 Python 5 项，部署步骤成功。公网健康为 test-only，GET /signup 返回 403，运营接口不带 p 返回 400。没有进行线上登录、支付或改价测试。
+
+**未发布候选**　用相对上述提交的本机完整差异在新目录重建，未改原暂存区。Windows Node 24.22.1 全量 1,461/1,463，跳过 0，已知 NOBEDS 配置和住客密钥私有文件权限两项不通过。保留原断言。Python 5/5。独立房价测试 109/109。价格历史核对 6 个批次、5,832 行、84 组查询，匹配 42,156 项。另核对 10 组 DOM，均通过。
+
+在重建副本的 pms 目录执行，路径参数指向本机已安装的测试依赖。
+
+```powershell
+node --test --test-concurrency=2
+python -B -m unittest discover -s test -p "test_*.py"
+node --test --test-concurrency=2 "test/rate*.test.js"
+node verification/rate-history-reconciliation.mjs
+foreach ($case in 'rate-calendar','rate-batch','rates','rate-history','rate-history-safety','rate-conflict','rate-policy-edit','login-mfa','team-access','trial-signup') {
+  node "verification/dom-$case.mjs" $env:JSDOM_ENTRY
+  if ($LASTEXITCODE) { throw $case }
+}
+node verification/run-desk-and-rates.mjs $env:PLAYWRIGHT_ENTRY $env:TEST_OUTPUT msedge
+```
+
+**浏览器实测**　Chrome 159.0.8154.113 的 `checks.json` 为通过，测试源摘要 `9aee41cf59dd9fe0b97ace94dbb95fa58eea8b972d94c387e6a17f77e3adf888`。独立测试均使用内存库。批量改价两次，写 20 项，排除缺价日和重复日期。另一场景一次写 12 条，重读后有四组禁止到店，再核对 R01。三语跨年报告和 CSV 各有两个价格日，晚数矛盾的原值不再当成有效数据。前台 3 × 12 步，房费 RM240、押金净额与交班差额均为零。
+
+**未验证**　隔离 Edge 启动时报 Crashpad 管道故障，桌面 Edge 连接隔离端口超时。新版 `outputs/START-JOVIAN-EDGE.cmd` 自行运行四组用例，无需报端口、登录或保存账号。直接调用脚本应将 `EDGE_PATH` 指向桌面 msedge.exe，`TEST_OUTPUT` 选尚不存在的输出目录。Chrome 可用 `CHROME_PATH` 和参数 `chrome` 单独运行。必须核对新目录下 checks.json 的浏览器、源码摘要、通过状态和四组完成项，不能沿用旧结果。候选尚无 Ubuntu 发布任务，未变更门店或渠道数据。
+
+### 2026-12-30 · 前台三语、收款竞态和断网回执（本机）
+
+**基线**　GitHub 与本地 HEAD 均为 `45db2019dbaaafb27b04be653607d58050336190`。[Actions 52242140105](https://github.com/Popo841103/codex-pan/actions/runs/52242140105) 仅覆盖该提交。本次未推送、未发布、未访问线上订单或向站点写入。Windows Node 24.22.1 为 1438/1440，跳过 0。两项已知失败是 NOBEDS 配置与住客密钥私有文件权限，不降低校验。Python 5/5。语言修复后从原提交和本机候选补丁重建，83/83 个 DOM 场景通过。之后仅补充独立的双前台浏览器验证与交接说明，未改应用逻辑。
+
+**先复现后修复**　延迟共享收退款响应后旧表单仍可用，放弃结账后另收房费会误弹退房，交班响应丢失后未暂停写入，刷新使马来语账单变回中文。补测交班、现金差异审批和双前台并发。仅核对模拟账，所有浏览器测试使用临时数据和独立浏览器环境。
+
+- Chrome 36/36。每种语言单独登录，核对登录页与账单页刷新保留选项及实际文案。预订一晚 RM100，取消释放库存，恢复后改为两晚每晚 RM120。收 RM240 和押金 RM50。持有押金时禁止结账，退清后提前退房，选择保留总房费。可用库存释放，关账和交班核对 3 笔流水，住宿收入及应交现金均 RM240，押金净额、应收和交班差额均为零。刷新后无新增写入。
+- 两浏览器上下文提交同一笔整单 RM40，HTTP 200 和 409，版本只加一。随后分别延迟两笔不同的 RM10，切换标签和返回主订单均使旧表单失效，各记一笔。另测交班回包两次丢失及审批后读取失败，重新读取回执且不重复写入。
+- Chrome 共享房价与房情表验证通过。多区间保存 1 批、12 项变动、重读后 4 条限制入住变动，查询到 R01 并返回。桌面 Edge 已连接，但访问本机测试站超时。独立 Edge 进程在加载页面前因 Crashpad 管道错误退出。尚未取得可核实的 Edge 前台验收记录。
+
+从 `pms` 目录复跑。浏览器入口只允许选择本机的 msedge 或 chrome，传入本机 Playwright 模块和单独的输出路径。测试不访问正式系统。
+
+```powershell
+node --test --test-concurrency=2
+python -B -m unittest discover -s test -p "test_*.py" -v
+node verification/dom-settlement.mjs $env:JSDOM_ENTRY
+node verification/dom-receipt-recovery.mjs $env:JSDOM_ENTRY
+node verification/browser-desk-journey.mjs $env:PLAYWRIGHT_ENTRY $env:TEST_OUTPUT chrome
+node verification/browser-desk-journey.mjs $env:PLAYWRIGHT_ENTRY $env:TEST_OUTPUT msedge
+# 后两条使用本机已经指定的 CHROME_PATH。按输出核实实际浏览器。
+node verification/browser-desk-conflict.mjs $env:PLAYWRIGHT_ENTRY $env:TEST_OUTPUT
+node verification/edge-shared-review.mjs $env:PLAYWRIGHT_ENTRY $env:TEST_OUTPUT
+```
+
+本机启动器位于仓库外 `outputs/START-JOVIAN-EDGE.cmd`。输出按次分目录，需核对 `msedge-desk.json`、三语截图及 `rates.log` 的 Edge 结果。命令内容预览或只看到 PASS 文本不能代替执行记录。
+
+### 2026-12-30 · 同价开售、改价查询和共享套间时段（本机）
+
+**版本与边界**　工作区与 GitHub `jovian-pms-test` 的提交基线为 `45db2019dbaaafb27b04be653607d58050336190`。[Actions 52242140105](https://github.com/Popo841103/codex-pan/actions/runs/52242140105) 只覆盖原提交。本轮为本机未提交改动。未合并、未部署、未操作实际门店或外部渠道。
+
+| 项目 | 本轮证据 |
+| --- | --- |
+| 红灯 | 先复现同价修复漏更新派生价、直接计划 CTD 修复未进入查询、关联销售状态缺失、匿名日余量误作带时间报价。随后复现旧损坏金额和 500 晚被显示为有效值，以及同编号计划误显示另一名称 |
+| Node / Python | Windows Node 24.22.1 通过 1438/1440，跳过 0。两项既有私有权限失败涉及 NOBEDS 配置、住客加密密钥，未放宽检查。Python 5/5。尚无本轮 Ubuntu CI |
+| 共享前台 | 临时 SQLite 模拟两套间，旧客 18:00 退，另有未分配套间 19:00 到。完整店与受限前台的日余量都是 2。15:00 查整店为 0，匿名日数量不能给带时间的请求报价，返回 `scope`。另用受限员工对同一房号提交，15:00 和 17:59 均返回 `inventory_conflict`，原状态不变，18:00 成功一次 |
+| 浏览器 | 隔离 Chrome 三语 24/24。原价重开前预览曾只列 2 格。修正后一次提交 3 格，刷新后按照派生计划、销售状态、批号筛选，历史、报表和下载的 CSV 只有实际更正的那天。马来文 412 像素下确认可滚动读到最后一条派生更正。同号计划只显示编号，原价格和两个日期仍可查 |
+| 历史与导出 | 6 批共 5832 条模拟记录，84 组筛选比对 42156 条匹配结果。查询及导出不修改旧记录。30 模块离线合成页面在 Chrome 通过，另含同价重开与三语历史断言 |
+| DOM | 以本轮中段补丁从原提交重建后 83/83。补上同号计划的名称歧义保护后，重跑下列 7 项相关 DOM 验证均通过。最终在共享套间回归中追加实际命令断言，4 个相关 Node 文件 56/56，不与全量重复加总 |
+| 临时提取 | 本机候选 74 文件、54 次语法检查、健康、本机 22 件资源摘要和 489 个标识。临时 SQLite 备份恢复、收款重放、4 个模拟前台 16 轮 789 次非登录请求通过。改期、分房、恢复取消和新建竞争最后一间时只有一笔成功，3 笔版本过期，按新版本再试均返回冲突 |
+| 三店演练 | 四个 CSV 渠道标签，12 笔重复收款与 12 个含糊表头被拒绝。16 笔模拟订单及 MYR 1841 不变。另测三店各 400 间，1197 个到期未退，每店只接受最后一间。没有真实 OTA 往返 |
+
+**Edge 和外部验收**　隔离 Edge 离线尝试超时。独立临时目录启动 Edge 浏览器通道时出现 Crashpad 管道中断 `0x6D`，未能在目标 Edge 核验页面。没有在员工个人会话运行测试。上述结果不能用作测试站通过或外部渠道可用的证明。三店继续用原接单系统。
+
+**复跑**　从 `pms` 目录执行。其他 DOM 全量命令和环境变量见下方 12 月 29 日记录。只使用合成数据库，临时浏览器仅连接回环测试服务。
+
+```powershell
+node --test --test-concurrency=2
+python -B -m unittest discover -s test -p "test_*.py" -v
+node --test test/rate-calendar.test.js test/rate-record-report.test.js test/room-scope-availability.test.js test/channel-inventory-aliases.test.js
+node verification/rate-history-reconciliation.mjs
+node verification/three-property-transfer.mjs
+foreach ($case in 'rate-history','rate-history-safety','rate-conflict','rate-batch','rate-calendar','rate-policy-edit','rates') {
+    node "verification/dom-$case.mjs" $env:JSDOM_ENTRY
+    if ($LASTEXITCODE -ne 0) { throw $case }
+}
+node verification/browser-rate-current.mjs $env:PLAYWRIGHT_ENTRY "$env:PMS_OUTPUT/rates"
+node verification/offline-rate-review.mjs "$env:PMS_OUTPUT/rates-offline.html"
+```
+
+### 2026-12-29 · 受限账号库存、价格和窄屏历史（本机模拟）
+
+**范围**　GitHub `jovian-pms-test` 与本机 HEAD 同为 `45db2019dbaaafb27b04be653607d58050336190`。[Actions 52242140105](https://github.com/Popo841103/codex-pan/actions/runs/52242140105) 仅覆盖原提交。以下候选版未提交或发布。未使用真实账号、住客、营业库或渠道。
+
+| 检查 | 实测 |
+| --- | --- |
+| Node 24.22.1 / Python | Windows Node 1432/1434，跳过 0。仍是 NOBEDS 配置文件和住客加密密钥私有权限两项失败。未降低权限校验。Python 5/5。候选版未在 Ubuntu CI 执行 |
+| 库存与房价 | 6 个文件 72/72，包含在 Node 总数内。先复现 3 个分房失败和 3 个计划作用域问题。复核切换查看日 2 → 0 → 2、先后退房 0 → 0 → 2、离店日释放、冲突时 iCal 拒绝不确定的空房以及受限视图不含隐藏资料 |
+| DOM | 从原提交加候选补丁在临时目录重建，83/83 通过。之后仅更新窄屏 CSS、浏览器断言、发布标识检查和文档。前端与服务端 JS 与重建版本一致 |
+| 本机独立无头 Chrome | 房价与历史三语 21/21，改期三语 4/4。含另一位受限前台登录、历史两日期保留、同号报价拒绝、独立计划一次提交与 CSV 核对。先复现 412 像素时快捷键覆盖操作时间，再验证 320、390、412、760 像素。30 模块离线页自检通过，无页面异常 |
+| 改期与三店演练 | 648 个场景、4356 个房晚。606 个允许，42 个拒绝。324 个待收，282 个待退。三店 × 四种 CSV 来源标签，重复收款与歧义表头各拒绝 12 次。24 个价格格、6 次安全重试，16 笔订单及 MYR 1841 保留。另测三店各 400 间，共 1197 个到期未退，每店只接受最后一间，下一笔拒绝。无真实 OTA 请求 |
+| 本机临时服务 | 提取 74 个文件，54 项 JS 语法检查。仅本机 `/healthz`、22 项 HTTP 文件摘要和 489 个标识。临时 SQLite 备份、恢复、收款重放和退房通过。4 客户端、16 轮、789 个非登录请求。另测同房晚改期、分房、取消恢复、新建竞争，1 笔生效，3 笔版本冲突，更新版本再请求均被拒绝 |
+
+**复跑**　从 `pms` 目录执行，所有数据均为合成数据。浏览器参数见下一节。本轮 Windows 隔离 Edge 仍缺现场验收，Chrome 结果不代替 Edge。没有发布后的公网验证。
+
+```powershell
+node --test --test-concurrency=1
+python -B -m unittest discover -s test -p "test_*.py" -v
+$focused = 'room-scope-availability','rate-cell-integrity','overdue-availability','room-board','day-parity','bulk-types-preview'
+$paths = $focused | ForEach-Object { "test/$_.test.js" }
+node --test --test-concurrency=2 @paths
+node verification/three-property-transfer.mjs
+node verification/amendment-reconciliation.mjs
+node verification/desk-concurrency-drill.mjs
+node verification/desk-backup-drill.mjs
+$cases = Get-ChildItem verification/dom-*.mjs
+foreach ($case in $cases) {
+    node $case.FullName $env:JSDOM_ENTRY
+    if ($LASTEXITCODE -ne 0) { throw $case.Name }
+}
+node verification/communications-dom.mjs $env:JSDOM_ENTRY
+node verification/dom-folio-split.mjs $env:JSDOM_ENTRY --amend
+node verification/dom-folio-split.mjs $env:JSDOM_ENTRY --lines
+node verification/browser-rate-current.mjs $env:PLAYWRIGHT_ENTRY "$env:PMS_OUTPUT/rates"
+node verification/browser-amend-prices.mjs $env:PLAYWRIGHT_ENTRY "$env:PMS_OUTPUT/amend"
+```
+
+### 2026-12-29 · 改期、分房与取消恢复（本机模拟）
+
+**发布边界。** 本机 HEAD 与 GitHub `jovian-pms-test` 相同，均为 `45db2019dbaaafb27b04be653607d58050336190`。[Actions 52242140105](https://github.com/Popo841103/codex-pan/actions/runs/52242140105) 对应原提交。本批未提交、推送或部署，未使用线上账号或真实订单。
+
+| 验证范围 | 结果 |
+| --- | --- |
+| Windows Node 24.22.1 | 1427/1429，跳过 0。仍为 NOBEDS 配置文件和住客加密密钥私有权限两项失败。保留原校验，候选版尚无 Ubuntu CI 结果 |
+| Python | 5/5 |
+| 房态、改期、恢复与权限 | 15 个文件 162/162。跨午夜入住及撤销退房核对实际所在房。未配置营业日时，同一受限快照切换日期显示 2 → 0 → 2，核对可见范围、无隐藏房号或订单号及原数据未变。设置营业日后核对退房前后 0 → 2 |
+| 逐夜金额 | 648 个场景、4356 个房晚。606 个允许、42 个拒绝。允许的场景中 324 个待收、282 个待退 |
+| DOM | 批中从原提交加当时工作区补丁重建，83/83 通过。补充分段、跨午夜及受限投影后重跑下列 12 项，前 9 项通过，续跑最后 3 项通过 |
+| 无头 Chrome | 三语多区间房价和历史 18 项、改期 4 项通过。含跨年离散日期同次提交、版本冲突拒绝、重新读取历史和 CSV、占用房不可选、改期冲突时不保留旧预览。成功续住样例为 MYR 100 + 125 + 100，另附加费 15，已收 70，待收 270，押金 30 独立 |
+| 临时提取后启动 | 仅打包受跟踪运行文件，排除账号恢复配置。74 个文件，54 项 JS 语法检查。初次检查发现旧的自然日占用调用标识已更名，更新为实际的自然日、营业日和分段检查并增加断言。重验本机健康、22 件 HTTP 资源的全文摘要和 480 个标识。后端路径不公开。临时 SQLite 备份、复原和重放通过 |
+| 四前台 HTTP | 16 轮 789 次非登录请求，80 次生效、240 次版本冲突、128 次原请求重放。另测未退房下最后一间入住，以及同房晚续住、换房、恢复取消和新建竞争。一笔生效、三笔版本冲突、胜者重放不重复执行，另三笔按新版本再请求均返回库存冲突。核对流水、押金、余额、订单、审计和幂等记录 |
+
+**在 `pms` 目录复核。** 下列命令只访问模拟库或本机服务。环境变量指向本机 jsdom、Playwright 模块入口和仓库外的截图目录。
+
+```powershell
+node --test --test-concurrency=2
+python -B -m unittest discover -s test -p "test_*.py" -v
+node verification/amendment-reconciliation.mjs
+node verification/desk-concurrency-drill.mjs
+node verification/desk-backup-drill.mjs
+node verification/verify-ui-review.mjs --local-only
+$checks = 'rate-history','reservation-restore','assign-room','booking-requests','room-scope','room-board','day-parity','home-parity','bulk-parity','bulk-types','rate-batch','workflows'
+foreach ($check in $checks) {
+    node "verification/dom-$check.mjs" $env:JSDOM_ENTRY
+    if ($LASTEXITCODE -ne 0) { throw $check }
+}
+node verification/browser-rate-current.mjs $env:PLAYWRIGHT_ENTRY "$env:PMS_OUTPUT/rates"
+node verification/browser-amend-prices.mjs $env:PLAYWRIGHT_ENTRY "$env:PMS_OUTPUT/amend"
+```
+
+**待验收。** 隔离 Edge 在此环境此前启动遇到 Crashpad 管道错误，本批只采用隔离 Chrome。未连接现场浏览器。未验证三店真实导入、在住及未结账核对、外部渠道双向同步和切回。NOBEDS、支付、TTHotel 保持未配置。
+
+### 2026-12-29 · 前台和官网库存复核（本机工作区）
+
+**基线**　GitHub 比较 `jovian-pms-test` 与 `45db2019dbaaafb27b04be653607d58050336190` 一致。[Actions 52242140105](https://github.com/Popo841103/codex-pan/actions/runs/52242140105) 只覆盖旧版本。本次未触发发布，未按新版本检查公网。保留既有 10 项暂存和工作流。
+
+- **复现。** 两间房中有一间逾期在住，另一间已被预订。旧版页面已报零房，前台仍能接受早先的申请。单独可售的整套和单间还可能共用同一间。现分别在组合询价前和前台成单时复核。官网未通过的申请不新增事件或使用优惠，确认冲突时原申请可在库存释放后重试。预约没有触发真实收款。
+- **用例变化。** 新增 20 项。对两处需要“已存在下一单”的旧测试，先建下一单再发生逾期，保留原库存、入住冲突、版本和审计断言。各自增加逾期后新建同房必须失败的断言。两处 Windows 权限用例和运行时校验原样保留。
+- **全量。** Windows Node 24.22.1 通过 1391/1393，跳过 0。仅原有 NOBEDS 配置、住客加密密钥文件的两项私有权限断言失败。Python 5/5。单独跑库存、申请、报表和批量试排六个文件 76/76，分段房间用例 11/11。
+- **界面。** 本次运行下列 11 个 DOM 脚本，均通过。草稿重报价覆盖 84 个合成场景。房价批量提交覆盖非连续区间、星期、派生价、版本冲突和刷新后历史。库存覆盖三语门店切换、手动将查看日期调早、房价日历与管理页、房态分享的本地预览、当天和未来库存。未复制或发送。此次未重跑全套 83 个 DOM 脚本。
+- **隔离 Chrome。** 三个脚本合计 33 项 PASS。房价 18、草稿 12、官网申请 3。每种语言核实两间房加一张床共 MYR 477，保留原有报价，第一次取消确认不写订单，再次确认只创建一个主单且没有收款。过高报价被拒，优惠后可再申请。另核实多区间 WK 改价后刷新、历史明细和 CSV 一致。仅回环地址和内存库。隔离 Edge 启动仍报 Crashpad `TransactNamedPipe 0x6D`，未计入通过。
+- **安装范围。** 本地按原安装范围提取 74 个文件，54 项语法检查和本机 HTTP 的 22 个文件、471 个标识通过。SQLite 备份还原通过。四个模拟前台共 789 个非登录请求，16 轮内 80 个成功写入、240 次版本冲突、128 次幂等重放。最后一间的单独回归只接受一单，保留原在住，拒绝另外三个旧版本和四次新提交，四次重放不重复落单。
+- **未验证。** 新版本 Ubuntu CI、现场 Edge、真实物业房型映射和完整迁移、增量和账务差异、真实 OTA 双向联调、支付、门锁及切换回退。三店维持原有业务来源。
+
+在仓库根目录运行 Python 和单项脚本，Node 全量从 `pms/` 运行。DOM 名称统一为 `pms/verification/dom-名称.mjs`，传入本机 jsdom 的 `lib/api.js`。浏览器脚本传 Playwright 入口和独立测试输出目录，使用隔离 Chrome 可执行文件。
+
+```text
+python -B -m unittest discover -s pms/test -p "test_*.py" -v
+cd pms
+node --test --test-concurrency=2
+cd ..
+node --test pms/test/overdue-availability.test.js pms/test/bulk-types-preview.test.js pms/test/public-continuous-availability.test.js pms/test/booking-selection-consistency.test.js pms/test/inventory-report-segments.test.js pms/test/public-quote-restrictions.test.js
+node --test pms/test/segment-occupancy.test.js
+DOM  booking-requests  rate-calendar  rate-batch  draft-requote  rate-history  bulk-types  rate-conflict  rates  rate-history-safety  rate-policy-edit  property-site
+Chrome  browser-rate-current.mjs  browser-draft-requote.mjs  browser-booking-quote.mjs
+node pms/verification/verify-ui-review.mjs --local-only
+```
+
+### 2026-12-29 · 开售校验、价格日和草稿并发（仅本机）
+
+**版本**　`jovian-pms-test` 与本机提交 `45db2019dbaaafb27b04be653607d58050336190` 比较一致。GitHub [Actions 52242140105](https://github.com/Popo841103/codex-pan/actions/runs/52242140105) 为基线成功记录。未推送本机补丁，未触发新部署，未使用线上账号、真实业务数据或任何已登录的浏览器会话。
+
+- **红灯与修正**　合成旧政策复现了两个非连续日期一起开售、主计划或关联计划损坏时整批仍成功的问题。补充 `public-quote-restrictions.test.js`、`rate-calendar.test.js` 后修复。默认日历的一处长提示与原短标签冲突，恢复短标签并用 title 和 aria-label 提供详情。首次全量检查还发现餐项同时失效时不应返回销售状态。修复后，异常计划只显示有独立验证依据的已记停售提示，不返回有效价格或 sale。原 `channel-rate-terms.test.js` 断言未改。单独运行三个文件 41/41。
+- **全量**　在 Windows 的 `pms` 目录以 Node 24.22.1 执行 `node --test --test-concurrency=1`，1,371/1,373 通过，0 跳过。仅 NOBEDS 配置和客人加密密钥两项私有文件校验失败，未放宽检查。仓库根目录执行 `python -B -m unittest discover -s pms/test -p "test_*.py" -v`，5/5 通过。未用旧的 Linux 记录代替本轮 CI。
+- **DOM**　基于原提交和累积补丁重建副本，不带账号恢复配置。用 Node 运行所有 `pms/verification/dom-*.mjs`、`communications-dom.mjs` 及 `dom-folio-split.mjs` 的 `--lines`、`--amend` 分支。第一版 82/83，默认日历短标签用例失败。修正后重新生成隔离副本，最终 83/83 通过。示例为 `node pms/verification/dom-booking-preparation.mjs <jsdom/lib/api.js绝对路径>`。同法执行 `dom-booking-engine.mjs`、`dom-default-calendar.mjs`、`dom-rate-batch.mjs` 及 `dom-rate-history.mjs`。最终复测中门店草稿 5 次读取都返回 HTTP 200，耗时 11 至 56 毫秒。保留原 8 秒限制，补记状态与耗时，原超时原因没有足够证据定性。
+- **三语浏览器**　使用独立无头 Chrome、全新浏览器上下文与合成内存库。设置 CHROME_PATH 后执行 `node pms/verification/browser-rate-current.mjs <Playwright入口> <截图目录>`。18 组通过，含两日期同批更新、重载、真实下载的明细 CSV、过期写入、无效政策、仍可停售及房型余量。用同一命令参数执行 `pms/verification/browser-draft-recovery.mjs` 通过 21 组，含同店保存未返回时切换语言、其他门店独立读写、模拟 503 读写失败、旧本地页面冲突、损坏草稿保护和恢复后重新读取。测试页面未访问外网。可看本机图文记录 `../outputs/JOVIAN-guards.html`。
+- **本地安装检查**　`node pms/verification/verify-ui-review.mjs --local-only` 和本机 `../outputs/JOVIAN-local-extract-check.py` 通过。新增草稿资源及房型余量、取消政策、报表区间标识。74 个文件，54 项语法检查，回环 /healthz 为 test-only，22 份前端资源与本机哈希一致，471 个标识。SQLite 备份恢复、4 台前台并发 789 次请求、最后一间仅一笔写入成功。
+- **现场缺口**　`node pms/verification/offline-rate-review.mjs <HTML路径>` 生成的最新版离线演练在 Chrome 通过，包含两日跨年价格、历史核对及外币拦截。未操作桌面 Edge，未完成目标 Edge 共享访问。三家酒店没有迁移或切换。仍需核对真实房号、房型和订单增量、渠道收发及回退。NOBEDS、支付、TTHotel 未完成实测。
+
+### 2026-12-29 · 跨年改价、报价和营业日（本机候选）
+
+**发布状态**　GitHub `jovian-pms-test` 与本机提交 `45db2019dbaaafb27b04be653607d58050336190` 比较结果相同。此前 [Actions 52242140105](https://github.com/Popo841103/codex-pan/actions/runs/52242140105) 成功，仅覆盖原提交。本轮没有合并、推送、部署或切换渠道。以下均使用合成数据。
+
+- **全量回归**　在 Windows 的 `pms` 目录以 Node 24.22.1 执行 `node --test --test-concurrency=1`，1,366/1,368 通过。两个失败来自 NOBEDS 配置、客人加密密钥的私有文件权限检查。没有关闭检查、修改断言或降低 Ubuntu CI 要求。仓库根目录执行 `python -B -m unittest discover -s pms/test -p "test_*.py" -v`，5/5 通过。改价报表三语用例此前发现新表格属性含内部字段名，改为通用列分组后 `node --test pms/test/rate-record-report.test.js` 11/11 通过。
+- **DOM**　从原提交和累积补丁重建隔离副本，排除账号恢复配置。用 Node 24.22.1 并行两个进程执行 `pms/verification/dom-*.mjs`、`communications-dom.mjs` 以及 `dom-folio-split.mjs` 的 `--amend`、`--lines` 分支。首轮 82/83 通过。`dom-booking-preparation.mjs` 等待门店草稿加载超时，未记录出错请求的状态，原因未定位。同一补丁重建后保持脚本、断言和超时原样，单独连续 3/3 通过。批量改价、改价历史和导入各复测 1/1 通过。复核示例为 `node pms/verification/dom-rate-history.mjs <jsdom/lib/api.js绝对路径>`，同法执行 `dom-import-property.mjs`、`dom-draft-requote.mjs` 和 `dom-rate-batch.mjs`。此前在 Node 26 并行运行时，批量改价一次未找到门店按钮，隔离复测通过。
+- **独立 Chrome**　以 CHROME_PATH 指向浏览器，执行 `node pms/verification/browser-rate-current.mjs <Playwright入口> <截图目录>`。最终运行时版本在中文、英文、马来文共 15 组检查通过。核对了 360、760、1080、1440 像素宽度的明细表以及桌面和手机中的导航遮挡。合成 WK 在 2031-01-01 和 2034-02-02 分别由 MYR 120 和 140 改为 263.71，重载后房态同批两天、统计两行、下载的 CSV 含表头和两条明细。原订单价格不变。以相同参数执行 `browser-import-property.mjs`，在住资格与本店营业日一致。未初始化时收款营业日为空且界面提示。另覆盖同房 20:29 冲突与 20:30 衔接。
+- **金额与恢复**　在仓库根目录用 Node 分别执行 `pms/verification/three-property-transfer.mjs`、`upgrade-rehearsal.mjs`、`rate-history-reconciliation.mjs`、`channel-price-reconciliation.mjs`。三店预演核对 24 项房价及 16 笔订单，保留原金额 MYR 1,841。价格历史核对 5,832 行和 84 次查询，渠道价格核对 4,380 个日格。另用本机 `../outputs/JOVIAN-intake-153.mjs` 重试 6 批，153 笔合成订单仍为 51 笔收款。
+- **安装副本**　`node pms/verification/verify-ui-review.mjs --local-only` 与本机 `../outputs/JOVIAN-local-extract-check.py` 检查提取后的 74 个文件、54 项语法、21 份 HTTP 资源及 452 个标识。SQLite 备份恢复和四台前台 789 次请求通过。四台同时分配最后一间，只有一台成功，另外三台的过期版本被拒绝，重放没有重复入账。
+- **未通过实测的边界**　此前 Edge 只完成旧版离线改价演练，桌面连接测试端口超时。未再接管桌面。新跨年流程和共享访问仍须用目标 Edge 验收。三店未迁移。真实订单增量、渠道回执、可售数、回退、NOBEDS、支付和 TTHotel 未完成现场联调。本机并发通过不代表 OTA 已同步。
+
+### 2026-12-29 · 门店导入与并发价格复核（本机候选）
+
+**代码基线**　GitHub 比较 `45db2019dbaaafb27b04be653607d58050336190` 与 `jovian-pms-test` 为相同。旧 [Actions 52242140105](https://github.com/Popo841103/codex-pan/actions/runs/52242140105) 成功，未发布本机改动。未读取正式库、客人资料、凭据或外部渠道。
+
+**先复现后修复**　原导入可能把取消状态当成预订，忽略独立时刻、已收列或渠道编号，跨店同房号还可能导入当前门店。补充用例复现括号内来源被错误解析为直订、付款方式错误降为银行、带外币的金额列按马币记账。修正后导入与渠道定向 55/55。日历独立测试漏载两个渠道函数，接入实际函数并补检标签过滤后 6/6。改价竞争原来只刷新主日历，修正后 DOM 和 Chrome 都确认弹窗内价格及历史一并更新。
+
+- **全量**　Windows Node 26.13.1 在 `pms` 执行 `node --test --test-concurrency=2`，1,358/1,360 通过。仅 NOBEDS 配置及客人加密密钥两个私有文件权限用例失败。未跳过、改低断言或修改 CI。仓库根目录执行 `python -B -m unittest discover -s pms/test -p "test_*.py" -v` 通过 5/5。以原提交重建隔离副本，排除账号恢复配置。83/83 DOM 通过，含所有 dom-*.mjs、communications-dom.mjs、dom-folio-split.mjs 的 --lines 与 --amend 分支。
+- **重点 DOM**　在仓库根对 `pms/verification/` 下的 `dom-import-property.mjs`、`dom-order-contacts.mjs`、`dom-rate-conflict.mjs` 分别用 Node 执行，首个参数为 jsdom/lib/api.js 的绝对路径。覆盖三语、门店切换、51 行分页、不同到离时刻、金额空值和零值、外币、Hotels.com 识别、同名计划和过期草稿。
+- **浏览器**　用 CHROME_PATH 指向独立 Chrome，分别执行 `node pms/verification/browser-rate-current.mjs <Playwright入口> <本机截图目录>` 和 `node pms/verification/browser-import-property.mjs <Playwright入口> <本机截图目录>`。三语内存共享测试通过。前者确认两组闰日价格及历史、三日竞争返回 409，后者确认写入、重载、重复导入拒绝、中断、分批和回退。含三语金额文件异常、20:29 拦截、20:30 衔接、0005 原编号和本店筛选。离线 30 模块页在 Chrome 通过。Edge 启动时 Crashpad 管道 0x6D，独立无头运行也未返回测试标题或截图，不列为通过。
+- **预演**　在仓库根分别以 Node 执行 `pms/verification/three-property-transfer.mjs`、`upgrade-rehearsal.mjs`、`rate-history-reconciliation.mjs`、`channel-price-reconciliation.mjs`。通过三店四种渠道标签、16 笔住宿和 24 个价格单元、三店各 400 间的最后一间、升级与重启、5,832 行价格历史的 84 次查询、4,380 个价格日期的独立复算。工作区额外命令 `node ../outputs/JOVIAN-intake-153.mjs` 使用临时内存库，153 笔合成住宿、6 次分批重放、12 次改名重复尝试均符合预期，脚本不随发布安装。
+- **本机安装检查**　临时目录提取 74 个文件，54 个脚本语法检查通过。`node pms/verification/verify-ui-review.mjs --local-only` 验证本机测试健康、21 个前端文件及 444 处标识，包括 data-import-property-matches、data-import-unreported、data-import-page-count 和 recordedChannelLabel。临时 SQLite 备份与恢复通过。四前台 789 次非登录请求，最后一间仅一笔成功。未验证本批 Ubuntu、线上服务、正式跨平台切换或 NOBEDS、支付、TTHotel。
+
+### 2026-12-29 · 多区间调价及前台价格复核（本机）
+
+核对 GitHub `jovian-pms-test` 与本机 HEAD 同为 `45db2019dbaaafb27b04be653607d58050336190`。原 [Actions 52242140105](https://github.com/Popo841103/codex-pan/actions/runs/52242140105) 成功。下面仅验证本机改动和合成数据，未推送。未核验新版本在 Ubuntu 或公网的表现。
+
+- **复现**　先在三语 DOM 和 Chrome 模拟输入 47 后恢复 0，浏览器随后依次发出 change 和 blur。修正前批量选房会直接加进草稿，普通住宿提交错误金额。钟点房 3 小时 25 变 8 小时 35、同价换房的静默和失焦用例新增 12 项修复前均失败，修复后草稿复核合计 63/63。普通住宿与批量选房同样先显示变化，不发首次提交。
+- **三语 Chrome**　全新浏览器环境和内存共享服务，禁止外部请求。两个范围含同一闰日，两组固定价后分别上调及下调 10%，检验 2 个批次、8 个变更、解除限制、刷新后历史、390 像素价格预览、同名归档目标变化、批量关房和入住房号。普通住宿、钟点与批量失焦复核后，对比整份业务状态不变。离线验证 30 个模块也在 Chromium 通过。独立 Edge 启动报 Crashpad `TransactNamedPipe 0x6D`，没有进入页面。不能据此判断公网或员工浏览器故障。
+- **多店**　`three-property-transfer.mjs` 在三家合成酒店分别加载四种平台名称。12 次重复和 12 个有歧义的编号表头被拦截。三店共 16 单，已收 MYR 1,841。每店两套同名计划、三个日期范围、四个去重后的指定工作日。共 24 个价格与预览逐一相符。3 个过期版本、3 次同一请求编号改用其他金额的重放及 1 次跨店写入被拒，6 次相同请求安全重放。16 单和收款原样保留。独立演练三店各 400 间时，每店只有最后一间能入住。数字仅为合成规模。平台名称用于 CSV 来源核对，未验证真实格式、签约或回执。
+- **回归**　Windows Node v26.13.1 为 1,344/1,346。仅 NOBEDS 配置文件与客人加密密钥文件两项私有权限检查失败，断言未改。Python 5/5。失效餐项和合法停售日另有 Node 与 DOM 用例。DOM 共 83 项，计入单项复测。初轮并行时房价批量脚本未找到测试店，单跑和重新构建均通过。更新表单校验后，旧前台脚本只直接赋值，触发静默恢复保护。改用实际 input、change 和点击，增加房号及订单唯一性断言后单项通过。原超时及业务校验保留。
+- **安装检查**　仅在临时目录使用现有提取逻辑，排除账号恢复配置。74 个文件、54 次 JS 语法校验、21 个本机 HTTP 资源和 426 个标识。备份还原及外键检查通过。四前台共 789 次请求，含 80 次成功改动、240 次过期版本拦截和 128 次重放。最后一间争用只有一个成功。旧版升级保留双店账号权限、96 条占用记录与 24 份回执。6 批改价 5,832 行，共 84 次查询。渠道对照 4,380 个日数据，2,160 个共同单元格一致。
+- **限制**　NOBEDS 仅试算，支付与 TTHotel 未实测。真实房型库存、销售价、客户及订单未导入，原接单通道未变。后续发布需获负责人明确同意，再查新提交的 Actions、测试站健康与静态文件。不要以原版 Actions 或本机输出代替新版本发布证据。
+
+仓库根目录复验。沿用下文的 jsdom、Playwright 和 Chrome 路径，测试资料来自脚本自身生成的合成数据。
+
+```powershell
+Push-Location pms
+node --test --test-concurrency=2
+Pop-Location
+python -B -m unittest discover -s pms/test -p "test_*.py" -v
+node pms/verification/verify-ui-review.mjs --local-only
+node pms/verification/three-property-transfer.mjs
+node pms/verification/upgrade-rehearsal.mjs
+node pms/verification/rate-history-reconciliation.mjs
+node pms/verification/channel-price-reconciliation.mjs
+foreach ($name in 'rate-batch','bulk-types','reservation-restore','draft-requote','front-desk-walkthrough','plan-concurrency','rate-policy-edit','property-site','booking-engine','sync-review') {
+  node "pms/verification/dom-$name.mjs" $jsdom
+  if ($LASTEXITCODE) { throw $name }
+}
+node pms/verification/browser-rate-current.mjs $playwright $output
+node pms/verification/offline-rate-review.mjs "$output/rate-offline.html"
+```
+
+### 2026-12-29 · 交接核对、房态偏好、改价追溯（本机）
+
+**版本与证据**　核对时 GitHub `jovian-pms-test` 与本机 HEAD 为 `45db2019dbaaafb27b04be653607d58050336190`。[既有流水线](https://github.com/Popo841103/codex-pan/actions/runs/52242140105) 只对应旧提交。本批未推送或部署。保留原暂存区，未读线上门店资料或连接外部账号。没有本批公网或 Ubuntu CI 结论。
+
+- **先复现再修复**　模拟门店出现旧客到离店日未退与同房重复在住，或旧手工单与来源备用编号重合，旧试运行仍可能显示匹配。新检查覆盖床位与整套共用、换房分段、旧记录缺房号、同主单多个房间和渠道不明。一次回归误把仅有房型的 NOBEDS 测试记录当作指定房号，已恢复其原库存规划，原断言保留。
+- **金额与来源**　逐夜价按日期核对，等总额两晚互换可见。测试区分已收为零、来源没有提供已收、原账受保护、前台另收及押金。门店修改、缺少金额核对的旧试运行和未保存配置均不能直接转单。订单列表页数不明时需要明确结束证据。异常日期和不能精确转成原客户端数字的酒店号在发送前拦截。以上使用本地合成输入，无真实网络。
+- **浏览器**　隔离 Chrome 使用合成本地 HTTP 与 SQLite。中文、英文、马来语各测逐夜价和已收变化、未知已收、完全匹配，再修改未保存酒店号。页面只截取核对面板。检查四张业务表无变化和无外部请求。412 像素下发现表格溢出和浮动按钮遮挡，改为窄屏单列，新增订单入口移到本页标题旁。Edge 隔离进程在启动时出现 Crashpad `TransactNamedPipe 0x6D`，未能验收。另测离线三店清单中马文四种回复、重复行与跨店防混、390 和 1300 像素、3 张合成图，无网络请求。
+- **回归**　Windows 本机 Node v26.13.1 全量 1,342 项，通过 1,340 项，仅 NOBEDS 配置私有文件和客人加密密钥私有文件两项失败，原断言不变。同步相关集中回归 76/76，Python 5/5。干净副本 DOM 83/83。之后补了列表页数与酒店号检查以及浮动按钮定位，已在最终副本复测同步、改价历史、账号和门店切换四个 DOM。并行运行时出现本机超时，单独复测三语 Chrome 房价、历史、批量关房和现场入住通过，未更改超时或断言。临时安装副本 74 个文件，54 个 JS 通过语法检查，21 个本机 HTTP 文件核对 416 个标识。合成备份恢复、旧版升级、三店导入、最后一间房竞争与四前台 789 次请求均通过。复核 5,832 行改价历史、4,380 个日库存和 372 个报表单元格。
+- **部署边界**　新逻辑已并回安装器既有文件。没有执行真实同步、转单、库存写入、OTA 接管、支付或门锁操作。外部接入和真实订单核对仍未验证。
+
+从仓库根目录复验，jsdom 和 Playwright 使用既有本机入口文件。Chrome 只运行隔离上下文。
+
+```powershell
+Push-Location pms
+node --test --test-concurrency=1
+Pop-Location
+python -B -m unittest discover -s pms/test -p "test_*.py" -v
+node pms/verification/verify-ui-review.mjs --local-only
+node pms/verification/three-property-transfer.mjs
+node pms/verification/upgrade-rehearsal.mjs
+node pms/verification/rate-history-reconciliation.mjs
+node pms/verification/channel-price-reconciliation.mjs
+node pms/verification/dom-sync-review.mjs $jsdom
+node pms/verification/dom-display-options.mjs $jsdom
+node pms/verification/dom-desk-refresh.mjs $jsdom
+node pms/verification/dom-rate-history.mjs $jsdom
+node pms/verification/browser-channel-review.mjs $playwright $output --smartorder
+node pms/verification/browser-rate-current.mjs $playwright $rateOutput
+```
+
+### 2026-12-29 · 关房、日价、三店导入防重（仅本机）
+
+本次对照 `jovian-pms-test` 与 GitHub 时均为 `45db2019dbaaafb27b04be653607d58050336190`。[原 Actions](https://github.com/Popo841103/codex-pan/actions/runs/52242140105) 成功，只覆盖原提交。没有本批 Actions、发布或公网验收。未改工作流或私有文件权限断言。
+
+**先复现再修复**
+
+- 批量选房曾在房价刷新时静默接受两晚同额互换，首次从计划转手工可能误用零价。中英马 DOM 复核单房型、多房型、自动排房、保留手填和显式零价。批改中已停用餐项曾仍可明确开售。已知默认价首次覆盖时的原限制曾显示未知。改价历史核对 6 批、5,832 条、84 次查询、42,156 个匹配项，未放宽报表日期范围。
+- 日历批量关房在旧版仅单段。现有 `bulk_block` 支持原来的一段或 `ranges` 与 `weekdays` 组合，两种输入不可混用。JOVIAN 延续单段不超过 366 晚与 100 个资源的保护，额外沿用最多 20 段，合计最多 366 个不同晚上，星期一为 1、星期日为 7。按实际日期去重合并，任一冲突回退，无部分库存、收据或审计。测试覆盖跨店同号、闰日、末夜冲突、开回一段、重试和确认失效。
+- 日历日库存与带时间的渠道连续库存分开。合成 372 间房、360 笔住宿、12 个维修区间，核对 4,380 个日可售量、372 个报表格、4,380 个渠道条件组合和 2,160 个共同日期结果。200 间房、100 单、四房型连续 14 天的一次本机对比由 3,219 毫秒降至 35 毫秒，计数均为 2,100。仅计算时间，测试用规划次数而非速度做断言。
+- 同店新建或改名曾允许两个同名可售单元。导入重复订单仅改表头及换房也曾重复计收。合成三店四种来源标签中，12 次重复和 12 次不明确编号被阻止。三个有冲突的关房命令全部回退，三次有效关房后报表与日历一致，16 笔住宿已收 MYR 1,841.00。未使用平台真实导出或账号。
+- 3 × 400 个合成房间，保留 1,197 笔到期未退，逐店最后一间入住成功，再订拒绝。四前台 16 轮 789 次本机 HTTP 请求，80 次生效、240 次旧版本拒绝、128 次重放。抢最后一间仅一笔成功。备份恢复、重启和从原版本升级演练通过。
+
+**本机结果**
+
+- Windows Node v26.13.1 共 1,325 项，通过 1,323 项。仅 NOBEDS 配置私有文件与客人加密密钥私有文件权限两项失败，未跳过。Python 5/5。早期颜色回归已修复。独立重建后 DOM 83/83，包括拆账的两个附加模式。74 个安装文件的临时副本通过 54 项 JS 语法和 21 个本机 HTTP 文件共 409 个标识检查，不含账户恢复配置。
+- 合成 Chrome 中英马分别完成房价、批量关房与导入。初次按版本差计数时把异步退房清洁算进关房，已在浏览器测试中先等待并核对清洁任务的房号与日期，再断言关房只增加一个版本。三语均通过。导入测试的第 17 行冲突在第一批写入前被拒绝。离线 30 模块在 Chromium 通过，验收页嵌入 15 张合成截图。隔离 Edge 启动阶段 Crashpad 报 `TransactNamedPipe 0x6D`，无 Edge 成功结论。
+- 真实酒店资料、Windows 以外的本轮 CI、NOBEDS、支付、TTHotel 和实际渠道联调未验证。真实在用系统与账号保持不变。
+
+**从仓库根目录复核，用现有本机依赖路径代入变量**
+
+```powershell
+Push-Location pms
+node --test --test-concurrency=2
+Pop-Location
+python -B -m unittest discover -s pms/test -p "test_*.py" -v
+node pms/verification/verify-ui-review.mjs --local-only
+node pms/verification/three-property-transfer.mjs
+node pms/verification/upgrade-rehearsal.mjs
+node pms/verification/desk-concurrency-drill.mjs
+node pms/verification/desk-backup-drill.mjs
+node pms/verification/rate-history-reconciliation.mjs
+node pms/verification/channel-price-reconciliation.mjs
+Get-ChildItem pms/verification/dom-*.mjs | ForEach-Object { node $_.FullName $jsdom }
+node pms/verification/communications-dom.mjs $jsdom
+node pms/verification/dom-folio-split.mjs $jsdom --amend
+node pms/verification/dom-folio-split.mjs $jsdom --lines
+node pms/verification/browser-rate-current.mjs $playwright $roomOutput
+node pms/verification/browser-import-property.mjs $playwright $importOutput
+node pms/verification/offline-rate-review.mjs $offlineHtml
+```
+
+### 2026-12-29 · 首次补价、异常日与实际在住占用（本机，未发布）
+
+已核对 `jovian-pms-test` 与 `45db2019dbaaafb27b04be653607d58050336190` 相同。[Actions 52242140105](https://github.com/Popo841103/codex-pan/actions/runs/52242140105) 成功仅覆盖原提交。本机工作树保留原有暂存。本轮未推送、合并、发布或复核线上站点。未操作真实客人、订单、收款、渠道和设备。
+
+**复现与回归**
+
+- 先复现已存在但从未设价的房型没有输入框，主动补价会被拒绝。合成默认计划编辑、空值、零值、重复提交和越权限制均已验证。真实 Chrome 截图显示窄屏七天金额不可辨认，390 像素宽度断言先失败，改为自适应排版后实测 320、390、412 及 1420 像素。
+- 不合法的销售值、到离限制、父计划或星期价曾显示为正常价。房态、价格日历、批改现价、逐夜对照与预订准备现在受同一门店日价校验保护。有效的限住价、零价、停售、未定价与重复价仍分别验证。保留历史，不凭当前默认价补写旧记录。
+- 到离衔接时实际仍在住的房间曾导致自动入住失败。单店两个房间的演练中只安排 R2。按段换房的批量清洁曾把数组下标误用为操作日，修复后前后两段和两种选择顺序均核对，混选失败不留部分更改。
+- Windows Node v26.13.1 全量 1,308 项，通过 1,306。仅 `communications.test.js` 的 NOBEDS 私有配置及 `self-checkin.test.js` 的密钥文件权限两项失败。未放宽校验。Python 5/5。
+- DOM 首轮隔离副本 82/83，批量改价流程在加载合成门店时未找到选择按钮。原脚本单独复核通过。应用窄屏和分段清洁修复后，从基线及累计改动重新构建独立目录，最终完整 DOM 83/83。未跳过测试或放宽断言。
+- 本地 Chrome 共享模式使用内存库和环回 HTTP，中文、英文、马来文分别在新库完成首价 86.50、未分房直接入住、旧单仍在 R1、新单 R10。多区间改价、调整模式恢复、重新读取旧价通过。离线 Chromium 重放 30 模块，通过标识 `first default + rate guard + walk-in R2 + clean R1`。Edge 专用进程在启动时出现 `TransactNamedPipe 0x6D`，桌面窗口也无法可靠定位，已停止交互。未验收本版 Edge，未使用桌面画面制作报告。
+- 合成三店各 400 间，1,197 个已到计划离店日仍在住房间。每店只有 R400 可接新客，再增加一单时拒绝且原记录不变。用例仅演练本地分配算法，不代表门店实况或真实渠道同步性能。
+- 用现有解包器在隔离目录检查 74 个候选文件、54 个 JS 语法、21 个 HTTP 资产的 387 个标识。合成备份恢复、4 前台 16 轮 789 次请求通过。另测四台竞争最后一间，一单成功，三单版本冲突，四次同键重放未新增，四次刷新后申请均因占用被拒，无新增收据。升级保留测试权限、已有收据、夜审与月结更正。
+- 价格历史 6 批 5,832 行，84 次查询 42,156 项匹配。离线渠道试算 4,380 个日价和库存单元，2,160 个共同单元一致。NOBEDS、支付及 TTHotel 仍无实联结论。
+
+**复核命令**
+
+从仓库根目录运行，DOM 使用已有 jsdom 入口。浏览器脚本另传已安装的 Playwright 模块入口和独立输出目录，按本机路径指定 `CHROME_PATH`。
+
+```text
+cd pms
+node --test --test-concurrency=2
+cd ..
+python -m unittest discover -s pms/test -p "test_*.py" -v
+node pms/verification/dom-default-calendar.mjs <jsdom/lib/api.js>
+node pms/verification/dom-rate-batch.mjs <jsdom/lib/api.js>
+node pms/verification/dom-rate-conflict.mjs <jsdom/lib/api.js>
+node pms/verification/browser-rate-current.mjs <playwright/index.mjs> <output>
+node pms/verification/offline-rate-review.mjs <local-html>
+node pms/verification/three-property-transfer.mjs
+node pms/verification/desk-concurrency-drill.mjs
+node pms/verification/upgrade-rehearsal.mjs
+node pms/verification/rate-history-reconciliation.mjs
+node pms/verification/channel-price-reconciliation.mjs
+node pms/verification/verify-ui-review.mjs --local-only
+```
+
+[房价口径](../docs/pms/rate-scope-2026-12-28.md) · [切换准备](../docs/pms/readiness-2026-12-28.md)
+
+### 2026-12-29 · 改价模式、预订报价与来源核对（本机候选）
+
+**范围与版本**。本地 `jovian-pms-test` 的 HEAD 和 [GitHub 基线](https://github.com/Popo841103/codex-pan/commit/45db2019dbaaafb27b04be653607d58050336190) 相同。只读核实 [Actions 52242140105](https://github.com/Popo841103/codex-pan/actions/runs/52242140105) 成功，其范围止于原提交。以下改动留在工作树，未改线上数据、原有暂存、工作流或权限。未发布，未验证候选公网行为。
+
+**先红后绿**
+
+1. 多区间改价预览从百分比被还原为固定价后，旧测试界面仍留有 10。DOM 和共享 Chrome 分别验证百分比、固定金额、差额之间的切换，旧确认、数值与方向失效，正确重填后两个计划分两次提交并重新读取价格历史。回读覆盖 0、135.79、110.01、111.11。详情见 [计价核对](../docs/pms/rate-scope-2026-12-28.md)。
+2. 计划已解除父级关联或基础计划停用时，原预订页仍可显示低价 110。现有效计划报价为 180，库存保持 10。前台、渠道试算和预订页共享受检范围，正常零价、显式日价和离店限制继续有效。只发布子计划不要求同时发布基础计划。中英马前台提示已验证。
+3. 来源缺失且有编号的 CSV 曾能创建另一笔直订及收款。现指明缺失行和解决方式。旧 SmartOrder 记录没有原始来源标签时，按待核对来源比较本店已知编号，拒绝另一份预订及付款。保留明确直订与其他已知来源的合法同号。主单来源、历史收据和原账不回写。
+4. 下载的预订模板用真实解析器在三语界面回读。马来文付款标签、在住与预订状态、缺来源提示、已收和付款方式已核对。Chrome 测出原错误表格在 274 像素容器里占 650 像素，修复后 360 与 412 像素视口的三种语言均不再需要横向滚动查看原因。明细历史表保留独立滚动。
+
+**验收等级**
+
+- Windows Node v26.13.1 全量 1,292 项，通过 1,290。两项失败为 `NOBEDS config requires private files and rejects malformed credentials without exposing them` 与 `guest encryption keys persist privately and missing keys never silently replace encrypted history`。未降低校验。相关子集 438/438，Python 5/5。
+- 在基线和工作树累计补丁重建的临时目录跑完整 DOM，首轮 81/83。原始 `dom-smart-lock.mjs` 及 `dom-sync-review.mjs` 分别等候合成界面超时，使用原脚本和原时限单独复验两项通过。保留首轮超时记录。之后的窄屏样式仅影响导入错误表格，独立用实际 Chrome 在三语窄屏验证。
+- 共享 Chrome 使用环回地址和一次性内存库。改价、导入及预订申请各覆盖中文、英文、马来文。16 笔两批导入的第 17 行冲突时零写入，正确时写入并撤销。双浏览器上下文测试 396 + 81 = 477，确认生成一个主订单与三个住宿项，预收和押金均为零。
+- 桌面 Edge 与 Chromium 离线验收均显示 `mode reset + source check + OTA 50`、`20 changes`。独立启动共享 Edge 仍在启动阶段出现 `TransactNamedPipe 0x6D`，未完成该项。桌面 Edge 未使用测试账号或任何现有真实网页。
+- 价格历史 5,832 行、84 次查询。372 间独立合成房、360 项模拟住宿与 12 项维修，核查 4,380 个房型日和两段查询重叠的 2,160 项。另验三店同号隔离、旧库升级、备份恢复、四前台 16 轮 789 个请求。临时运行包检查 74 个文件、54 项 JS 语法、21 个 HTTP 文件和 381 个标识。只在本机验证 `healthz` 和服务端文件不公开。
+- 未向实际门店导入、切换渠道、操作资金或设备。真实 NOBEDS、支付、TTHotel 均未验收。须负责人明确同意后才能推送触发发布、合并或上线。获准后核对新 SHA 的动作结果、测试站健康和前端 `editorMode`、`data-import-source`、`data-import-method`、`termsForNight`。服务端仅授权主机侧复核。
+
+**复验**。仓库根目录，模块路径和输出目录使用下节的环境变量。桌面 Edge 另用生成的隔离 HTML 在专用测试页打开。全量 DOM 命令和两项复验使用相同脚本。
+
+```sh
+(cd pms && node --test --test-concurrency=2)
+python -B -m unittest discover -s pms/test -p "test_*.py" -v
+node --test --test-concurrency=2 pms/test/*channel*.test.js pms/test/parent-channel-references.test.js pms/test/import*.test.js pms/test/smartorder*.test.js pms/test/sync*.test.js pms/test/nobeds*.test.js pms/test/*reservation*.test.js pms/test/room-scope-*.test.js pms/test/order-*.test.js pms/test/*rate*.test.js pms/test/*booking*.test.js pms/test/public*.test.js pms/test/catalog.test.js
+for f in pms/verification/dom-*.mjs pms/verification/communications-dom.mjs; do node "$f" "$JSDOM" || exit 1; done
+node pms/verification/dom-folio-split.mjs "$JSDOM" --amend
+node pms/verification/dom-folio-split.mjs "$JSDOM" --lines
+node pms/verification/dom-smart-lock.mjs "$JSDOM"
+node pms/verification/dom-sync-review.mjs "$JSDOM"
+node pms/verification/browser-rate-current.mjs "$PLAYWRIGHT" "$OUT/prices"
+node pms/verification/browser-import-property.mjs "$PLAYWRIGHT" "$OUT/import"
+node pms/verification/browser-booking-quote.mjs "$PLAYWRIGHT" "$OUT/booking"
+node pms/verification/offline-rate-review.mjs "$OUT/consistent-edge.html"
+node pms/verification/channel-price-reconciliation.mjs
+node pms/verification/three-property-transfer.mjs
+node pms/verification/upgrade-rehearsal.mjs
+node pms/verification/rate-history-reconciliation.mjs
+node pms/verification/verify-ui-review.mjs --local-only
+```
+
+### 2026-12-29 · 三店预订移交与重复编号（本机候选）
+
+版本 `45db2019dbaaafb27b04be653607d58050336190` 与 GitHub `jovian-pms-test` 比较为 identical。[Actions 52242140105](https://github.com/Popo841103/codex-pan/actions/runs/52242140105) 属于该旧版本。本轮没有发布、没有向真实系统生成订单、账务、消息或门锁操作。
+
+**本机合成实测**
+
+- Windows Node v26.13.1 全量 1,281 项，通过 1,279。仅 NOBEDS 私有配置文件和客人资料密钥文件的权限断言失败，未跳过或放宽。预订、导入、渠道、同步、订单和门店权限子集 271/271。Python 5/5。新增用例位于 `manual-channel-reference.test.js`、`parent-channel-references.test.js`、`order-contact-display.test.js`。
+- 用基线文件及累计补丁在空临时目录重建，校验内容与工作树一致。83/83 条 DOM 流程通过。重点覆盖 `dom-import-property`、`dom-reservation-restore`、`dom-bulk-types`、`dom-order-contacts`。浏览器静默恢复时先复核，再保存。语言与国家保持分开，CSV 前 15 列不移动，追加语言代码和两项显示名。
+- **Chrome + 共享内存服务**。中文、英文、马来文均验证已有主单含第二编号，16 笔模拟预订分两批，CSV 第 17 行冲突。在选择文件时没有预检请求。点击确认后两次只读核对，行数据仅含行号、渠道和编号，未产生写命令且原状态不变。改正后两批 16 项逐笔核对应付 MYR 180 和已收 MYR 80，撤销后原订单保留，另一门店版本不变。马来文 412 像素额外验证房间导入第二批遇版本冲突、查历史、撤销首批、再导入 115 间。跨批断网仍须核对，未承诺整份文件原子提交。
+- **桌面 Edge、Chromium 离线**。专用文件显示 `JOVIAN RATE TEST PASS`。本轮新标记为 `alternate blocked + 18:21 + 224 reviewed`，同时回归多区间调价、零价与历史。Edge 没有连共享接口。
+- **隔离运行时**。74 个打包文件、54 个 JS 语法检查、21 个 HTTP 文件、370 个标识通过。只在临时服务核对健康与静态资源，`/server/` 文件拒绝访问。三店 6 间、4 个住宿项、MYR 401.00 合成已收通过。基线升级、备份恢复、四前台 16 轮 789 次请求、房价历史 5,832 行和 84 次查询通过。无真实物业授权、接收、回流或切换验证。
+
+在仓库根目录复验。下列环境变量分别指本地 jsdom、Playwright 模块入口和临时证据目录。运行 Chrome 前将 `CHROME_PATH` 指向测试浏览器。所有服务使用合成账号、临时库或内存库。
+
+```sh
+(cd pms && node --test --test-concurrency=2)
+python -B -m unittest discover -s pms/test -p "test_*.py" -v
+node --test --test-concurrency=2 pms/test/*channel*.test.js pms/test/parent-channel-references.test.js pms/test/import*.test.js pms/test/smartorder*.test.js pms/test/sync*.test.js pms/test/nobeds*.test.js pms/test/*reservation*.test.js pms/test/room-scope-*.test.js pms/test/order-*.test.js
+for f in pms/verification/dom-*.mjs pms/verification/communications-dom.mjs; do node "$f" "$JSDOM" || exit 1; done
+node pms/verification/dom-folio-split.mjs "$JSDOM" --amend
+node pms/verification/dom-folio-split.mjs "$JSDOM" --lines
+node pms/verification/browser-import-property.mjs "$PLAYWRIGHT" "$OUT"
+node pms/verification/offline-rate-review.mjs "$OUT/orders-edge.html"
+node pms/verification/three-property-transfer.mjs
+node pms/verification/upgrade-rehearsal.mjs
+node pms/verification/rate-history-reconciliation.mjs
+node pms/verification/verify-ui-review.mjs --local-only
+```
+
+**尚待负责人同意和后续复核**。候选未提交或部署，Ubuntu CI 和外网验证仍待做。获准后核对对应新 SHA 的 Actions、测试站健康、前端 `checkImportParts`、`data-stay-contact`、`reviewRestored`，后端 `checkImportReferences` 仅由有权限的主机侧检查。NOBEDS、支付和 TTHotel 的实店连接仍未验证。
+
+### 2026-12-29 · 多区间当前价与历史回读（本机候选）
+
+原分支 `jovian-pms-test` 基线 `45db2019dbaaafb27b04be653607d58050336190`。只读核对 [Actions 52242140105](https://github.com/Popo841103/codex-pan/actions/runs/52242140105) 成功仅覆盖原版。此次限定本机、合成门店与一次性存储，没有接触真实订单、账务、门锁或客户资料。未合并、发布或对公网做候选验证。
+
+| 项目 | 命令及结果 |
+| --- | --- |
+| Windows Node 26.13.1 | 在 pms 内运行 `node --test --test-concurrency=2`，首两次均为 1257 项、1255 通过。补充同店计划重码的 3 项回归后，最终 1260 项、1258 通过，无跳过。保留 Windows 已知的两项私有文件权限失败（communications.test.js 第 11 行、self-checkin.test.js 第 111 行），未放宽 Ubuntu CI。 |
+| 定价与报价 | 仓库根目录 `node --test --test-concurrency=2 pms/test/rate*.test.js pms/test/channel-rate-terms.test.js pms/test/property-site.test.js pms/test/role-room-types.test.js pms/test/weekday-default-rate.test.js pms/test/booking-preparation.test.js` 107/107 通过，补测计划重码后为 110/110。覆盖冲突、缺价、零价、星期、派生、门店授权、跨日禁离和默认价快照。 |
+| Python | `python -B -m unittest discover -s pms/test -p "test_*.py" -v` 通过 5/5。 |
+| DOM | `node pms/verification/dom-<名称>.mjs <jsdom/lib/api.js>`。81 个流程（含拆账的两种额外模式）首轮 79 通过，cancel-atomic 等待已夜审拒绝超时，room-scope 连接重置。单独按顺序跑 room-scope、cancel-atomic、rate-history、rate-history-safety、rate-batch、settlement 六项均通过。首轮失败未抹除，未改失败断言。另修正 settlement 复用同一文档时重复装载应用的问题，保留欠款、押金、确认与有理由重开检查。最终从固定基线提取源码和验证文件，在无仓库的独立临时目录严格检查并还原本地候选，253 个文件按统一行尾核对，未提取账号恢复配置。在该副本并行度 2 重跑 81/81 全部通过。其后只补浏览器断言与交接文档，运行时代码和 DOM 脚本不变。 |
+| 本机共享模式 | `node pms/verification/browser-rate-current.mjs <playwright/index.mjs> <截图目录>`，CHROME_PATH 指向 Chrome。中文、英文 1420 像素及马来文 412 像素，含 390 像素历史明细。冲突整批拦截，移除冲突日后重叠闰日去重，默认价 0 与 135.79 有凭据。两次保存得到两份回执、八条历史、四个组，按第二计划筛选剩两组。重新读取后金额为 110.01 与 111.11。在 Chrome 中补测负数固定价重选、静默修改加减方向及幅度后点提交均无写入。九张合成截图及本地验收页已检查。 |
+| 桌面 Edge 与浏览器边界 | `node pms/verification/offline-rate-review.mjs <file.html>` 的 30 模块离线页在桌面 Edge 通过，含计划搜索、多区间、正负方向重核、20 行历史与 4 组禁到、渠道重号及预收保护。加入最终样式和表单修复后重新生成，再次在桌面 Edge 刷新，状态从 LOADING 变为 PASS，独立 Chromium 也通过。独立启动 Edge 的 `node pms/verification/edge-rate-batch.mjs <playwright/index.mjs> <输出目录>` 在导航前遇到 TransactNamedPipe 0x6D，未验证 Edge 共享模式。显式指定 EDGE_PATH 为 Chrome 及 ALLOW_CHROMIUM_FALLBACK=1 后通过跨年、星期与重复提交。浏览器本机启动失败不能作为公网状态证据。 |
+| 对账演练 | `node pms/verification/rate-history-reconciliation.mjs` 核对 6 批、5832 行、84 次查询与 42156 条匹配。`node pms/verification/channel-price-reconciliation.mjs` 核对 372 间、4380 个逐日结果和 2160 个重叠结果。`node pms/verification/three-property-transfer.mjs` 核对三店、6 间、4 项住宿和 401.00 已收款。均使用合成样本。 |
+| 安装与连续运行 | `node pms/verification/upgrade-rehearsal.mjs` 两店、96 个占用项、24 个回执。另以本地包解开 74 个文件，54 项语法、21 个 HTTP 文件及 362 个标识通过，备份恢复和四端 16 轮 789 个 HTTP 请求完成。 |
+
+待负责人明确同意后才可合并和发布。届时先核对新提交与 Actions，再查测试站 /healthz 和公开前端标识 `data-rate-plan-search`、`data-rate-current`、`data-rate-sign`、`data-rate-cell-conflict`、`data-rate-history-row` 与 `data-history-detail`。服务端保护与存储需主机侧核实。三店继续保留原系统，真实价和库存回读、旧单归属、补传、切换与回切仍待验证。
+
+### 2026-12-29 · 订单重号、误取消与差异页验收（仅本机）
+
+沿用 `jovian-pms-test` 的 `45db2019dbaaafb27b04be653607d58050336190`。只读核对该版 [Actions 52242140105](https://github.com/Popo841103/codex-pan/actions/runs/52242140105)，没有提交、推送、发布或切换门店。使用 Windows Node 26.13.1、临时内存或本地 SQLite 和合成身份。未使用供应商账号或客人资料。
+
+| 验证命令或场景 | 实测结果 |
+| --- | --- |
+| 在 pms 内执行 `node --test --test-concurrency=2` | 1243 项，1241 通过，无跳过。较上次新增 37 项。仅 Windows 的 communications.test.js 第 11 行与 self-checkin.test.js 第 111 行私有文件权限失败。保留校验及 Ubuntu CI。 |
+| 仓库根目录 `node --test --test-concurrency=2 pms/test/nobeds*.test.js pms/test/channel-*.test.js pms/test/smartorder*.test.js pms/test/sync*.test.js pms/test/brand.test.js` | 154/154。包含双向重号、同店换源、不同门店同号、同主单增房、模糊取消、原预收与全店快照未变、映射和账号改回、晚到响应、撤权、旧报告与精确检索。 |
+| `python -B -m unittest discover -s pms/test -p "test_*.py" -v` | 5/5。 |
+| `node pms/verification/dom-sync-review.mjs <jsdom/lib/api.js>` | 中英马三语、过期详情、未保存编辑及映射保护通过。81 个 DOM 流程（含拆账两种额外模式）并发首轮 80 通过。dom-settlement.mjs 第 43 行在第二次打开订单时未找到按钮，保留首次失败记录，原脚本单独重跑两次通过，未修改断言。 |
+| `node pms/verification/browser-channel-review.mjs <playwright/index.mjs> <截图目录>` | CHROME_PATH 指向 Chrome。中英马三语各 53 条差异，0 条拟写入。十条翻页、返回、精确查 7105 不混入 710500、改期 300.50 → 425.75、旧报告被 409 拒绝、同号 R03 与 R04 分别 274.50 与 337.50。仅本机登录有 POST，读取无业务写入，未请求外部服务。 |
+| `node pms/verification/offline-rate-review.mjs <file.html>` | 30 个模块的离线合成页在桌面 Edge 及隔离 Chromium 均显示 `PASS / duplicate guard + 300.50 + paid 50`。校验两种到达顺序、不同主单、换渠道和缺渠道的取消、同号改期、预收不变以及既有多区间调价。桌面 Edge 未连共享服务。 |
+| `node pms/verification/three-property-transfer.mjs`、`node pms/verification/channel-price-reconciliation.mjs`、`node pms/verification/rate-history-reconciliation.mjs` | 三店 6 间、4 项住宿、已付 401.00。另一组合成样本 372 间、4380 个逐日结果、2160 个重叠日期结果一致。价格历史 6 批 5832 行，84 次查询逐项核对 42156 条匹配结果。 |
+| `node pms/verification/upgrade-rehearsal.mjs` 与本地解包复测 | 两店旧版升级、96 个库存占用项、24 条回执及重启通过。本机解包 74 个文件，54 项语法、21 个 HTTP 文件与 350 个标识通过。备份恢复、前台四端 16 轮 789 个请求中 80 次成功写入、240 次过期拒绝、128 次幂等重放。未向线上主机请求后端源码。 |
+
+待负责人同意后才可做发布核验。核对新提交对应的 Actions、测试站健康与公开静态资源 `data-ota-comparison`、`data-review-row`、`data-review-search`、`/api/nobeds/order-reviews`、`channel_reference_conflict`。服务端逻辑需要主机侧证据。另按 [门店核查](../docs/pms/readiness-2026-12-28.md) 验证实际映射、变化归属和回切，不据本机结果判断供应商已接通。
+
+### 2026-12-29 · 渠道房价核对与三店重名房源（本机）
+
+沿用 `45db2019dbaaafb27b04be653607d58050336190`。只读查得 [Actions 52242140105](https://github.com/Popo841103/codex-pan/actions/runs/52242140105) 为原提交成功。本候选没有推送或部署。没有用公网结果推定服务器逻辑已安装。用本机 Node 26.13.1、临时 SQLite、独立测试身份与合成数据。
+
+| 验证 | 结果 |
+| --- | --- |
+| 在 pms 目录执行 `node --test --test-concurrency=2` | 新增 44 项。首轮发现试算样式误用蓝色，改回项目品牌变量后全量重跑 1206 项，1204 通过，0 跳过。仅保留 Windows 原有的 communications.test.js 第 11 行、self-checkin.test.js 第 111 行私有文件权限失败。未改权限要求、测试豁免和 CI。 |
+| 下列命令在仓库根目录执行。 `node --test --test-concurrency=2 pms/test/channel-*.test.js pms/test/nobeds*.test.js pms/test/brand.test.js` | 84/84。含新旧回执、过期账号、未分房跨房型、套房与床位重叠、受限视图、长住、改价回退、晚退和并发拦截。 |
+| `python -B -m unittest discover -s pms/test -p "test_*.py" -v` | 5/5。 |
+| `node pms/verification/dom-sync-review.mjs <jsdom/lib/api.js>` | 三语、价格、可售与待核对提示、过期试算、未保存编辑和换号保护均通过。DOM 全集 81 个场景，含 dom-folio-split 的 --amend 与 --lines。并发运行时 dom-booking-preparation 等待草稿超时，原样单独重跑通过。未修改断言或等待时间。 |
+| `node pms/verification/browser-channel-preview.mjs <playwright/index.mjs> <截图目录>` | CHROME_PATH 指向本机 Chrome。中英马 3 种语言均通过，含 412 像素马来文。七晚、停售 1 天、最少 3 晚、180.50 改 191.25、旧报告、缺价 6 天与 CTA、旧页面更换账号后 409。仅本机临时服务，未点击启用，外部请求及推送回执数均为 0。 |
+| `node pms/verification/three-property-transfer.mjs` | 3 店 6 间 4 项住宿，收款合计 MYR 401.00。三店重复房号、渠道订单号及房源编号。7 天试算含周六价。店 A 延住后仅对应日期少 1 间，另两段关房为零，其他店整段库存及房价不变。 |
+| `node pms/verification/channel-price-reconciliation.mjs` | 虚构 372 间独立客房、360 笔固定住宿、12 个维修区间、12 类、365 天。独立算式核对 4380 格，180 天窗口重叠 2160 格一致，覆盖闰日、最少连住、窗口以外和晚退。 |
+| `node pms/verification/offline-rate-review.mjs <file.html>` | 桌面 Edge 与 Chromium 离线合成页显示 PASS，28 个模块，含多段日历价、零价与 250.21、连续两晚核算、重复对应和价格历史。无共享写入。 |
+| `node pms/verification/edge-rate-batch.mjs <playwright/index.mjs> <截图目录>` | 显式设置 ALLOW_CHROMIUM_FALLBACK=1、EDGE_PATH 为本机 Chrome，内存服务实测两次原子写入和 20 行审计、重载、缺价拦截和筛选。Edge 的共享服务路径未通过本次实测。 |
+| `node pms/verification/rate-history-reconciliation.mjs` 与 `node pms/verification/upgrade-rehearsal.mjs` | 6 批 5832 行、84 次查询、42156 条匹配。原版本合成升级保留两店权限、96 条占用、24 条回执、账务及夜审。 |
+| 本机候选提取、备份还原和并发冒烟 | 74 个文件、54 个语法检查、通过临时 HTTP 核对 21 个文件及 343 个标识。临时备份恢复与 4 台前台 789 个非登录请求通过。本轮未碰真实数据库。 |
+
+真实账号、订阅、渠道接管、人工消息配置、NOBEDS 端回读、支付和 TTHotel 仍未验证。线上核验须经负责人同意发布并确认新提交的 Actions 后再做。
+
+### 2026-12-29 · 三店合成迁入和同号核对
+
+验证基线 `45db2019dbaaafb27b04be653607d58050336190`。仓库为 Popo841103/codex-pan 的 jovian-pms-test。Windows 下使用 Node 26.13.1。GitHub 只读核对远端仍为该提交，[Actions 52242140105](https://github.com/Popo841103/codex-pan/actions/runs/52242140105) 成功。本批未推送、未部署、未做公网业务验证。
+
+| 本机验收 | 本轮实测 |
+| --- | --- |
+| `cd pms` 后执行 `node --test --test-concurrency=2` | 1162 项，1160 通过，0 跳过。仅 communications.test.js 第 11 行和 self-checkin.test.js 第 111 行保留原有 Windows 私有文件权限断言失败。较上轮增加 45 项。 |
+| 以下回到仓库根目录。 `python -B -m unittest discover -s pms/test -p "test_*.py" -v` | 5/5 通过。 |
+| `node pms/verification/dom-import-property.mjs <jsdom/lib/api.js>` 及同参 dom-sync-review | 全集 81/81，包括 79 个脚本和 dom-folio-split 的 --lines、--amend。覆盖空价与零价、费用、映射过期、只读报告、重复编号、保留旧房源和禁用项。 |
+| `node pms/verification/three-property-transfer.mjs` | 单一内存库里生成 3 店 6 间，4 项住宿，3 店相同房号与渠道单号。原来源改期只动 1 店，应付 240 → 360，已付 50，未付 310。另店 51 和双房 244+56 均保留，合计已付 401。模拟渠道同号改期、取消与多房分别只报告差异，订单、预占、回执、通知和审计不重复写入。单店 operations 看不到另外两店。 |
+| `node pms/verification/browser-import-property.mjs <playwright/index.mjs> <截图目录>` | CHROME_PATH 指向本机 Chrome。中、英、马三语独立内存服务，导入房型和房间、同号拦截、交接时分、免费项、含预收与尾差的住宿及撤销。马来文 412 像素宽屏另测 115 行两批，第二批模拟 HTTP 409 后显示已存 1/2，合成撤销首批，再导 115 行成功。最大请求 23994 字节。 |
+| `node pms/verification/offline-rate-review.mjs <本地文件.html>` | 28 模块，独立文件禁网，合成内存。桌面 Microsoft Edge 与 Chromium 均实见 PASS，含导入 180.50 与周末 220、含餐条件 1→3、价格历史、同日交接、20 行改价等。桌面 Edge 仅验证离线界面。 |
+| `node pms/verification/edge-rate-batch.mjs <playwright/index.mjs> <截图目录>` | 受限启动 Edge 仍报 TransactNamedPipe。明确指定 ALLOW_CHROMIUM_FALLBACK=1 与 EDGE_PATH 为 Chrome 后，本机共享写入验收通过，两次原子写入、20 行审计、重载、缺价拦截及筛选。未把兼容路径记作 Edge 共享服务通过。 |
+| `node pms/verification/rate-history-reconciliation.mjs`、`node pms/verification/upgrade-rehearsal.mjs` | 6 批 5832 行 84 次查询 42156 项相符。旧版本两店合成库升级、96 个占用、24 个回执、旧单付款回放、重启、夜审及月结更正通过。 |
+| `node pms/verification/verify-ui-review.mjs --local-only` | 本机响应及服务端文件不对外检查通过。隔离提取候选 74 文件，54 项语法检查，21 个 HTTP 资源、328 个标识。备份恢复与本机四前台 789 次请求演练通过，应用 80、拒绝过期 240、重放 128。 |
+
+仅本地内部链路。尚缺候选 Linux CI、真实供应商沙箱验证、真实门店授权资料复核、单渠道回切及现场验收。未接管或在任何外部系统试单。
+
+### 2026-12-29 · 价格计划、接单与交接（本机合成验收）
+
+- 基线 `45db2019dbaaafb27b04be653607d58050336190`，本轮未提交、未推送、未触发 Actions。先前远端运行不能证明当前候选已部署。未对公网调用写接口，未查阅真实订单。
+- 仓库根目录下执行 `cd pms` 后 `node --test --test-concurrency=2`，Windows Node 26.13.1 最终 1115/1117，0 跳过。保留 communications.test.js 与 self-checkin.test.js 两项私有文件权限断言失败。回到仓库根目录执行 `python -B -m unittest discover -s pms/test -p "test_*.py" -v`，5/5。
+- DOM 全集 81/81（79 个脚本含 communications-dom，另加 dom-folio-split 的 --amend 与 --lines）。运行格式 `node pms/verification/dom-import-property.mjs <jsdom/lib/api.js>`。同样复跑 dom-sync-review、dom-booking-requests、dom-draft-requote、dom-meal-desk 和 dom-rate-conflict。新场景先复现再修复，涵盖三语 51 个草稿场景、切店慢文件、优惠与部分未报价、冲突单次提示、移出日期的计划餐券及同号渠道变更。同步界面测试仅提供内存响应，后端测试仅合成回包，不证明真实供应商支持。
+- `node pms/verification/browser-booking-quote.mjs <playwright/index.mjs> <临时输出目录>`、browser-draft-requote 同参，CHROME_PATH 指向测试浏览器。Chrome 独立客人及前台会话查询、九折后 MYR 477.00 两间房和一床、先取消确认再接受，仅 1 主单和 3 住宿项。改价 295.26 → 317.01、税费 150.75 → 155.25、相同 130.25 条款更新，过期请求 409，复核后一次成功。中英马来文均通过。edge-rate-batch 的独立 Edge 启动受 Windows TransactNamedPipe 限制，Chromium 兼容路径实测两次原子提交 20 行，重载、缺价、历史筛选通过。offline-rate-review 合成 HTML 同样只计 Chromium 通过。本轮没有将桌面 Edge 或公网算作通过。
+- 运行 `node pms/verification/<脚本>.mjs`。rate-history-reconciliation 6 批 5,832 行、84 查询、42,156 次匹配，amendment-reconciliation 648 组，arrival-reconciliation 348 路径，housekeeping-reconciliation 120 组 480 晚。upgrade-rehearsal 旧版两店数据、96 个占用、24 个回执、重启及先前账务校验通过。
+- 以已有发布器本地解包，排除账号恢复配置。74 个文件，54 份语法检查，`node pms/verification/verify-ui-review.mjs --local-only` 共 21 个 HTTP 资源、313 个标识。desk-backup-drill 验证临时数据库恢复，desk-concurrency-drill 为 4 个模拟前台 × 16 轮，80 生效、240 陈旧版本拒绝、128 幂等重放。未对真实主机、真实渠道或真实恢复能力作断言。
+- 未完成项见同日 WORKBUDDY-HANDOFF.md。新代码仍在已有运行时文件，测试与文档不需要新增发布器入口。
+
+## 2026-12-29　首页按夜统计、保洁任务与检查交接
+
+原仓库 `Popo841103/codex-pan` 的 `jovian-pms-test` 基线仍为 `45db2019dbaaafb27b04be653607d58050336190`，已核对 [原 Actions 52242140105](https://github.com/Popo841103/codex-pan/actions/runs/52242140105) 成功。本次工作区未推送、未合并、未部署。未用公网 `/healthz` 或旧流水线表示本版已发布。没有登录参考后台、读客户数据、操作真实库存、资金或设备。业务说明见[房态与保洁交接](../docs/pms/housekeeping-desk-2026-12-28.md)。
+
+| 核验 | 结果和限制 |
+| --- | --- |
+| 先复现 | 新首页测试在旧代码 4 项全失败。失配任务可签完，取消可夹带耗材，两张运营查询只显示 open。DOM 重现了手动新建带入旧任务、检查切房带入勾选与备注、并发换房后错误写入已卸载表单。均有针对性复验。 |
+| 全量与专项 | Windows Node 26.13.1 通过 1,071/1,073，跳过 0，退出码 1。失败仅 `communications.test.js:11`、`self-checkin.test.js:111` 私有文件权限检查。未改断言或 CI。专项共 237/237，Python 5/5。 |
+| DOM | 79/79（含修正后复跑）。一次全套中 `dom-operations-completion` 发现原有 `taskId:done` 可查编号被翻译替换。已恢复原格式，仅本地化新增复核标记。原断言不改，复跑该脚本、`dom-parity-workbench`、`dom-housekeeping-desk` 均通过。77 份脚本及拆账的两种附加模式。手动派工、客房检查、并发更新与任务列表用隔离 Store 和合成账号。 |
+| 综合核对 | 120 组房间或床位换房，含跨月、年末、闰日、预排和在住。480 次逐夜核对，原房任务完成拒绝 120 次，原任务取消并生成新任务 120 组。另核对改期、提前离店、撤销入住、取消、历史房费、三语运营表及 CSV。 |
+| 实际界面 | 独立 Chrome 使用仅回环临时服务，三语验证 409 后再次核价、两种入住路径、换房后复核及旧任务取消、新任务生成，重新读取订单及账单不变。换房由第二个模拟操作者经内存服务发起。复核提醒在 390 和 1440 像素下可见。另跑 Chrome 桌面与窄屏，覆盖混合收款、回执丢失、钟点房及双窗口交接。桌面 Edge 用本机 28 模块离线页验证，标题含 `cleaning R02 to R03`、`sold 2 ADR 100`，不代表 Edge 完成共享写入。 |
+| 上一版升级 | 以旧提交的程序生成两店测试库。96 条占用与 24 份回执，原登录和角色、夜审、交班、AR 与佣金更正、收款、押金、旧任务均核对。副本退房、重启、生成任务后再重启，同回执不重复派工，原库不变。 |
+| 本机安装演练 | 仅用发布名单中的 74 个文件，排除账号恢复配置。54 个 JS 通过语法检查，临时服务健康，20 个网页资源及 293 个标识通过，私有服务端文件未对外提供。备份恢复与四前台 16 轮共 789 次请求通过，应用 80 次、旧版本拒绝 240 次、重放 128 次。没有作真实门店性能推断。 |
+
+以下从原仓库根目录执行。浏览器和依赖路径沿用下方的本机参数，变量 JSDOM_API、PLAYWRIGHT_ESM 是本机 jsdom、Playwright 入口文件，CHROME_PATH 指向本机 Chrome，SYNTHETIC_SCREENSHOTS 和 OFFLINE_HTML 指向仓库外的新截图目录和新 HTML 文件。检验脚本 `verify-ui-review` 必须带本地参数才能复验本机候选。
+
+```cmd
+cd pms
+node --test --test-concurrency=2
+cd ..
+python -B -m unittest discover -s pms/test -p "test_*.py" -v
+node --test pms/test/assignment-time-choices.test.js pms/test/desk-restart-continuity.test.js pms/test/mirror-segment-coverage.test.js pms/test/overdue-availability.test.js pms/test/public-continuous-availability.test.js pms/test/stay-handoff-overlap.test.js pms/test/sync-rehearsal.test.js pms/test/mirror-integrity.test.js pms/test/desk-receipt.test.js pms/test/desk-payment-integrity.test.js pms/test/purge-integrity.test.js pms/test/desk-decision-replay.test.js pms/test/desk-account.test.js pms/test/member-property-changes.test.js pms/test/member-access.test.js pms/test/role-permissions.test.js pms/test/amend-postings.test.js pms/test/reservations.test.js pms/test/tax-settings.test.js pms/test/daily-prices.test.js pms/test/rate-remap.test.js pms/test/rates.test.js pms/test/rate-plan-edit.test.js pms/test/arrival-quote.test.js pms/test/segment-move-room.test.js pms/test/bulk-types-preview.test.js pms/test/rate-record-report.test.js pms/test/order-filters.test.js pms/test/order-columns.test.js pms/test/order-filter-details.test.js pms/test/order-scope-columns.test.js pms/test/dashboard.test.js pms/test/dashboard-segments.test.js pms/test/housekeeping-*.test.js
+node pms/verification/housekeeping-reconciliation.mjs
+node pms/verification/upgrade-rehearsal.mjs
+node pms/verification/dom-housekeeping-desk.mjs "%JSDOM_API%"
+node pms/verification/dom-housekeeping-inspection.mjs "%JSDOM_API%"
+node pms/verification/dom-housekeeping-manual.mjs "%JSDOM_API%"
+node pms/verification/browser-draft-requote.mjs "%PLAYWRIGHT_ESM%" "%SYNTHETIC_SCREENSHOTS%"
+node pms/verification/browser-ui-review.mjs "%PLAYWRIGHT_ESM%" "%SYNTHETIC_SCREENSHOTS%"
+node pms/verification/offline-rate-review.mjs "%OFFLINE_HTML%"
+node pms/verification/verify-ui-review.mjs --local-only
+node pms/verification/desk-backup-drill.mjs
+node pms/verification/desk-concurrency-drill.mjs
+```
+
+现场核对仍缺旧任务的人工归属、断网或关闭页面后漏派复核、同房同日同类住宿替换和正式班组交接。NOBEDS、支付、TTHotel 仍按未配置处理。此验证不授权生产迁移。
+
+## 2026-12-28　从预订到入住及实际换房的核对
+
+本机候选以 `45db2019dbaaafb27b04be653607d58050336190` 及未提交改动为起点。GitHub 的同一分支仍指向该提交，原 [Actions 52242140105](https://github.com/Popo841103/codex-pan/actions/runs/52242140105) 成功。没有合并、推送或部署本候选，因此没有本次 Linux 成绩、测试站版本或公开资源核对结论。所有订单、账号、时刻、税费及房间均为合成数据。完整业务步骤见 [前台验证](../docs/pms/readiness-2026-12-28.md)。
+
+| 项目 | 实际结果 |
+| --- | --- |
+| 先复现再改 | 12:01 退的房被计入 12:00 可选，清空人数再填回同值丢失原入住人，主单、收款与取消误显示次日房号，漏分房只报状态错误，在住换房置脏错误房间。改价报表的可见金额、状态和时间搜索出错。直接入住没有额外费用预览，小写免收代码未识别，自动排房和税费经手人显示 local。 |
+| Node 与 Python | Windows Node 26.13.1 全套 1,061/1,063，未跳过，退出码 1。仅 `communications.test.js:11` 与 `self-checkin.test.js:111` 的文件私有权限断言失败，未改检查或 Ubuntu CI。另跑专项 197/197。Python 5/5。 |
+| 界面 | 77/77（75 份脚本加两种拆账模式），含新 `dom-arrival-quote.mjs` 的中、英、马 30 种场景。核对同一主单切换日期、分房与入住分开、不同房段下合并收款和取消的显示、改单冲突、改价筛选、CSV 与权限。 |
+| 实际浏览器 | 独立 Chrome 限制在本机临时服务。两种入住路径在三语各完成一次，含 409 未写入、新金额复核、已分房状态、入住后自动清洁任务、经手人、320 / 390 / 1440 像素布局。另核对多人收款、断网回执、改期和价格计划混合下单。两批多区间房价共 20 行历史，重载检查通过。 |
+| Edge | 桌面 Edge 的 28 模块离线页通过，标题含 arrival 145 reviewed、limit 30、bulk 12:01、search 135.80。在住时直接预排未来换房被原规则拒绝。演练保留这项断言，先在合成库撤销入住，回到预订状态安排次日换房，然后重新入住并核对只有一行代收。首日查询 R01、次日 R02，当日提前换入第三间只置脏 R01。独立无头 Edge 在打开网页前出现 TransactNamedPipe 0x6D，未取得 Edge 共享写入结论。属于本机浏览器启动失败，未发起线上访问。 |
+| 金额与兼容 | 双房 174 组成对入住，另 18 组缺国籍；1,392 次逐日余额核对。改期 648 组，4,356 次余额核对。历史 5,832 行、84 组查询、42,156 次匹配。原版本程序生成的两店合成库升级与重启核对通过，96 条占用、23 份回执。 |
+| 包与恢复 | 本机按发布器名单解出 74 个文件，54 项语法检查、20 个 HTTP 资源与 286 个标识通过。未带入账号恢复文件。副本恢复、四前台 16 轮 789 次请求（80 次应用、240 次旧版本拒绝、128 次重放）均通过。无商业环境性能承诺。 |
+
+从仓库根目录执行。下列为全套命令及重点复验入口。批量数量超过上限时最初只在批量小计显示，缺少底栏的原字段提示。修复后原有 dom-workflows 断言保留，还检查上限数字、两个按钮和改回合法值的恢复。通过浏览器截图发现订单表仍显示预排末段。随后让列表房号、房型分组、搜索、筛选及 CSV 共用与详情相同的当日房段，增加对表格与 CSV 的断言。浏览器模块、jsdom 与仓库外截图路径见下节。离线页生成后用桌面 Edge 打开检查标题。原脚本的内存服务和合成数据库无需实际登录信息。
+
+```cmd
+cd pms
+node --test --test-concurrency=2
+cd ..
+python -B -m unittest discover -s pms/test -p "test_*.py" -v
+node --test pms/test/assignment-time-choices.test.js pms/test/desk-restart-continuity.test.js pms/test/mirror-segment-coverage.test.js pms/test/overdue-availability.test.js pms/test/public-continuous-availability.test.js pms/test/stay-handoff-overlap.test.js pms/test/sync-rehearsal.test.js pms/test/mirror-integrity.test.js pms/test/desk-receipt.test.js pms/test/desk-payment-integrity.test.js pms/test/purge-integrity.test.js pms/test/desk-decision-replay.test.js pms/test/desk-account.test.js pms/test/member-property-changes.test.js pms/test/member-access.test.js pms/test/role-permissions.test.js pms/test/amend-postings.test.js pms/test/reservations.test.js pms/test/tax-settings.test.js pms/test/daily-prices.test.js pms/test/rate-remap.test.js pms/test/rates.test.js pms/test/rate-plan-edit.test.js pms/test/arrival-quote.test.js pms/test/segment-move-room.test.js pms/test/bulk-types-preview.test.js pms/test/rate-record-report.test.js pms/test/order-filters.test.js pms/test/order-columns.test.js pms/test/order-filter-details.test.js pms/test/order-scope-columns.test.js
+node pms/verification/arrival-reconciliation.mjs
+node pms/verification/amendment-reconciliation.mjs
+node pms/verification/rate-history-reconciliation.mjs
+node -e "const fs=require('node:fs'),cp=require('node:child_process'),p='pms/verification/'; for(const f of fs.readdirSync(p).filter(n=>n.startsWith('dom-')&&n.endsWith('.mjs')||n==='communications-dom.mjs')) cp.execFileSync(process.execPath,[p+f,process.argv[1]],{stdio:'inherit'})" "%JSDOM_MODULE%"
+node pms/verification/dom-folio-split.mjs "%JSDOM_MODULE%" --amend
+node pms/verification/dom-folio-split.mjs "%JSDOM_MODULE%" --lines
+```
+
+如需只验收本轮主要入口，以下命令可逐条执行。
+
+```cmd
+node pms/verification/dom-arrival-quote.mjs "%JSDOM_MODULE%"
+node pms/verification/dom-stay-summary.mjs "%JSDOM_MODULE%"
+node pms/verification/dom-bulk-types.mjs "%JSDOM_MODULE%"
+node pms/verification/dom-composer-parity.mjs "%JSDOM_MODULE%"
+node pms/verification/dom-rate-history-safety.mjs "%JSDOM_MODULE%"
+node pms/verification/dom-report-reconciliation.mjs "%JSDOM_MODULE%"
+node pms/verification/browser-draft-requote.mjs "%PLAYWRIGHT_MODULE%" "%SYNTHETIC_SHOTS%/arrival"
+node pms/verification/browser-ui-review.mjs "%PLAYWRIGHT_MODULE%" "%SYNTHETIC_SHOTS%/ui"
+node pms/verification/offline-rate-review.mjs "%SYNTHETIC_SHOTS%/arrival-offline.html"
+node pms/verification/verify-ui-review.mjs --local-only
+```
+
+本人同意后才进入既有测试站发布流程。上线前另做旧页面重载、目标环境密钥及恢复、员工演练和渠道联调。NOBEDS、支付和 TTHotel 均未实测。
+
+## 2026-12-28　新单复核、改期费用与多人改价
+
+基线 `45db201`，包含同一工作树中的既有候选。下列结果均来自本地合成资料。没有部署、没有访问门店数据，原版本的 Actions 结果不代表本候选。
+
+| 范围 | 实测 |
+| --- | --- |
+| 入账信息和改期 | 原版在编辑人员或日期时重建已登记费用，部分原始字段丢失，已入账 21 条时还会触发新单限额。新加 4 个用例均通过。跨年、闰日和月末共 648 组，成功 606 组，已冻结日期保护拒绝 42 组。独立核对 4,356 个截至日余额。见 [详细算例](../docs/pms/rate-scope-2026-12-28.md)。 |
+| 新单与改价 | 中英马 DOM 中原先 24 组有 21 组失败，修正后 24/24。价格计划并发编辑、归档和权限失效先复现再修正。旧窗不得二次覆盖。 |
+| 独立 Chrome 回环 | 三语各走两名员工改价和下单。首次提交 409，订单数为零。重看更新后 200，只保存一份主单，手工两晚不变。另测三语改期，原价、缩短、延长、平移、统一价、待退款、无效日期，以及 1,440、390 和 320 像素宽度，保存后核对原商品和账单。两名前台合并收款共 MYR 40，另一请求发生版本冲突。多区间改价 2 批、20 条历史并重载核验。 |
+| 桌面 Edge 离线 | 专用合成页标题为 JOVIAN RATE TEST PASS。两晚计划价 130.25 改为 152.00 后要再次提交，改期预览从 95.50 到 191.00 和 221.00，错误日期禁用。没有用此页验证共享写入。 |
+| 全套回归 | Windows Node 26.13.1 共 1,053 项，1,051 通过，0 跳过，退出码 1。仅原有 `communications.test.js:11` 及 `self-checkin.test.js:111` 私有文件权限断言失败，原断言和 Ubuntu 工作流不变。另跑专项 152/152、Python 5/5、DOM 76/76（74 份脚本及拆账两种附加参数）。 |
+| 连续性 | 价格历史 5,832 行、84 组查询、42,156 次匹配。旧版合成库 2 店、96 条占用、23 份回执和非零月结更正，跨版本重启通过。副本恢复及四前台并发通过，789 个请求中含 80 次应用、240 次过期和 128 次重放。本机临时发布目录核对 74 个文件、54 个 JS、20 个 HTTP 资源和 272 个标识，不含账号恢复文件。 |
+
+在仓库根目录运行，环境变量用法同下节。合成截图目录应在仓库外。为复查首次提交是否写入，Chrome 脚本同时断言门店修订、订单数量和最终保存金额。
+
+```cmd
+cd pms
+node --test --test-concurrency=2
+cd ..
+python -B -m unittest discover -s pms/test -p "test_*.py" -v
+node --test pms/test/amend-postings.test.js pms/test/reservations.test.js pms/test/daily-prices.test.js pms/test/rate-plan-edit.test.js
+node pms/verification/amendment-reconciliation.mjs
+node pms/verification/dom-draft-requote.mjs "%JSDOM_MODULE%"
+node pms/verification/dom-plan-concurrency.mjs "%JSDOM_MODULE%"
+node pms/verification/browser-draft-requote.mjs "%PLAYWRIGHT_MODULE%" "%SYNTHETIC_SHOTS%/quote"
+node pms/verification/browser-amend-prices.mjs "%PLAYWRIGHT_MODULE%" "%SYNTHETIC_SHOTS%/amend"
+node pms/verification/offline-rate-review.mjs "%SYNTHETIC_SHOTS%/rate-offline.html"
+node pms/verification/upgrade-rehearsal.mjs
+node pms/verification/rate-history-reconciliation.mjs
+node pms/verification/verify-ui-review.mjs --local-only
+```
+
+**发布边界**　价格计划与草稿的提示依赖新版网页，应用前应重新载入旧页面。本人同意后才可走测试分支现有流程，再核对候选的 Ubuntu 测试、Actions 发布、测试站健康与页面资源。当前没有外部服务实测或门店切换结论。
+
+## 2026-12-28　跨版本接续、成员和门店权限
+
+`jovian-pms-test` 工作树，基线 `45db2019dbaaafb27b04be653607d58050336190`。本机测试，没有将候选交给 Actions 或部署。此前成功记录不作候选证明。未操作真实门店。
+
+| 层次 | 结果 |
+| --- | --- |
+| Windows Node 26.13.1 | 首轮在新增样式中发现偏蓝的色值。改为共用品牌变量，品牌 4/4。随后完整重跑 1,047/1,049，无跳过，退出码 1。仅 `communications.test.js:11` 与 `self-checkin.test.js:111` 的私有文件权限用例失败。未改这些检查，也未改 Ubuntu 工作流。 |
+| 专项与 DOM | 原 86 个专项加 26 个成员和角色测试，112/112。Python 5/5。完整 DOM 74/74，72 个脚本和两种附加拆账模式。新覆盖三语动作文案、角色与附加授权分开、取消不写、明确撤权、旧表单冲突、原角色和其他店保留、轮询失败暂停与重试。 |
+| 独立 Chrome | 两个上下文，一次确认一次提交，未读数相同。将浏览器时钟推进 60 秒观察正常轮询，旧店账单及付款表单消失，另一店重载可用。两店订单及所有账款不变。两前台合并收款一次成功一次冲突，合计 MYR 40。另测断网后回执、窄屏交接和多区间房价 2 批 20 条写入、缺价阻止及筛选。 |
+| Edge 与历史 | 桌面 Edge 仅在合成离线页复核，标题 JOVIAN RATE TEST PASS。共享写入由 Chrome 回环验证。历史核对 5,832 行、84 组查询、42,156 个按日匹配项。 |
+| 包和恢复 | 本机临时解包核查 74 个运行文件、54 个 JS、20 个 HTTP 资源和 262 个标识，排除账号恢复文件。副本还原通过。4 个前台、16 轮、789 次请求（不含登录），80 次应用、240 次过期、128 次重放。无真实服务器性能结论。 |
+| 升级演练 | 新脚本固定读取原仓库 `45db201` 下的 JS 源码，无输入路径。旧版单笔房费和单笔押金分别记账。第二间房离店日到达才转应收。核对 2 店、96 条占用、23 份回执、旧登录、授权、交班、夜审、非零 AR 及佣金月结与更正。候选在独立备份上重放旧收款、移除第二店、退押、退房并重启。核对旧库没有变化。 |
+
+在仓库根目录，使用本机安装的 Node、Python、jsdom 和 Playwright。浏览器脚本使用新建上下文和本机随机端口。使用 `CHROME_PATH` 指定浏览器，`PLAYWRIGHT_MODULE`、`JSDOM_MODULE` 指向相应模块入口，`SYNTHETIC_SHOTS` 是仓库外新目录。升级演练需要本地 Git 中已有固定的历史提交。
+
+```cmd
+cd pms
+node --test --test-concurrency=2
+cd ..
+python -B -m unittest discover -s pms/test -p "test_*.py" -v
+node --test pms/test/member-property-changes.test.js pms/test/member-access.test.js pms/test/role-permissions.test.js pms/test/desk-account.test.js
+node pms/verification/upgrade-rehearsal.mjs
+node pms/verification/desk-backup-drill.mjs
+node pms/verification/desk-concurrency-drill.mjs
+node pms/verification/dom-member-properties.mjs "%JSDOM_MODULE%"
+node pms/verification/dom-team-role-review.mjs "%JSDOM_MODULE%"
+node pms/verification/dom-desk-refresh.mjs "%JSDOM_MODULE%"
+node pms/verification/browser-team-membership.mjs "%PLAYWRIGHT_MODULE%" "%SYNTHETIC_SHOTS%/member"
+node pms/verification/browser-desk-conflict.mjs "%PLAYWRIGHT_MODULE%" "%SYNTHETIC_SHOTS%/conflict"
+node pms/verification/rate-history-reconciliation.mjs
+node pms/verification/verify-ui-review.mjs --local-only
+```
+
+发布前须本人明确同意。发布后再按原流程核对对应提交的 Actions、测试站健康与静态资源。新增标识含 `data-member-scope`、`member_stale`、`expectedMemberVersion`、`expectedRoleVersion`、`deskAccessVersion`。后端以授权主机核验为准。仅许可的培训库可做写入演练。ISOLA 切换和渠道联调见 [前台核查](../docs/pms/readiness-2026-12-28.md)。
+
+## 2026-12-28　双前台冲突、切换账号和改价历史
+
+只在原工作区、临时目录、回环服务器及隔离浏览器操作。核对 GitHub 后，分支仍为 `45db2019dbaaafb27b04be653607d58050336190`，最近成功的 [Actions 52242140105](https://github.com/Popo841103/codex-pan/actions/runs/52242140105) 只覆盖原提交。未推送、部署、操作真实业务或读取参考站的客人资料。候选发布待本人明确同意。
+
+| 范围 | 本轮结果与限制 |
+| --- | --- |
+| Node 26.13.1 | Windows 1,039/1,041，0 跳过。两项原有私有文件权限检查仍失败，分别是 communications.test.js 第 11 行和 self-checkin.test.js 第 111 行。校验及 Ubuntu 流水线未改。 |
+| 专项 | 前一轮 73 项加 desk-account 2 项、desk-decision-replay 11 项，共 86/86。Python 5/5。 |
+| DOM | 首轮 71/72。新建门店前渲染无门店范围的财务报表，产生 report_input。移除无范围时的报表调用，避免打开空选择框，并加强 dom-empty-property 断言。修后完整重跑 72/72、退出码 0。包括 70 个脚本和两个额外拆账模式。 |
+| 改价与历史 | 6 批、5,832 条前后快照与预览逐条相同。按 2 店、6 组筛选、7 类项目共 84 组对照，按日期展开的 42,156 个匹配项一致。受限房型由全部变更为仅房间时，8 条记录仍显示为 2 组。有效筛选在普通刷新后保留。 |
+| 独立 Chrome 159 | 两个独立浏览器上下文均准备收取 MYR 40，首笔 200，旧表单 409。两个账号分别查到每项实收 20、余额 80、流水 1 条。截图曾发现提示文字被日期栏遮挡，增加位置断言，修正间距后重跑通过。另用同一上下文两个页签验证 320 像素宽的退出菜单、换人登录和旧页自动清空。重跑三语日期、模拟丢失押金响应、真实表单两次改价共 20 行历史、刷新和 CTA 4 组。无真实支付。 |
+| 桌面 Edge | 28 模块本机离线测试在最终样式下 PASS。共享版交互通过隔离 Chrome，未将其算作 Edge 访问共享站点。 |
+| 本机试解包 | 最后一次样式调整后重新生成临时副本。74 个运行文件，54 个 JS 语法检查，20 个公开文件共 252 个标识，后端路径不对外，核对成功。SQLite 备份还原和四账号合成并发演练通过。排除账号恢复文件，未接触线上主机。 |
+
+在仓库根目录执行。JSDOM 指本地 jsdom/lib/api.js，PLAYWRIGHT 指本地 playwright/index.mjs，CHROME_PATH 指 Chrome 可执行文件，截图目录使用新的本机临时目录。界面全量沿用下方枚举规则，包含本轮新增的 dom-desk-stale-form 与 dom-rate-history-safety。
+
+```text
+(cd pms && node --test --test-concurrency=2)
+node --test pms/test/assignment-time-choices.test.js pms/test/desk-restart-continuity.test.js pms/test/mirror-segment-coverage.test.js pms/test/overdue-availability.test.js pms/test/public-continuous-availability.test.js pms/test/stay-handoff-overlap.test.js pms/test/sync-rehearsal.test.js pms/test/mirror-integrity.test.js pms/test/desk-receipt.test.js pms/test/desk-payment-integrity.test.js pms/test/purge-integrity.test.js pms/test/desk-decision-replay.test.js pms/test/desk-account.test.js
+python -m unittest discover -s pms/test -p "test_*.py" -v
+node pms/verification/rate-history-reconciliation.mjs
+node pms/verification/dom-desk-stale-form.mjs JSDOM
+node pms/verification/dom-rate-history-safety.mjs JSDOM
+node pms/verification/dom-receipt-recovery.mjs JSDOM
+node pms/verification/dom-empty-property.mjs JSDOM
+node pms/verification/dom-team-access.mjs JSDOM
+node pms/verification/browser-desk-conflict.mjs PLAYWRIGHT CONFLICT_SCREENSHOTS
+node pms/verification/browser-ui-review.mjs PLAYWRIGHT UI_SCREENSHOTS
+node pms/verification/edge-rate-batch.mjs PLAYWRIGHT RATE_SCREENSHOTS
+node pms/verification/verify-ui-review.mjs --local-only
+node pms/verification/desk-backup-drill.mjs
+node pms/verification/desk-concurrency-drill.mjs
+```
+
+改价浏览器脚本本次显式设置 EDGE_PATH 为 Chrome 且 ALLOW_CHROMIUM_FALLBACK 为 1，日志标为 Chromium fallback。DOM 和 Node 未因最后的纯样式改动重复执行，最后的页面样式另以桌面 Edge、隔离 Chrome 和试解包复查。未验证当前候选在 Ubuntu、目标测试站、现场终端或真实渠道上的结果。
+
+## 2026-12-28　复验收款回执、清理保护和改价确认
+
+本机，Node 26.13.1。候选基于 `45db201`，保留原来的改动和索引，未向远程写入。原提交成功的 Actions 无法验证这些本地更改。只使用合成资料、回环地址和独立浏览器。
+
+| 验收 | 结果 |
+| --- | --- |
+| Node | Windows 共 1028 项，1026 通过、0 跳过。仍是 communications.test.js 第 11 行和 self-checkin.test.js 第 111 行两个私有文件权限用例失败。Ubuntu 工作流和断言均未变。 |
+| 专项与 Python | 原 55 项加 desk-payment-integrity 7 项、desk-receipt 1 项和 purge-integrity 10 项，共 73/73。Python 5/5。 |
+| DOM | 第一轮 69/70，前台流程使用固定 100 毫秒等待，偶尔过早查询。改成等待实际刷新完成，保留原断言并加入三语首个营业日及日期栏检查。关键 9 次复跑通过。最终完整重跑 70/70，进程退出码 0。 |
+| 桌面 Edge | 28 模块离线合成页 PASS。标题含 rate history 12-3-0-1 MYT 和 handoff 12:01。隔离 Edge 启动报告 TransactNamedPipe，未进入共享页面，不能算作共享服务实测。 |
+| 隔离 Chrome | 原批量改价测试补充只触发 change 和无事件改价，执行两次原子提交、20 行历史、刷新及禁止抵达 4 组。临时 HTTP 服务上的收银界面两次丢失响应，经刷新只读确认 MYR 10 押金只有一笔。手机宽度 320、360、390 下日期显示检查通过。 |
+| 本机试解包 | 通过仓库的 extract-release.py 将本机副本解到独立临时目录。只打包 74 个运行文件，排除账号恢复配置。54 个 JS 语法检查通过。该副本通过只读健康、20 个完整公开文件、244 个标识、后端路径拒绝访问、合成备份还原与四账号并发。已清理临时目录。未运行安装、SSH、部署或真实备份。 |
+
+在仓库根目录运行下列命令。JSDOM 是本机 jsdom/lib/api.js 路径，PLAYWRIGHT 为本机 playwright/index.mjs。全量 DOM 按下文枚举方式执行，新增 dom-receipt-recovery.mjs。通过环境变量 CHROME_PATH 指定隔离 Chrome。edge-rate-batch 默认要求 Edge，明确设置 EDGE_PATH 为 Chrome 且 ALLOW_CHROMIUM_FALLBACK 为 1 时才记为 Chrome 回退。
+
+```text
+(cd pms && node --test --test-concurrency=2)
+node --test pms/test/assignment-time-choices.test.js pms/test/desk-restart-continuity.test.js pms/test/mirror-segment-coverage.test.js pms/test/overdue-availability.test.js pms/test/public-continuous-availability.test.js pms/test/stay-handoff-overlap.test.js pms/test/sync-rehearsal.test.js pms/test/mirror-integrity.test.js pms/test/desk-receipt.test.js pms/test/desk-payment-integrity.test.js pms/test/purge-integrity.test.js
+python -m unittest discover -s pms/test -p "test_*.py" -v
+node pms/verification/dom-receipt-recovery.mjs <JSDOM>
+node pms/verification/dom-front-desk-walkthrough.mjs <JSDOM>
+node pms/verification/dom-data-cleanup.mjs <JSDOM>
+node pms/verification/dom-rate-batch.mjs <JSDOM>
+node pms/verification/dom-rate-history.mjs <JSDOM>
+node pms/verification/desk-concurrency-drill.mjs
+node pms/verification/desk-backup-drill.mjs
+node pms/verification/verify-ui-review.mjs --local-only
+node pms/verification/offline-rate-review.mjs <OUTPUT>/JOVIAN-frontdesk-final-edge.html
+node pms/verification/browser-ui-review.mjs <PLAYWRIGHT> <OUTPUT>/frontdesk-final-ui
+node pms/verification/edge-rate-batch.mjs <PLAYWRIGHT> <OUTPUT>/frontdesk-prices-edge
+```
+
+经本人同意发布到原测试站后，先核对该 SHA 的 Actions 与 Linux 结果，随后运行不带 --local-only 的公开文件验证。核对 app.js 中的 X-Jovian-Receipt、previewPayload、deskDate，workspace.css 中的 --desk-dates 与 demo-store.js 的 testOrderCleanup。私有 server 文件只在授权主机内核查 deskReceipt 与 x-jovian-receipt。正式可用性仍以[业务清单](../docs/pms/readiness-2026-12-28.md)为准。
+
+## 2026-12-28　前台接班、换房时段与试运行核查
+
+当前候选没有发布。基线 45db201 的 Actions 52242140105 仅作历史参照。Node 26.13.1，临时 SQLite、内存数据或回环 HTTP。没有读取真实门店状态、发送消息、写入 SmartOrder 或更改部署工作流。
+
+| 验证路径 | 结果 |
+| --- | --- |
+| 新增八文件专项 | 55/55，包括两个前台连接争用、重开数据库、交接分钟、选房范围、逾期房态、整段询价、镜像分段更新和 12 项来源同步演练、9 项来源账务与在住保护 |
+| 全部 Node | 1008/1010，无跳过。失败仍为 communications.test.js 第 11 行 NOBEDS 配置文件及 self-checkin.test.js 第 111 行住客密钥私有权限。未降低要求 |
+| Python 与 JS 语法 | 5/5。54 个运行时 JS 文件通过 node --check |
+| DOM | 69/69，包含新 dom-rate-policy-edit 和 dom-sync-review。全量运行期间补充来源费率和分摊校验，额外单独复跑同步页。来源少房、逐夜价差异和禁止转本地已在三语界面复验 |
+| Edge | 28 模块离线合成 HTML，标题包含 PASS、handoff 12:01、rooms 1+1=0 continuous、rate history 12-3-0-1 MYT。未验证桌面 Edge 到沙箱共享端口 |
+| 隔离 Chrome | browser-ui-review.mjs 连接本机内存服务，桌面和窄屏实跑。权限刷新失败重试、换房、收银错误回退与更正、钟点退房、餐食、保洁等通过，浏览器及本机服务均退出 |
+| 本机 HTTP | verify-ui-review.mjs --local-only 检查 test-only、20 项公开文件完整内容及 236 个标识。三个后端模块请求均拒绝。该模式仅监听临时回环地址，不通过公网 |
+
+在仓库根目录复跑。CHROME_PATH 指向本机 Chrome，PLAYWRIGHT 为本地 playwright/index.mjs。JSDOM 为 jsdom/lib/api.js。全套 DOM 为 verification 中所有 dom-*.mjs、communications-dom.mjs，另加 dom-folio-split.mjs 的 --amend 及 --lines。Edge 仅打开导出的合成页。
+
+```text
+node --test pms/test/assignment-time-choices.test.js pms/test/desk-restart-continuity.test.js pms/test/mirror-segment-coverage.test.js pms/test/overdue-availability.test.js pms/test/public-continuous-availability.test.js pms/test/stay-handoff-overlap.test.js pms/test/sync-rehearsal.test.js pms/test/mirror-integrity.test.js
+node pms/verification/desk-concurrency-drill.mjs
+node pms/verification/desk-backup-drill.mjs
+(cd pms && node --test --test-concurrency=2)
+python -m unittest discover -s pms/test -p "test_*.py" -v
+node pms/verification/dom-rate-policy-edit.mjs <JSDOM>
+node pms/verification/dom-sync-review.mjs <JSDOM>
+node pms/verification/dom-front-desk-walkthrough.mjs <JSDOM>
+node pms/verification/browser-ui-review.mjs <PLAYWRIGHT> <OUTPUT>/desk-checked-ui
+node pms/verification/offline-rate-review.mjs <OUTPUT>/JOVIAN-desk-checked-edge.html
+node pms/verification/verify-ui-review.mjs --local-only
+```
+
+本人明确同意并经原流程发布后，先确认对应 SHA 的 Actions 和 Ubuntu 测试，再执行下列公网只读检查。主机命令仅限有授权时在服务器本机执行，后端文件未公开。原部署目标为测试服务。正式营业的其余证据见[切换前清单](../docs/pms/readiness-2026-12-28.md)。
+
+```text
+curl -fsS https://pms.jovianhome.com/healthz
+node pms/verification/verify-ui-review.mjs
+grep -n 'releaseBlock' /opt/jovian-pms-test/current/server/store.js
+grep -n 'reviewTrial' /opt/jovian-pms-test/current/server/smartorder-sync.js
+```
+
+## 2026-12-28　房价批次重载、权限与报表（本机合成）
+
+Windows Node 26.13.1。当前 45db201 仅作基线。最近成功的 Actions 52242140105 不覆盖本机候选。未改 CI、权限检查或真实数据。
+
+| 核验 | 结果 |
+| --- | --- |
+| Node | 两个新增专项文件 10/10，计入全量 953/955，无跳过。communications.test.js 的 NOBEDS 配置及 self-checkin.test.js 的住客密钥两项 Windows 私有文件权限检查仍失败 |
+| Python | 5/5 |
+| DOM | 全套 67/67。在扩充重载断言和收尾修正后另复跑下列 8 项，8/8。连续日显示为起止区间，非连续日另列 |
+| 桌面 Edge | 离线 28 模块标题 PASS，rate history 12-3-0-1 MYT。临时回环端口在桌面 Edge 和独立客户端均超时。隔离 Edge 启动时管道失败，未进入预览 |
+| 本机隔离 Chrome | HTTP + 内存 SQLite。preview、saved、amounts、history、pass 均完成。1 批、修订号 +1、12 条、刷新后禁止抵达 4 组、R01，进程退出码 0。已查看三张本机合成截图 |
+| 本地发布标识 | 验证器语法及本地文件 18 个、标识 222 个匹配。未将候选发送到测试站，未以本次结果推断公网可用性 |
+
+从仓库根目录运行，JSDOM 和 PLAYWRIGHT 分别为已安装的 jsdom/lib/api.js 与 playwright/index.mjs 绝对路径。隔离 Chrome 使用 CHROME_PATH 指向已安装的浏览器，输出目录只保留合成截图。Edge 打开离线 HTML。全套 DOM 范围沿用下节的脚本集合，另含新增的 dom-default-calendar 与 dom-detached-default。
+
+```text
+node --test pms/test/default-plan-scope.test.js pms/test/rate-record-report.test.js
+(cd pms && node --test --test-concurrency=2)
+python -m unittest discover -s pms/test -p "test_*.py" -v
+node pms/verification/dom-default-calendar.mjs <JSDOM>
+node pms/verification/dom-detached-default.mjs <JSDOM>
+node pms/verification/dom-front-desk-walkthrough.mjs <JSDOM>
+node pms/verification/dom-rate-batch.mjs <JSDOM>
+node pms/verification/dom-rate-calendar.mjs <JSDOM>
+node pms/verification/dom-rates.mjs <JSDOM>
+node pms/verification/dom-rate-history.mjs <JSDOM>
+node pms/verification/dom-report-reconciliation.mjs <JSDOM>
+node pms/verification/offline-rate-review.mjs <OUTPUT>/JOVIAN-rate-scope-acceptance.html
+node pms/verification/edge-shared-review.mjs <PLAYWRIGHT> <OUTPUT>/rate-1228-isolated-chrome
+node --check pms/verification/verify-ui-review.mjs
+```
+
+先取得本人明确同意，发布后按提交查看 Actions 和 Ubuntu，成功后再执行下列只读核验。最后一项限有授权的主机端。/server/ 不公开。
+
+```text
+curl -fsS https://pms.jovianhome.com/healthz
+node pms/verification/verify-ui-review.mjs
+grep -n 'defaultRatePlanCode' /opt/jovian-pms-test/current/server/store.js
+```
+
+## 2026-12-28　多房取消、恢复、收银追溯与夜审当前房间（本地候选）
+
+本机 Node 26.13.1。仅合成数据、内存 SQLite、本机回环 HTTP 和离线 Edge。本轮未连接测试站写入或执行真实夜审、结账、发码或设备操作。代码以 45db201 为基线，未提交和发布。
+
+| 范围 | 结果 |
+| --- | --- |
+| 新增专项 | 24/24。多房取消与登记失效 10，恢复原价 5，收银明细 6，分段夜审 3。包含在全量 Node 内 |
+| 全量 Node | Windows 943/945，未跳过。communications.test.js 的 NOBEDS 配置私有文件及 self-checkin.test.js 的住客密钥私有文件仍失败。没有降低权限校验或更改 CI |
+| Python | 5/5 |
+| DOM | 65 个不同场景通过，含复跑。一次并行运行在两文件更新期间 dom-bulk-parity.mjs 遇到 shortReceiptId 导出不匹配。文件固定后单独通过，前 14 个场景重跑通过。最后的分段夜审修正后，另复跑夜审、房态、订单和收银等 15 个相关场景通过 |
+| Edge | 本机离线合成页加载 28 个模块。两项合计 MYR 175.50，违约金 MYR 12.75 只归首间，恢复第二间账单 MYR 95.50。另在 Edge 内运行分段夜审逻辑，核对当日使用 R01、吉隆坡跨午夜后 R02 有人时跳过。共享事务由本机 HTTP 与 SQLite 测试覆盖，Edge 未连接在线数据库 |
+| 本地发布标识 | 16 个文件 205 项标识均存在。验证器通过语法检查。没有把本地标识当成公网验收 |
+
+仓库根目录复验，JSDOM 是已安装的 jsdom/lib/api.js 路径。Edge 仅打开下列脚本生成的离线文件，核对标题含 PASS、cancel 2 + restore 95.50 和 audit R01 + midnight。
+
+```text
+node --test pms/test/cancel-selection.test.js pms/test/restore-charge.test.js pms/test/cashier-report-trace.test.js
+node --test --test-name-pattern="night audit" pms/test/segment-occupancy.test.js
+(cd pms && node --test --test-concurrency=2)
+python -m unittest discover -s pms/test -p "test_*.py" -v
+node pms/verification/dom-cancel-atomic.mjs <JSDOM>
+node pms/verification/dom-cancel-picker.mjs <JSDOM>
+node pms/verification/dom-report-reconciliation.mjs <JSDOM>
+node pms/verification/dom-night-audit.mjs <JSDOM>
+node pms/verification/offline-rate-review.mjs <OUTPUT>/JOVIAN-selection-acceptance.html
+node --check pms/verification/verify-ui-review.mjs
+```
+
+全套 DOM 为 pms/verification/dom-*.mjs、communications-dom.mjs 及 dom-folio-split.mjs 额外的 --amend、--lines 两种方式。上轮 Chrome 自动退出超时仍未确认修复。真实第三方服务均未核验。
+
+发布须先取得用户本人明确同意。届时按现有流水线检查对应提交的 Actions 和 Ubuntu，再用下列命令核对健康与文件内容。最后两条仅供已获授权的主机端只读核对。后端文件不对外提供。
+
+```text
+curl -fsS https://pms.jovianhome.com/healthz
+node pms/verification/verify-ui-review.mjs
+grep -n 'cancelBatchId' /opt/jovian-pms-test/current/server/store.js
+grep -n 'order_cancelled' /opt/jovian-pms-test/current/server/self-checkin.js
+```
+
+## 2026-12-28　收银、房价与分段房态（本地候选）
+
+合成数据新增专项 34/34。Windows Node 919/921，保留 NOBEDS 配置与住客加密密钥两项私有文件权限失败。Python 5/5。DOM 首轮 63 项通过，dom-daily-prices.mjs 并行时无输出，单独复跑通过，合计 64/64。Edge 离线回滚与 Chrome 共享模式业务断言通过。Windows 上 Playwright 等待 Chrome 退出超时，手动结束了对应测试命令，未计作进程正常退出。
+
+Windows 失败分别为 communications.test.js 中的 NOBEDS config requires private files and rejects malformed credentials without exposing them，以及 guest encryption keys persist privately and missing keys never silently replace encrypted history。本轮未更改密钥、文件权限和 CI。Chrome 共享房价测试另核对一次提交、版本加一、12 条价格变动、重新加载和 4 组禁止到店记录。单独的空白页关闭实验也在断开后等待 Chrome 退出，Windows 报告无法完成结束进程操作。未调整系统策略。仅业务断言和页面证据通过，关闭问题待独立环境复测。
+
+工作目录为仓库根，Node 26.13.1。JSDOM 参数指向本地已安装的 jsdom/lib/api.js，浏览器参数指向本机 Playwright 的 index.mjs。所有写入仅限合成数据。可复验命令如下。
+
+```text
+node --test pms/test/cashier-lines.test.js pms/test/segment-occupancy.test.js pms/test/segment-departure.test.js pms/test/rate-remap.test.js pms/test/public-quote-restrictions.test.js
+(cd pms && node --test --test-concurrency=2)
+python -m unittest discover -s pms/test -p "test_*.py" -v
+node pms/verification/dom-cashier-lines.mjs <JSDOM>
+node pms/verification/dom-cancel-picker.mjs <JSDOM>
+node pms/verification/dom-daily-prices.mjs <JSDOM>
+node pms/verification/dom-folio-split.mjs <JSDOM>
+node pms/verification/dom-folio-split.mjs <JSDOM> --lines
+node pms/verification/dom-folio-split.mjs <JSDOM> --amend
+node pms/verification/browser-ui-review.mjs <PLAYWRIGHT> <OUTPUT>
+node pms/verification/edge-shared-review.mjs <PLAYWRIGHT> <OUTPUT>
+node pms/verification/offline-rate-review.mjs <OUTPUT>/JOVIAN-cashier-acceptance.html
+```
+
+全套界面脚本为 verification/dom-*.mjs、communications-dom.mjs 及上述两个拆账额外模式。Chrome 使用隔离浏览器连接回环地址和 SQLite 内存库，验证 390 与 1440 像素下两行现金和卡合计 55.00，拒绝超额退押金后版本与订单不变，改正后恰增一个版本、两行同组流水。Edge 在无网络的本地文件中检查输入、合计与失败回滚，不代表 Edge 已验证共享写入。
+
+本地静态核对覆盖 16 个文件、193 个标识，包括 bindCashier、data-pay-total、postCashier、cashierBatchId 和 derivedChange。待明确批准发布后，再核对新提交对应的 Actions、测试站 /healthz 与公开资产。未对外探测 /server/，本地标识不能证明服务端已上线。
+
+## 2026-12-28　钟点房、住宿明细与夜审（本地待批准）
+
+**发布限制**　改动仍在原工作区，保留先前暂存的文件与后续修改，尚未提交、推送、合并或部署。用户本人明确同意前仅准备与测试。推送发布分支的 pms/** 即会触发原有检查和发布，不能用推送来试跑。
+
+原分支 jovian-pms-test 的 GitHub 和本机 HEAD 均为 [45db201](https://github.com/Popo841103/codex-pan/commit/45db2019dbaaafb27b04be653607d58050336190)。已复核该版本的 [发布记录 52242140105](https://github.com/Popo841103/codex-pan/actions/runs/52242140105) 和更早的 [多区间调价与历史 52085831198](https://github.com/Popo841103/codex-pan/actions/runs/52085831198)，两次验证与测试服务部署均成功。Edge 直读 [原测试站健康页](https://pms.jovianhome.com/healthz) 返回 ok、jovian-pms、test-only。命令行本次 DNS 解析报 ENOTFOUND，未以公网哈希核实当前文件。本次本机候选已核对 16 项资源的 183 个标识。没有从公网访问 /server/。
+
+**已发布基线**　[首次排房、分段换房、包栋列及角色刷新](../docs/pms/room-assignment-access-2026-12-28.md) 在 45db201。当次 Ubuntu Node 873/873，Python 5/5，Windows Node 871/873，DOM 60/60。原版本公开资源 16 项核对记录属于此前发布。
+
+**本地候选**　[主单与单项住宿卡片](../docs/pms/stay-summary-2026-12-28.md) 共用本店房型、已选价格计划、到离日期与时刻、成人儿童婴儿人数。时段单不显示原服务端已拒绝的普通编辑与续住。详见 [夜审、退房与报表口径](../docs/pms/hourly-boundary-2026-12-28.md)。
+
+房态 → 订单详情、换房提示、整单日志、打印预览、退房确认及日历导出使用实际使用日。首页 → 夜审工作台将当日未离和已退未结分列。处理全部按马来西亚操作自然日和实际离店日比较。已夜审的钟点单限制撤销退房，授权例外仍受原结账保护。日库存和远期库存、住客账、登记与入住人、客户明细、佣金、发票查询、住宿流水及房间异动同步修正，不修改历史快照或计价。批量调价和退房的确认框与说明改成同一行。
+
+本机 Windows Node 26.13.1 通过 885/887。仅原有 NOBEDS 配置及客人加密密钥文件的两项私有权限检查未通过，保留原断言。Python 5/5，DOM 62/62。桌面 Edge 独立合成页通过多区间两次保存、20 项历史变化、分组筛选、闰日 22:00 → 24:00 和登记卡。Edge 对临时回环端口超时，隔离无头 Edge 启动失败。Chrome 在本机隔离共享服务核对单次提交、修订号 +1、重载后的 12 项变化与 4 组禁止到店，单查排除的 1 月 2 日无结果，扩至 1 月 3 日只显示 3 日的 4 组。另验证单次钟点退房和 390 像素宽度。未把离线 Edge 当作共享后台实测。
+
+在 pms 目录用 Node 24+ 执行，参数使用本机实际安装的 jsdom 和 Playwright 入口。桌面 Edge 打开生成的本机 HTML。Chrome 测试由 CHROME_PATH 指定本机浏览器，所有业务样本均在隔离内存中。
+~~~sh
+node --test
+python -m unittest discover -s test -p "test_*.py" -v
+node --test test/hourly-audit-boundary.test.js test/hourly-report-boundary.test.js test/stay-summary.test.js test/calendar-view.test.js
+node verification/dom-stay-summary.mjs node_modules/jsdom/lib/api.js
+node verification/dom-hourly-boundary.mjs node_modules/jsdom/lib/api.js
+node verification/dom-rate-batch.mjs node_modules/jsdom/lib/api.js
+node verification/dom-rate-history.mjs node_modules/jsdom/lib/api.js
+node verification/dom-assign-room.mjs node_modules/jsdom/lib/api.js
+node verification/dom-desk-refresh.mjs node_modules/jsdom/lib/api.js
+node verification/dom-order-bundle.mjs node_modules/jsdom/lib/api.js
+node verification/offline-rate-review.mjs ../JOVIAN-hourly-acceptance.html
+node verification/edge-shared-review.mjs node_modules/playwright/index.mjs ../synthetic-review
+node verification/browser-ui-review.mjs node_modules/playwright/index.mjs ../synthetic-review
+~~~
+完整 DOM 枚举 verification 下的 dom-*.mjs、communications-dom.mjs 以及 dom-folio-split.mjs 的 --amend 和 --lines 两种模式。只有用户同意并经原有流程部署后，才按对应版本执行 node verification/verify-ui-review.mjs 比对公开资源。
+
+本次未执行真实业务，未访问客人消息、凭据、真实订单、资金或门锁。既有参考记录与 JOVIAN 独立实现分开记录，未核对第三方钟点续时、历史目录名称、实际设备或渠道。NOBEDS、支付和 TTHotel 均未配置。未对本地候选执行 Ubuntu CI 或发布验证。
+
+---
+
 ## 2026-12-28　保洁、餐食与多房型选房
 
 沿用 Popo841103/codex-pan 的 jovian-pms-test 分支和[原测试站](https://pms.jovianhome.com/web/)。各行对应同一条提交历史，后续版本包含前面的改动。

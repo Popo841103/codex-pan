@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { seed, apply, preview, folio } from '../src/demo-store.js';
 import { upgradeCatalog, saleResources } from '../src/catalog.js';
+import { buildImport } from '../src/import-center.js';
 import { Store } from '../server/store.js';
 import { makeServer } from '../server/http.js';
 import { Backend } from '../web/backend.js';
@@ -61,6 +62,78 @@ test('configuration rejects duplicate beds and foreign composition without parti
   assert.throws(()=>apply(state,command('suite_save',{label:'TEST bad suite',roomTypeId:'test-suite',roomIds:['TEST-PG-R1']})),/scope/);
   assert.throws(()=>apply(state,command('suite_save',{label:'TEST mixed zone',roomTypeId:'test-suite',roomIds:['TEST-KL-D3']})),/catalog_composition/);
   assert.equal(JSON.stringify(state),before);
+});
+test('a room import cannot add a second sellable copy of a renamed unit, even in a different room type',()=>{
+  let state=addType(seed(),'test-twin','room');
+  state=apply(state,command('resource_update',{resourceId:pid+'-R1',roomTypeId:pid+'-legacy-room-any',label:'Block A 101'}));
+  state=apply(state,command('create',{id:'stay',guest:'TEST',productId:'room',resourceId:pid+'-R1',
+    gender:'any',start:'2027-01-10',end:'2027-01-12',nightly:12000}));
+  state=apply(state,command('payment',{orderId:'stay',kind:'payment',amount:12000,method:'cash'}));
+  const before=structuredClone(state);
+  for(const label of ['Block A 101','block   A\t101']){
+    const importId='IMP-ROOMS';
+    const {items,errors}=buildImport(state,pid,'rooms',[
+      ['Room','Room type'],['Block A 102','TEST test-twin'],[label,'TEST test-twin']
+    ],importId);
+    assert.deepEqual(errors,[]);
+    assert.throws(()=>apply(state,command('import_batch',{importId,kind:'rooms',part:1,parts:1,
+      fileName:'TEST.csv',rows:items})),/import_row:3:catalog_duplicate/);
+    assert.deepEqual(state,before);
+  }
+  const other=apply(state,command('physical_room_save',{propertyId:'TEST-PG',kind:'room',
+    roomTypeId:'TEST-PG-legacy-room-any',label:'Block A 101',floor:''}));
+  assert.equal(other.resources.at(-1).propertyId,'TEST-PG');
+  assert.deepEqual(other.orders,before.orders);
+});
+test('a new physical room and every generated bed label must be unique among rooms, beds and suites',()=>{
+  const state=fixture(),before=structuredClone(state);
+  const add=(label,bedLabels)=>apply(state,command('physical_room_save',{kind:bedLabels?'dorm':'room',
+    roomTypeId:bedLabels?'test-bed':pid+'-legacy-room-any',label,floor:'',bedLabels}));
+  assert.throws(()=>add('TEST  DORM'),/catalog_duplicate/);
+  assert.throws(()=>add('TEST dorm · A'),/catalog_duplicate/);
+  assert.throws(()=>add('TEST whole dorm'),/catalog_duplicate/);
+  assert.throws(()=>add('Annex',['Top A','TOP  A']),/catalog_duplicate/);
+  const renamed=apply(state,command('resource_update',{resourceId:'test-whole',roomTypeId:'test-suite',label:'Annex · B'}));
+  assert.throws(()=>apply(renamed,command('physical_room_save',{kind:'dorm',roomTypeId:'test-bed',
+    label:'Annex',floor:'',bedLabels:['A','b']})),/catalog_duplicate/);
+  const qualified=add('TEST dorm (East)',['A','B']);
+  assert.equal(qualified.resources.at(-1).label,'TEST dorm (East) · B');
+  assert.deepEqual(state,before);
+});
+test('renames and suites respect physical room numbers and normalized display names at the same property',()=>{
+  const state=fixture();
+  const physical=(physicalRoomId,label,s=state)=>apply(s,command('physical_room_save',{physicalRoomId,kind:'room',label,floor:'B'}));
+  const change=(resourceId,label,s=state)=>apply(s,command('resource_update',{resourceId,roomTypeId:pid+'-legacy-room-any',label}));
+  const suite=label=>apply(state,command('suite_save',{roomTypeId:'test-suite',roomIds:[pid+'-R2'],label}));
+  assert.throws(()=>physical(pid+'-R1','TEST  whole dorm'),/catalog_duplicate/);
+  assert.throws(()=>change(pid+'-R1','Test dorm'),/catalog_duplicate/);
+  assert.throws(()=>change(pid+'-R1','Test  whole dorm'),/catalog_duplicate/);
+  assert.throws(()=>suite('TEST dorm'),/catalog_duplicate/);
+  assert.throws(()=>suite('TEST   whole dorm'),/catalog_duplicate/);
+  // A standard room can still bring its own two labels back into sync.
+  const renamed=change(pid+'-R1','East 101');
+  assert.throws(()=>change(pid+'-R2','R01',renamed),/catalog_duplicate/);
+  assert.throws(()=>physical(pid+'-R2','East 101',renamed),/catalog_duplicate/);
+  assert.equal(physical(pid+'-R1','East 101',renamed).physicalRooms.find(r=>r.id===pid+'-R1').label,'East 101');
+  assert.equal(change(pid+'-R1','R01',renamed).resources.find(r=>r.id===pid+'-R1').label,'R01');
+});
+test('legacy room collisions do not block unrelated edits, but cannot reactivate a second sellable label',()=>{
+  const state=fixture();
+  const room=state.physicalRooms.find(r=>r.id===pid+'-R1');
+  const unit=state.resources.find(r=>r.id===pid+'-R1');
+  room.label='TEST   dorm';
+  unit.label='TEST  whole dorm';
+  const before=structuredClone(state);
+  const edited=apply(state,command('physical_room_save',{physicalRoomId:room.id,kind:'room',label:room.label,floor:'New'}));
+  const sorted=apply(edited,command('resource_update',{resourceId:unit.id,roomTypeId:unit.roomTypeId,label:unit.label,sortOrder:12}));
+  assert.equal(sorted.physicalRooms.find(r=>r.id===room.id).floor,'New');
+  assert.equal(sorted.resources.find(r=>r.id===unit.id).sortOrder,12);
+  const off=apply(sorted,command('resource_archive',{resourceId:unit.id,archived:true}));
+  assert.throws(()=>apply(off,command('resource_archive',{resourceId:unit.id,archived:false})),/catalog_duplicate/);
+  const fixed=apply(off,command('resource_update',{resourceId:unit.id,roomTypeId:unit.roomTypeId,label:'East 101'}));
+  const restored=apply(fixed,command('resource_archive',{resourceId:unit.id,archived:false}));
+  assert.deepEqual(restored.resources.find(r=>r.id===unit.id).atoms,unit.atoms);
+  assert.deepEqual(state,before);
 });
 test('topology and gender cannot be rewritten through type or room edits',()=>{
   const state=fixture();

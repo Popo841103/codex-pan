@@ -36,6 +36,56 @@ test('direct check-in allows dirty units while rejecting missing occupants and f
  assert.throws(()=>apply(seed(),request({mode:'checkin',stays:[row({start:'2027-01-11',end:'2027-01-12'})]})),/date/);
  const valid=apply(seed(),request({mode:'checkin',autoAssign:true}));assert(valid.orders.every(o=>o.status==='checked_in'&&o.resourceId));
 });
+function previousArrival(state,stay){
+ const yesterday='2027-01-09';
+ return apply(state,request({id:'prior',date:yesterday,at:yesterday+'T07:00:00Z',mode:'checkin',
+   stays:[{...stay,start:yesterday,end:day}]}));
+}
+test('direct arrival assigns siblings around a pending checkout without blocking tomorrow or moving a selected room',()=>{
+ const base=seed();
+ for(const unit of base.resources)if(unit.propertyId===pid&&unit.productId==='room'&&!['TEST-KL-R1','TEST-KL-R2','TEST-KL-R3'].includes(unit.id))unit.archived=true;
+ let s=previousArrival(base,row({resourceId:'TEST-KL-R1'}));
+ s=apply(s,request({id:'tomorrow',stays:[row({start:'2027-01-11'})]}));
+ const before=structuredClone(s);
+ assert.throws(()=>apply(s,request({mode:'checkin',stays:[row({resourceId:'TEST-KL-R1'})]})),/occupied/);
+ const result=apply(s,request({mode:'checkin',autoAssign:true}));
+ assert.deepEqual(result.orders.slice(-2).map(o=>o.resourceId).sort(),['TEST-KL-R2','TEST-KL-R3']);
+ assert(result.orders.slice(-2).every(o=>o.status==='checked_in'));
+ assert.equal(result.orders[1].resourceId,null);
+ assert.equal(preview(result,pid).find(p=>p.demandId==='tomorrow-stay-1').resourceId,'TEST-KL-R1');
+ assert.deepEqual(s,before);
+});
+test('walk-in allocation excludes a whole unit sharing a still occupied bed and the reverse',()=>{
+ const base=seed(),type={propertyId:pid,id:'TEST-whole',productId:'suite',gender:'any',maxGuests:2};
+ base.roomTypes.push(type);
+ for(const n of [1,2])base.resources.push({propertyId:pid,id:'TEST-S'+n,roomTypeId:type.id,productId:'suite',
+   gender:'any',label:'TEST suite '+n,atoms:['TEST-KL-B'+(2*n-1),'TEST-KL-B'+(2*n)],cleaning:'clean'});
+ const suite=row({roomTypeId:type.id,productId:'suite'});
+ const bed=row({roomTypeId:'TEST-KL-legacy-bed-female',productId:'bed',gender:'female',occupants:[{name:'TEST',gender:'female'}]});
+ const occupiedBed=previousArrival(base,{...bed,resourceId:'TEST-KL-B1'});
+ assert.equal(apply(occupiedBed,request({mode:'checkin',stays:[suite]})).orders.at(-1).resourceId,'TEST-S2');
+ const occupiedSuite=previousArrival(base,{...suite,resourceId:'TEST-S1'});
+ const arrival=apply(occupiedSuite,request({mode:'checkin',stays:[bed]})).orders.at(-1);
+ assert.equal(arrival.status,'checked_in');
+ assert(!['TEST-KL-B1','TEST-KL-B2'].includes(arrival.resourceId));
+});
+test('automatic arrivals honor optional dirty-room blocking without changing reservations or forcing a selected room',()=>{
+ const base=seed();
+ for(const unit of base.resources)if(unit.propertyId===pid&&unit.productId==='room')unit.cleaning='dirty';
+ const walkIn=request({mode:'checkin',stays:[row()]});
+ assert.equal(apply(base,walkIn).orders[0].status,'checked_in');
+ const strict=apply(base,cmd('display_preferences_save',{preferences:{frontDeskRules:{blockDirtyCheckin:true}}}));
+ assert.throws(()=>apply(strict,walkIn),/dirty_room/);
+ strict.resources.find(r=>r.id==='TEST-KL-R2').cleaning='clean';
+ assert.throws(()=>apply(strict,request({mode:'checkin',stays:[row({resourceId:'TEST-KL-R1'})]})),/dirty_room/);
+ const before=structuredClone(strict);
+ assert.throws(()=>apply(strict,request({mode:'checkin'})),/dirty_room/);
+ assert.deepEqual(strict,before);
+ const after=apply(strict,walkIn);
+ assert.equal(after.orders[0].resourceId,'TEST-KL-R2');
+ const tomorrow=apply(strict,request({autoAssign:true,stays:[row({start:'2027-01-11'}),row({start:'2027-01-11'})]}));
+ assert(tomorrow.orders.every(o=>o.status==='confirmed'&&o.resourceId));
+});
 test('a reserved child needs occupant names and an allocation before partial check-in',()=>{
  let state=apply(seed(),request({autoAssign:true,stays:[row({occupants:[{name:'',gender:'any'}]}),row()]}));
  const first=state.orders[0];assert.throws(()=>apply(state,cmd('checkin',{orderId:first.id})),/occupant_names/);

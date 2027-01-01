@@ -1,3 +1,4 @@
+import {activeDefaultPlan} from './rates.js';
 // Additive upgrade of existing test data. Never reseed or change physical atom IDs.
 export class CatalogError extends Error {}
 const fail = code => { throw new CatalogError(code); };
@@ -5,6 +6,9 @@ const label = (value, max = 100) => {
   if (typeof value !== 'string' || !value.trim() || value.length > max) fail('catalog_input');
   return value.trim();
 };
+// Match the importer's room lookup, retaining building/bed qualifiers and
+// preserving the original display text and identifiers in stored records.
+const roomKey = value => String(value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 const integer = (value, max) => {
   if (!Number.isSafeInteger(value) || value < 0 || value > max) fail('catalog_input');
   return value;
@@ -39,6 +43,11 @@ export function upgradeCatalog(state) {
 export function typeName(type, language, fallback) {
   return type?.names?.[language] || type?.names?.en || type?.names?.zh || type?.names?.ms || fallback;
 }
+// An archived or detached plan still owns its code and historical prices.
+// Only a room type created without a default may acquire its first one here.
+export function canAddDefaultPlan(type) {
+  return !type || (!type.archived && !Object.hasOwn(type, 'defaultRatePlanCode'));
+}
 // A retired child unit cannot be sold again through a composed suite.
 export function saleResources(state, propertyId) {
   return state.resources.filter(r => r.propertyId === propertyId && !r.archived &&
@@ -61,8 +70,18 @@ export function configureCatalog(state, command) {
   const localResource = id => state.resources.find(r => r.id === id && r.propertyId === propertyId);
   const localRoom = id => state.physicalRooms.find(r => r.id === id && r.propertyId === propertyId);
   const active = state.orders.filter(o => o.propertyId === propertyId && !['cancelled', 'checked_out'].includes(o.status));
-  const unique = (items, name, id) => {
-    if (items.some(item => item.propertyId === propertyId && item.id !== id && item.label.toLocaleLowerCase() === name.toLocaleLowerCase())) fail('catalog_duplicate');
+  const unique = (names, {room, unit, restoring=false} = {}) => {
+    const keys = new Set(names.map(roomKey));
+    if (keys.size !== names.length) fail('catalog_duplicate');
+    // A legacy collision must not block a floor, room type or sort edit.
+    const old = room || unit;
+    if (old && !restoring && keys.has(roomKey(old.label))) return;
+    const matches = item => item.propertyId === propertyId && keys.has(roomKey(item.label));
+    // Only an individual room and its own sale unit may share a name.
+    if (state.physicalRooms.some(r => r !== room && matches(r) &&
+        !(unit?.productId === 'room' && unit.roomId === r.id && r.kind === 'room'))) fail('catalog_duplicate');
+    if (state.resources.some(r => r !== unit && (!restoring || !r.archived) && matches(r) &&
+        !(room?.kind === 'room' && r.roomId === room.id && r.productId === 'room'))) fail('catalog_duplicate');
   };
   if (type === 'room_type_save') {
     const old = command.roomTypeId ? localType(command.roomTypeId) : null;
@@ -79,25 +98,28 @@ export function configureCatalog(state, command) {
     else state.roomTypes.push({ id: command.id, propertyId, productId: command.productId, gender: command.gender, ...values });
     let weekdayAmounts;
     if(command.weekdayRates!==undefined){if(!Array.isArray(command.weekdayRates)||command.weekdayRates.length!==7)fail('catalog_input');weekdayAmounts=command.weekdayRates.map(v=>integer(v,100000000));}
-    if(!old&&command.defaultRate!==undefined){
+    if(canAddDefaultPlan(old)&&command.defaultRate!==undefined){
       const defaultAmount=integer(command.defaultRate,100000000);let n=1;while(state.ratePlans.some(p=>p.propertyId===propertyId&&p.code==='D'+n))n++;
       const code='D'+n;if(code.length>8)fail('catalog_input');
-      state.ratePlans.push({propertyId,code,name:names.en+' · Default',roomTypeIds:[command.id],kind:'independent',defaultAmount,...(weekdayAmounts?{weekdayAmounts}:{}),cancellationPolicy:{kind:'manual'}});
-      state.roomTypes.find(t=>t.id===command.id).defaultRatePlanCode=code;
+      const target=old??localType(command.id);
+      state.ratePlans.push({propertyId,code,name:names.en+' · Default',roomTypeIds:[target.id],kind:'independent',defaultAmount,...(weekdayAmounts?{weekdayAmounts}:{}),cancellationPolicy:{kind:'manual'}});
+      target.defaultRatePlanCode=code;
     } else if(old&&(command.defaultRate!==undefined||weekdayAmounts)){
       // Editing a room type's default price changes only its own default plan; saved nightly
       // cells and existing stays keep their prices.
-      const plan=state.ratePlans.find(p=>p.propertyId===propertyId&&p.code===old.defaultRatePlanCode);
-      if(plan){if(command.defaultRate!==undefined)plan.defaultAmount=integer(command.defaultRate,100000000);if(weekdayAmounts)plan.weekdayAmounts=weekdayAmounts;}
+      const plan=activeDefaultPlan(state,propertyId,old);
+      if(!plan||plan.kind!=='independent')fail('rate_plan');
+      if(command.defaultRate!==undefined)plan.defaultAmount=integer(command.defaultRate,100000000);
+      if(weekdayAmounts)plan.weekdayAmounts=weekdayAmounts;
     }
   } else if (type === 'physical_room_save') {
     const old = command.physicalRoomId ? localRoom(command.physicalRoomId) : null;
     if (command.physicalRoomId && !old) fail('scope');
     const name = label(command.label, 60), floor = typeof command.floor === 'string' && command.floor.length <= 40 ? command.floor.trim() : fail('catalog_input');
-    unique(state.physicalRooms, name, old?.id);
     if (old) {
       // Topology cannot be edited in place: it could rewrite existing occupancy/history.
       if (command.kind !== old.kind || command.bedLabels !== undefined || command.roomTypeId !== undefined) fail('catalog_immutable');
+      unique([name], {room:old});
       old.label = name; old.floor = floor;
       return;
     }
@@ -107,13 +129,14 @@ export function configureCatalog(state, command) {
     if (command.kind === 'dorm') {
       if (!Array.isArray(command.bedLabels) || !command.bedLabels.length || command.bedLabels.length > 100) fail('catalog_input');
       beds = command.bedLabels.map(v => label(v, 40));
-      if (new Set(beds.map(v => v.toLocaleLowerCase())).size !== beds.length) fail('catalog_duplicate');
     }
-    const roomId = `${command.id}-space`, atoms = (beds || [name]).map((_, i) => `${command.id}-atom-${i + 1}`);
+    const unitNames = beds ? beds.map(bed => `${name} · ${bed}`) : [name];
+    unique(beds ? [name, ...unitNames] : unitNames);
+    const roomId = `${command.id}-space`, atoms = unitNames.map((_, i) => `${command.id}-atom-${i + 1}`);
     state.physicalRooms.push({ id: roomId, propertyId, label: name, floor, kind: command.kind, atoms });
-    for (const [i, unit] of (beds || [name]).entries()) {
+    for (const [i, unit] of unitNames.entries()) {
       state.resources.push({ id: `${command.id}-unit-${i + 1}`, propertyId, roomId, roomTypeId: roomType.id,
-        productId: roomType.productId, gender: roomType.gender, label: beds ? `${name} · ${unit}` : name,
+        productId: roomType.productId, gender: roomType.gender, label: unit,
         atoms: [atoms[i]], cleaning: 'dirty', archived: false, sortOrder: i });
     }
   } else if (type === 'suite_save') {
@@ -126,7 +149,7 @@ export function configureCatalog(state, command) {
     const children = state.resources.filter(r => r.propertyId === propertyId && r.productId !== 'suite' && r.atoms.some(a => atoms.includes(a)));
     if (children.some(r => r.archived || r.gender !== 'any' && r.gender !== roomType.gender)) fail('catalog_composition');
     const name = label(command.label, 100);
-    unique(state.resources, name);
+    unique([name]);
     state.resources.push({ id: command.id, propertyId, roomId: null, componentRoomIds: rooms.map(r => r.id),
       roomTypeId: roomType.id, label: name, productId: 'suite', gender: roomType.gender,
       atoms, cleaning: 'dirty', archived: false, sortOrder: integer(command.sortOrder ?? 0, 100000) });
@@ -134,7 +157,7 @@ export function configureCatalog(state, command) {
     const resource = localResource(command.resourceId);
     if (!resource) fail('scope');
     const name = label(command.label, 100);
-    unique(state.resources, name, resource.id);
+    unique([name], {unit:resource});
     const roomType = localType(command.roomTypeId);
     if (!roomType || roomType.productId !== resource.productId || roomType.gender !== resource.gender) fail('scope');
     if (roomType.id !== resource.roomTypeId) {
@@ -153,6 +176,7 @@ export function configureCatalog(state, command) {
     const resource = localResource(command.resourceId);
     if (!resource) fail('scope');
     if (typeof command.archived !== 'boolean') fail('catalog_input');
+    if (resource.archived && !command.archived) unique([resource.label], {unit:resource, restoring:true});
     if (command.archived && active.some(o => {
       const assigned = localResource(o.resourceId);
       return assigned && (assigned.id === resource.id || assigned.productId === 'suite' && overlapsAtoms(assigned, resource));

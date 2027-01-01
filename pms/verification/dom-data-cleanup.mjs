@@ -84,7 +84,37 @@ try {
   assert.match(text(),/cleanupNone|当前没有符合该前缀的订单/,'an empty match is reported honestly');
   assert.equal($('#content [data-cleanup-run]').disabled,true,'and the delete button does nothing');
 
-  console.log('Data maintenance DOM passed: only prefixed rehearsal bookings deleted after a confirmation, the real booking kept, and the removed ones recorded in the audit.');
+  // The default prefix is empty now, but a custom prefix must have its own fresh
+  // preview. A returned deposit protects the whole batch, including a plain match.
+  stay('cleanup-plain','DRILL plain');
+  const paid=stay('cleanup-paid','DRILL protected');
+  for(const kind of ['deposit_in','deposit_out'])send({type:'payment',orderId:paid.id,method:'cash',kind,amount:300});
+  const before=revision();
+  await openCleanup();
+  const set=(selector,value,type='input')=>{
+    const field=$(selector);field.value=value;field.dispatchEvent(new dom.window.Event(type,{bubbles:true}));
+  };
+  for(const [language,reason] of [['zh',/押金/],['en',/deposit/i],['ms',/deposit/i]]){
+    set('#language',language,'change');
+    set('[data-cleanup-prefix]','drill');
+    assert.match(text(),/DRILL plain/);
+    assert.match(text(),/DRILL protected/);
+    assert.match($('[data-cleanup-warning]').textContent,reason);
+    assert.match($('[data-cleanup-counts]').textContent,/\D0\D+3\D*$/);
+    const run=$('[data-cleanup-run]');
+    assert(run.disabled);run.click();
+    assert.equal(asked,1,'protected matches never ask for deletion');
+    set('[data-cleanup-prefix]','DRILL plain');
+    assert.equal(run.disabled,false);
+    assert.doesNotMatch(text(),/DRILL protected/);
+    assert.equal(document.querySelector('[data-cleanup-warning]'),null);
+    set('[data-cleanup-prefix]','DRILL');
+    assert(run.disabled);
+  }
+  assert.equal(revision(),before);
+  assert.deepEqual(store.read(operator).orders.map(o=>o.guest).sort(),[realGuest,'DRILL plain','DRILL protected'].sort());
+  assert.deepEqual(errors,[]);
+  console.log('Data maintenance DOM passed: reviewed prefix only, confirmation, audit and protected paid batches retained in zh/en/ms.');
   await new Promise(done=>setTimeout(done,100));
 }finally {
   global.fetch=realFetch;server.closeAllConnections();await new Promise(done=>server.close(done));store.close();dom.window.close();

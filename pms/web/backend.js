@@ -2,8 +2,12 @@ export class Backend {
   shared=false; user=null; csrf=null;
   constructor(fetcher=(...args)=>fetch(...args)){this.fetch=fetcher;}
   async request(path, options={}) {
-    const response=await this.fetch(path,{credentials:'same-origin',...options});
+    const account=this.user;
+    const scoped=this.shared&&account?.id&&path!=='/api/login'&&path!=='/api/session';
+    const response=await this.fetch(path,{credentials:'same-origin',...options,
+      ...(scoped?{headers:{...options.headers,'X-Jovian-Actor':account.id}}:{})});
     const data=await response.json();
+    if(scoped&&this.user!==account)throw new Error('login_required');
     if(!response.ok){const error=new Error(data.error||'server_error');error.status=response.status;throw error;}
     return data;
   }

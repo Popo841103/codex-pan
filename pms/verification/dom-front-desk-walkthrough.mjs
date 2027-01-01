@@ -41,17 +41,35 @@ try {
  await import(new URL('../web/app.js?walk='+randomUUID(),import.meta.url).href);
  $('[data-property="TEST-KL"]').click();
  await until(()=>document.querySelector('[data-business-date-prompt]'),'opening date prompt');
+ for(const [locale,caption] of [['en','first business date'],['ms','tarikh perniagaan pertama'],['zh','首个营业日']]){
+   set('#language',locale);
+   assert($('[data-business-date-prompt]').textContent.includes(caption),'localized opening prompt '+locale);
+   assert($('#business-date-init').getAttribute('aria-label'),'opening date requires an accessible name');
+   assert.equal($('[data-desk-date=operation] b').textContent,$('#date').value);
+   assert.equal($('[data-desk-date=business] b').textContent,'—');
+   assert.equal($('[data-desk-date=local] b').textContent,today);
+ }
  assert.equal($('#business-date-init').value,today);$('#business-date-save').click();await until(()=>store.read(operator).businessDates['TEST-KL']===today&&$('#message').textContent.includes('保存'),'opening saved');
  const room=store.read(operator).resources.find(r=>r.id==='TEST-KL-R1');
  send({type:'directory_entry_save',kind:'hourly',name:'TEST hourly MYR',roomTypeId:room.roomTypeId,minHours:2,maxHours:8,unitHours:1,baseAmount:6000,unitAmount:2000});
- $('#refresh').click();await until(()=>$('#message').textContent.includes('保存')||document.querySelector('#refresh'),'refresh');
- await new Promise(r=>setTimeout(r,100));
+ await $('#refresh').onclick();
+ assert(!document.querySelector('[data-desk-refresh-error]'),'refresh must succeed before using the new catalog');
  $('#global-nav [data-view="calendar"]').click();await until(()=>document.querySelector('[data-new-order]'),'visible new order');
  assert.match($('#content').textContent,/可售.*房间.*床位/s);$('[data-new-order]').click();$('[data-kind="hourly"]').click();
  const f=$('#hourly-reservation-form');assert.match(f.textContent,/60.00/);assert.doesNotMatch(f.elements.resourceId.textContent,/unit-1/);
- f.elements.guest.value='TEST hourly desk';f.elements.phone.value='000-test';f.elements.resourceId.value=room.id;f.dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));
+ // Model desk typing and selecting the room. Direct value assignment without
+ // input/change events is a restored form, which must stop before posting.
+ const hourlyInput=key=>'#hourly-reservation-form [name="'+key+'"]';
+ set(hourlyInput('guest'),'TEST hourly desk');
+ set(hourlyInput('phone'),'000-test');
+ set(hourlyInput('resourceId'),room.id);
+ assert.equal(f.elements.resourceId.value,room.id);
+ assert.equal(f.querySelector('output').textContent,'');
+ f.querySelector('button:not([type=button])').click();
  await until(()=>store.read(operator).orders.some(o=>o.guest==='TEST hourly desk')&&!$('#reservation-dialog').open,'hourly saved and dialog closed');
  const o=store.read(operator).orders.find(o=>o.guest==='TEST hourly desk');assert.equal(o.phone,'000-test');assert.equal(o.hourly.hours,2);
+ assert.equal(o.resourceId,room.id);
+ assert.equal(store.read(operator).orders.filter(o=>o.guest==='TEST hourly desk').length,1);
  assert($('.hour-slot'));assert.match($('.hour-slot').textContent,/14:00.*16:00/s);
  $('.hour-slot').click();assert.match($('#detail-body').textContent,/2 h/);assert.doesNotMatch($('#detail-body .stay-card').textContent,/1 晚|每晚房费/);
  $('#detail-close').click();$('#global-nav [data-view="calendar"]').click();$('#nav [data-view="tasks"]').click();
@@ -65,16 +83,16 @@ try {
  const type=store.read(operator).roomTypes.find(t=>t.names.en==='TEST default priced');
  const defaultPlan=store.read(operator).ratePlans.find(p=>p.code===type.defaultRatePlanCode);
  assert.equal(defaultPlan.defaultAmount,12345);assert.deepEqual(defaultPlan.weekdayAmounts,Array(7).fill(12345));
- send({type:'physical_room_save',kind:'room',roomTypeId:type.id,label:'TEST default room',floor:''});$('#refresh').click();await new Promise(r=>setTimeout(r,100));
+ send({type:'physical_room_save',kind:'room',roomTypeId:type.id,label:'TEST default room',floor:''});await $('#refresh').onclick();
  $('#global-nav [data-view="calendar"]').click();$('[data-new-order]').click();set('#reservation-form [data-field="roomTypeId"]',type.id);
  assert.equal($('#reservation-form [data-field="nightly"]').value,'123.45');assert.equal($('#reservation-form [data-field="ratePlanCode"]').value,type.defaultRatePlanCode);assert.match($('#reservation-total').textContent,/123.45/);
  $('#reservation-dialog [data-command="close"]').click();
  const tomorrow=shiftDay(today,1),hourlyId=store.read(operator).directoryHistory.find(r=>r.kind==='hourly').entryId;
  const future=send({type:'create_hourly',hourlyId,resourceId:room.id,usageDate:tomorrow,startTime:'14:00',hours:2,guest:'TEST future window'});
- $('#refresh').click();await new Promise(r=>setTimeout(r,100));set('#date',tomorrow);$(`[data-action="details"][data-id="${future.id}"]`).click();
+ await $('#refresh').onclick();set('#date',tomorrow);$(`[data-action="details"][data-id="${future.id}"]`).click();
  let warnings=0;window.confirm=()=>{warnings++;return false;};$('#detail-body [data-action="checkin"]').click();await new Promise(r=>setTimeout(r,30));assert.equal(warnings,1);assert.equal(store.read(operator).orders.find(o=>o.id===future.id).status,'confirmed');window.confirm=()=>true;$('#detail-close').click();
  const start=shiftDay(today,2),moveDate=shiftDay(today,3),end=shiftDay(today,4),moving=send({type:'create',guest:'TEST segmented DOM',productId:'room',gender:'any',resourceId:'TEST-KL-R2',start,end,nightly:10000});
- $('#refresh').click();await new Promise(r=>setTimeout(r,100));set('#date',start);$(`[data-action="details"][data-id="${moving.id}"]`).click();
+ await $('#refresh').onclick();set('#date',start);$(`[data-action="details"][data-id="${moving.id}"]`).click();
  $('#detail-resource').value=room.id;$('#detail-move-from').value=moveDate;$('#detail-move-reason').value='TEST chosen night';$('#detail-assign').click();
  await until(()=>store.read(operator).orders.find(o=>o.id===moving.id).roomSegments?.length===2&&document.querySelector('[data-room-segments]'),'dated move segments saved and visible');
  assert.equal(store.read(operator).orders.find(o=>o.id===moving.id).roomSegments[0].resourceId,'TEST-KL-R2');assert.equal(store.read(operator).orders.find(o=>o.id===moving.id).transactions.length,0);$('#detail-close').click();

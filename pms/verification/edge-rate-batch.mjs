@@ -58,8 +58,14 @@ try{
   const check=field('confirmed');
   await open();
   assert(await submit.isDisabled());
+  assert(await field('amount').isHidden()&&await field('amount').isDisabled());
   await form.locator('[data-rate-all]').check();
   assert.equal(await form.locator('[data-rate-target]:checked').count(),3);
+  assert(await field('amount').isVisible()&&await field('amount').isEnabled());
+  assert.equal(await form.locator('[data-rate-linked]').count(),1);
+  assert.match(await form.locator('[data-rate-linked]').innerText(),/Linked.*DER/);
+  assert.equal(await form.locator('[data-rate-linked] input').count(),0);
+  await shot('rates-linked','[data-rate-linked]');
   await field('from').fill('2027-12-31');await field('to').fill('2028-01-02');
   await click('[data-add-rate-range]');
   await field('extraFrom').fill('2028-01-01');await field('extraTo').fill('2028-01-03');
@@ -73,6 +79,20 @@ try{
   await field('maxStay').fill('4');
   await click('[data-add-rate-range]');assert(await submit.isDisabled());
   await form.locator('[data-remove-rate-range]').last().click();
+  const firstAmount=form.locator('[data-rate-amount]').first();
+  const shown=form.locator('[data-rate-preview] tbody tr td:nth-child(4)').first();
+  await firstAmount.evaluate(input=>{
+    input.value='83.21';
+    input.dispatchEvent(new Event('change',{bubbles:true}));
+  });
+  assert.match(await shown.innerText(),/83[.,]21/);
+  await firstAmount.evaluate(input=>{input.value='86.75';});
+  await check.click();
+  assert.match(await shown.innerText(),/86[.,]75/);
+  assert(!await check.isChecked());
+  assert(await submit.isDisabled());
+  assert.equal(read().rateChanges.length,0);
+  assert.equal(read().revisions[propertyId],before.revisions[propertyId]);
   await form.locator('[data-rate-amount]').first().fill('100.01');
   await check.check();
   assert.equal(await form.locator('[data-rate-preview]').getAttribute('data-days'),'3');
