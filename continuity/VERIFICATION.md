@@ -1,5 +1,18 @@
 # JOVIAN PMS · 验证与发布核验清单
 
+### 2027-01-01 · 两次测试站发布复核
+
+| 阶段 | 证据 |
+|---|---|
+| 现场基线 | 上线前 `/healthz` 为 HTTP 200 且 `test-only`，3 个核心资产与 `30fe0a7` 一致。隔离索引构建，归档和解包核对 75 个文件、205 处本地引用，34 个既有运行时文件变化，不含门店数据库、环境配置或部署工作流 |
+| [edb1c0e](https://github.com/Popo841103/codex-pan/commit/edb1c0e6661abec3595c69f336968260bec38941) · [Actions 53122257827](https://github.com/Popo841103/codex-pan/actions/runs/53122257827) | 远端树与本机核验副本一致。Ubuntu Node 1,490/1,490、Python 5/5，部署步骤成功。前台两浏览器四组完整验收使用这个运行时版本 |
+| [27e86b3](https://github.com/Popo841103/codex-pan/commit/27e86b3d700749d0b8360b4d69cbfd19863eba67) · [Actions 53123133905](https://github.com/Popo841103/codex-pan/actions/runs/53123133905) | 仅一个既有服务文件及一份测试变化。Windows Node 1,490/1,492，无跳过，保留已知两项私有文件权限差异。Python 5/5，登录与两步验证、注册、团队权限、前台权限 DOM 4 组通过。Ubuntu Node 1,492/1,492、Python 5/5，部署成功 |
+| 线上只读 | 两次 Actions 均确认部署步骤实际执行并有备份成功标记。健康端点返回 `jovian-pms`、`test-only`。两次核对可公开提供的 24 个变更文件均逐字节匹配。本轮其余两个 src 文件供服务器内部使用，未公开。自助入住静态壳使用 `/checkin/`，不带客人专属链接。未访问私有服务代码 |
+| 浏览器保护 | 新版本公开登录页 200、注册页 403，TLS 证书校验通过。两页均见 `Strict-Transport-Security: max-age=86400`、`Permissions-Policy: geolocation=(), microphone=(), usb=()`、`no-store`、禁止嵌入及禁止替换基准 URL。Chrome 临时无登录上下文分别在 390、320、1366 像素切换马、英、中登录界面，无页面异常。未对线上发起注册、登录或业务写请求 |
+| 限制 | 更新脚本沿用原库且先做备份，日志证实备份步骤完成。未读真实备份，未演练该真实备份恢复，没有门店逐笔前后对账证据。合成环境检查了并发最后一间、同一笔 RM40 两次提交、旧渠道状态与恢复。真实渠道、两步验证覆盖率、运营接口令牌配置及跨物业账号数量未知，不可推断已经接管门店 |
+
+本地复验浏览器保护可从仓库根目录运行 `node --test pms/test/https-headers.test.js`。四组权限流程沿用下文 DOM 方式，脚本名依次为 `dom-login-mfa.mjs`、`dom-trial-signup.mjs`、`dom-team-access.mjs`、`dom-desk-access.mjs`。本机离线图集为 `outputs/JOVIAN-PMS-Edge-20270101.html`。以下按时间保留发布前测试快照。
+
 ### 2027-01-01 · 桌面 Edge、日期回归与旧渠道升级（仅本机）
 
 **版本核对。** 远端 [30fe0a7](https://github.com/Popo841103/codex-pan/commit/30fe0a74cadb6e1cc330f4618f5da02488020c54) 的 [Actions 52887282627](https://github.com/Popo841103/codex-pan/actions/runs/52887282627) 成功。以下是未发布的本机结果。运行时和四组浏览器脚本的共同 SHA-256 为 `b0e32ea11d2cd1627f2fd6139d04589f46320fa723543a4a19d46531eb7463fa`，与 Git 提交号分开记录。

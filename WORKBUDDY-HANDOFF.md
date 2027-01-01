@@ -1,5 +1,12 @@
 # JOVIAN WorkBuddy continuation — 2026-11-11
 
+### 2027-01-01 · 测试站已更新，三店未迁移
+
+- [edb1c0e](https://github.com/Popo841103/codex-pan/commit/edb1c0e6661abec3595c69f336968260bec38941) · [Actions 53122257827](https://github.com/Popo841103/codex-pan/actions/runs/53122257827)。本人批准后在原分支发布累计候选，含多区间调价、价格历史、前台与预订报价、导入与渠道保护。原网址仍为 [JOVIAN PMS](https://pms.jovianhome.com/web/)。Edge 与 Chrome 各 4 组前台测试使用本机虚构数据。线上只复核公开入口和静态资源。
+- [27e86b3](https://github.com/Popo841103/codex-pan/commit/27e86b3d700749d0b8360b4d69cbfd19863eba67) · [Actions 53123133905](https://github.com/Popo841103/codex-pan/actions/runs/53123133905)。本人另行批准的浏览器保护，只改 `pms/server/http.js` 和 `pms/test/https-headers.test.js`。运行时以这次发布为准。公开注册仍关。仅对配置的 HTTPS 主机发出一天的 HSTS，不包含子域或预加载。页面禁用定位、麦克风、USB。验证等级见 [VERIFICATION](continuity/VERIFICATION.md)。
+- 未初始化或替换门店数据库，未登录任何真实门店核对账号、库存或订单。发布日志报告完成备份，未实际恢复该备份。已录入的 Lakeview 资料应当保留，不能据此声称已逐项对过。不得用演练库或旧版本覆盖原库。
+- **接续重点**。如曾在旧版启用 NOBEDS 自动推送，原有映射和回执会保留，但旧版开关需重新复核和试算后才允许恢复发送。未检查真实开关，未执行渠道操作。三店仍由现有系统接单，不依据本次结果切换渠道。多物业账号数及线上管理员两步验证实际启用范围仍未知。
+
 ### 2027-01-01 · Edge 前台验收与改价日期修复（本机通过，未发布）
 
 1. 桌面 Microsoft Edge 159.0.4402.78 与 Chrome 159.0.8154.113 运行同一份程序，两边独立通过四组回环测试。三语各跑 12 步，从开班、订房、取消恢复、延住改价到入住、房务、收房费、收退押金、退房、结账、交班与重载。各自房费 RM240，押金净额和交班差额为零。另有 27 个三语调价检查点。结果、复跑命令见[验证清单](continuity/VERIFICATION.md)。
