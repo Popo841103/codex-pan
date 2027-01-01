@@ -378,6 +378,7 @@ export function makeServer(store, options = {}) {
   const opsPropertyId=(injectedOps?options.readonlyOpsPropertyId:process.env.READONLY_OPS_PROPERTY_ID)??'01';
   const financeKeys=ledgerKeys(options,opsToken);
   const publicOrigin=validatePublicOrigin(options.publicOrigin);
+  const publicHost=publicOrigin?new URL(publicOrigin).host:null;
   const secureCookie=publicOrigin ? '; Secure' : '';
   const attempts=new Map();
   const json=(res,status,value)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(value));};
@@ -408,11 +409,17 @@ export function makeServer(store, options = {}) {
     // no-referrer makes Chromium form POSTs send Origin: null. Keep same-origin
     // navigation origins available; opaque/missing/cross-site origins stay refused.
     res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','same-origin');
+    res.setHeader('Permissions-Policy','geolocation=(), microphone=(), usb=()');
+    // The public origin is validated as HTTPS. Do not pin local HTTP, other
+    // hosts or subdomains, or infer the policy from client forwarding headers.
+    if(publicHost&&req.headers.host===publicHost){
+      res.setHeader('Strict-Transport-Security','max-age=86400');
+    }
     res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     try{
       const port=server.address().port;
       const localHosts=[`127.0.0.1:${port}`,`localhost:${port}`];
-      const allowed=publicOrigin?[new URL(publicOrigin).host]:localHosts;
+      const allowed=publicHost?[publicHost]:localHosts;
       if(req.method==='GET' && req.url==='/healthz' && (allowed.includes(req.headers.host)||localHosts.includes(req.headers.host))){
         store.db.prepare('SELECT 1').get();return json(res,200,{ok:true,service:'jovian-pms',data:'test-only'});
       }
